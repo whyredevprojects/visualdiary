@@ -218,11 +218,10 @@ describe("magic link", () => {
 });
 
 describe("email content", () => {
-  it("escapes names and links in HTML", () => {
-    const mail = passwordResetEmail("a@b.c", "<script>x</script>", 'https://x.test/?a="1"&b=2');
-    expect(mail.html).not.toContain("<script>x");
-    expect(mail.html).toContain("&lt;script&gt;");
+  it("escapes links in HTML and keeps user-supplied names out of reset emails", () => {
+    const mail = passwordResetEmail("a@b.c", 'https://x.test/?a="1"&b=2');
     expect(mail.html).toContain("&quot;1&quot;&amp;b=2");
+    expect(mail.html).not.toMatch(/Hi /);
     expect(magicLinkEmail("a@b.c", "https://x.test/l").text).toContain("https://x.test/l");
   });
 

@@ -25,10 +25,19 @@ export const app = new Hono<AppEnv>()
   .use(secureHeaders())
   .use(withServices)
   // better-auth handles everything under /api/auth (sign-up, sign-in,
-  // sessions, password reset, magic links). Every POST there is throttled
-  // per IP; anything that sends an email or creates an account also needs
-  // a Turnstile token when Turnstile is configured.
-  .post("/auth/*", authRateLimit)
+  // sessions, password reset, magic links). Everything that checks a
+  // password or sends an email is throttled per IP; sign-out and profile
+  // edits aren't, so a shared office IP can't lock people out of those.
+  // Anything that sends an email or creates an account also needs a
+  // Turnstile token when Turnstile is configured.
+  .post("/auth/sign-in/*", authRateLimit)
+  .post("/auth/sign-up/*", authRateLimit)
+  .post("/auth/request-password-reset", authRateLimit)
+  .post("/auth/reset-password", authRateLimit)
+  .post("/auth/change-password", authRateLimit)
+  .post("/auth/verify-password", authRateLimit)
+  .post("/auth/change-email", authRateLimit)
+  .post("/auth/delete-user", authRateLimit)
   .post("/auth/sign-up/*", requireTurnstile)
   .post("/auth/sign-in/magic-link", requireTurnstile)
   .post("/auth/request-password-reset", requireTurnstile)

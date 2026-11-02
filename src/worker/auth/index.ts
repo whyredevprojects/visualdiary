@@ -10,7 +10,7 @@
 import { waitUntil } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink } from "better-auth/plugins";
 import { LIMITS } from "../../shared/domain";
 import { createDatabase } from "../db/client";
@@ -58,6 +58,20 @@ export function normalizeName(name: unknown): string {
  */
 export function secureCookiesFor(baseUrl: string | undefined): boolean {
   return !baseUrl?.startsWith("http://");
+}
+
+export const DOMAIN_RESTRICTED_MESSAGE =
+  "Sign-up is restricted to your organisation's email domain";
+
+/**
+ * 400, not 403: better-auth turns a 403 from a create hook into a fake
+ * success (its duplicate-email masking), hiding the reason from people
+ * with the wrong address.
+ */
+function assertDomainAllowed(email: unknown, domains: readonly string[]): void {
+  if (typeof email === "string" && !isEmailAllowed(email, domains)) {
+    throw new APIError("BAD_REQUEST", { message: DOMAIN_RESTRICTED_MESSAGE });
+  }
 }
 
 export function isEmailAllowed(email: string, domains: readonly string[]): boolean {
@@ -108,7 +122,7 @@ function buildAuth(env: Env) {
       // A reset signs out every other device, in case the old password leaked.
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        sendInBackground(env, passwordResetEmail(user.email, user.name, url));
+        sendInBackground(env, passwordResetEmail(user.email, url));
       },
     },
     plugins: [
@@ -143,14 +157,9 @@ function buildAuth(env: Env) {
             // NOTE: without email verification this is a soft filter: it
             // stops strangers signing up, not someone typing a colleague's
             // address. See README → "Email verification".
-            if (!isEmailAllowed(user.email, domains)) {
-              // 400, not 403: better-auth turns a 403 here into a fake
-              // success (its duplicate-email masking), which would hide the
-              // reason from legitimate people with the wrong address.
-              throw new APIError("BAD_REQUEST", {
-                message: "Sign-up is restricted to your organisation's email domain",
-              });
-            }
+            // Backstop: hooks.before already checked sign-up and magic-link
+            // requests; this covers any other way a user gets created.
+            assertDomainAllowed(user.email, domains);
             // Magic-link sign-ups arrive without a name; every other sign-up
             // must supply one.
             const viaMagicLink = ctx?.path?.startsWith("/magic-link") ?? false;
@@ -170,6 +179,25 @@ function buildAuth(env: Env) {
           },
         },
       },
+    },
+    // Validate input *before* better-auth looks the email up. Its duplicate
+    // masking echoes the request back for existing emails, so any check that
+    // only runs on creation (the databaseHooks below) would answer existing
+    // and new emails differently and reveal which accounts exist.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const body = ctx.body as Record<string, unknown> | undefined;
+        if (ctx.path === "/sign-up/email" && body) {
+          assertDomainAllowed(body.email, domains);
+          if (body.image != null) {
+            throw new APIError("BAD_REQUEST", { message: "Profile images are not supported" });
+          }
+          return { context: { body: { ...body, name: normalizeName(body.name) } } };
+        }
+        // Don't email links to addresses that could never sign up.
+        if (ctx.path === "/sign-in/magic-link" && body) assertDomainAllowed(body.email, domains);
+        return undefined;
+      }),
     },
     telemetry: { enabled: false },
   });

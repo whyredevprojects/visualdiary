@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { authClient } from "../lib/auth-client";
 import { useMe } from "../lib/queries";
+import { showToast } from "../lib/toasts";
 import { paths } from "../router";
 import { ProfileDialog } from "./ProfileDialog";
 import { Avatar } from "./ui/Avatar";
@@ -31,7 +32,12 @@ export function AppLayout() {
   const currentTeam = me.teams.find((t) => t.id === teamId);
 
   async function signOut() {
-    await authClient.signOut();
+    const { error } = await authClient.signOut();
+    if (error) {
+      // Still signed in on the server: don't pretend otherwise.
+      showToast(error.message ?? "Couldn't sign you out. Please try again.");
+      return;
+    }
     queryClient.clear();
     navigate(paths.signIn());
   }

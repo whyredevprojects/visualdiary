@@ -276,7 +276,9 @@ export function SignUpPage() {
     setBusy(false);
     if (signedIn.error) {
       return setFormError(
-        "Couldn't sign you in. If you already have an account with this email, sign in instead or reset your password.",
+        signedIn.error.status === 429
+          ? "Your account is ready, but too many attempts came from your network just now. Wait a minute, then sign in."
+          : "Couldn't sign you in. If you already have an account with this email, sign in instead or reset your password.",
       );
     }
     await done();

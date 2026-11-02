@@ -301,7 +301,7 @@ describe("auth throttling", () => {
   it("rate-limits every auth POST, including password checks for signed-in users", async () => {
     const user = await signUp("Guesser");
     const statuses: number[] = [];
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 25; i++) {
       const res = await user.request("POST", "/api/auth/change-password", {
         currentPassword: `wrong guess ${i}`,
         newPassword: "a new password!",
@@ -309,5 +309,38 @@ describe("auth throttling", () => {
       statuses.push(res.status);
     }
     expect(statuses).toContain(429);
+  });
+});
+
+describe("sign-up answers the same for existing and new emails", () => {
+  it.each([
+    ["blank name", "   "],
+    ["too-long name", "z".repeat(81)],
+  ])("rejects a %s for both", async (_label, name) => {
+    const existing = await signUp("Existing");
+    for (const address of [existing.email, email()]) {
+      const res = await signUpWith(env, { name, email: address, password: PASSWORD });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("echoes the same normalised name for both", async () => {
+    const existing = await signUp("Existing");
+    const names = [];
+    for (const address of [existing.email, email()]) {
+      const res = await signUpWith(env, { name: "  Padded  ", email: address, password: PASSWORD });
+      expect(res.status).toBe(200);
+      names.push(((await res.json()) as { user: { name: string } }).user.name);
+    }
+    expect(names).toEqual(["Padded", "Padded"]);
+  });
+});
+
+describe("auth throttling scope", () => {
+  it("never throttles sign-out", async () => {
+    const user = await signUp("Leaver");
+    for (let i = 0; i < 25; i++) {
+      expect((await user.request("POST", "/api/auth/sign-out", {})).status).not.toBe(429);
+    }
   });
 });

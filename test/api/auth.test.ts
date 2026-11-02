@@ -120,7 +120,7 @@ describe("auth", () => {
   it("rate-limits repeated sign-in attempts from one IP", async () => {
     const client = new TestClient();
     const statuses: number[] = [];
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 25; i++) {
       const res = await client.request("POST", "/api/auth/sign-in/email", {
         email: uniqueEmail("brute"),
         password: PASSWORD,
@@ -232,5 +232,25 @@ describe("CSRF protection", () => {
       body: JSON.stringify({ name: "X", email: uniqueEmail(), password: PASSWORD }),
     });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("ALLOWED_EMAIL_DOMAINS and magic links", () => {
+  const restricted = { ...env, ALLOWED_EMAIL_DOMAINS: "acme.com" };
+  it("refuses to email a sign-in link to an outside domain", async () => {
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/api/auth/sign-in/magic-link`, {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "10.254.0.1",
+        },
+        body: JSON.stringify({ email: uniqueEmail("outsider"), callbackURL: "/" }),
+      }),
+      restricted,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/restricted/);
   });
 });

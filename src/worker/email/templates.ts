@@ -37,7 +37,12 @@ function layout(
 </body></html>`;
 }
 
-export function passwordResetEmail(to: string, name: string, url: string): Email {
+/**
+ * No display name in the greeting: a password account's name is whatever
+ * whoever registered the address typed, so it could carry phishing text
+ * into a genuine email from our sender.
+ */
+export function passwordResetEmail(to: string, url: string): Email {
   const footnote =
     "The link expires in 1 hour. If you didn't ask for this, you can ignore this email; your password stays the same.";
   return {
@@ -45,11 +50,11 @@ export function passwordResetEmail(to: string, name: string, url: string): Email
     subject: "Reset your Visual Diary password",
     html: layout(
       "Reset your password",
-      `Hi ${escapeHtml(name)}, someone (hopefully you) asked to reset the password for this account.`,
+      "Someone (hopefully you) asked to reset the password for this account.",
       { label: "Choose a new password", url },
       footnote,
     ),
-    text: `Hi ${name},\n\nReset your Visual Diary password here:\n${url}\n\n${footnote}\n`,
+    text: `Reset your Visual Diary password here:\n${url}\n\n${footnote}\n`,
   };
 }
 

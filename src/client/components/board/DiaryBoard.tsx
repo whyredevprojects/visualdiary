@@ -182,7 +182,10 @@ export function DiaryBoard({
             // the outcome (optimistic update, or rollback on failure);
             // clearing it now would flash the card back for a frame.
             if (entry && startDate && endDate) {
-              void onMoveEntry(entry, startDate, endDate).finally(() => setPreview(null));
+              // Only clear *this* drag's preview: another card may be mid-drag.
+              void onMoveEntry(entry, startDate, endDate).finally(() =>
+                setPreview((p) => (p?.id === id && p.start === start && p.end === end ? null : p)),
+              );
             } else {
               setPreview(null);
             }

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { PublicConfigDto } from "../../shared/api-types";
 import { api } from "../lib/api";
 
@@ -67,19 +67,24 @@ export function useTurnstile(action: string): TurnstileState {
   const [token, setToken] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
+  // A callback ref (element in state) rather than useRef: forms that hide
+  // and re-show the widget (tabs, "use a different email") mount a new
+  // container, and the effect must run again for it.
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` re-renders a fresh widget.
   useEffect(() => {
-    if (!siteKey || !container.current) return;
-    const element = container.current;
+    // Any (re)render of the widget starts without a token: they are
+    // single-use and bound to the widget that issued them.
+    setToken(null);
+    if (!siteKey || !container) return;
     let widgetId: string | undefined;
     let cancelled = false;
-    setToken(null);
     loadTurnstile()
       .then((turnstile) => {
         if (cancelled) return;
-        widgetId = turnstile.render(element, {
+        setLoadError(false);
+        widgetId = turnstile.render(container, {
           sitekey: siteKey,
           action,
           theme: "auto",
@@ -89,21 +94,45 @@ export function useTurnstile(action: string): TurnstileState {
           "error-callback": () => setToken(null),
         });
       })
-      .catch(() => setLoadError(true));
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      });
     return () => {
       cancelled = true;
       if (widgetId) window.turnstile?.remove(widgetId);
     };
-  }, [siteKey, action, generation]);
+  }, [siteKey, action, generation, container]);
 
-  const reset = useCallback(() => setGeneration((g) => g + 1), []);
+  const reset = useCallback(() => {
+    setToken(null);
+    setGeneration((g) => g + 1);
+  }, []);
+
+  // If the config can't be loaded we can't tell whether a check is needed;
+  // block (rather than send a request the server would reject) and offer a
+  // retry.
+  if (config.isError) {
+    return {
+      blocking: true,
+      widget: (
+        <p className="text-xs text-danger">
+          Couldn't load the sign-in check.{" "}
+          <button type="button" className="underline" onClick={() => void config.refetch()}>
+            Try again
+          </button>
+        </p>
+      ),
+      fetchOptions: undefined,
+      reset,
+    };
+  }
 
   const required = siteKey !== null || config.isPending;
   return {
     blocking: required && !token,
     widget: required ? (
       <div>
-        <div ref={container} className="min-h-[65px]" />
+        <div ref={setContainer} className="min-h-[65px]" />
         {loadError ? (
           <p className="text-xs text-danger">
             The “I'm human” check couldn't load. Disable content blockers for this site and reload.

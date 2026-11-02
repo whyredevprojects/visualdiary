@@ -82,6 +82,18 @@ describe("Turnstile", () => {
     expect(sent?.get("remoteip")).toMatch(/^10\.253\./);
   });
 
+  it("answers 503 (not 500, never a pass) when Cloudflare can't be reached", async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError("network down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await post(
+      "/api/auth/sign-in/magic-link",
+      { email: email(), callbackURL: "/" },
+      "good-token",
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: { code: "captcha_unavailable" } });
+  });
+
   it("does not guard password sign-in", async () => {
     const res = await post("/api/auth/sign-in/email", {
       email: email(),

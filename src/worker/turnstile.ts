@@ -14,6 +14,7 @@ import { HttpError } from "./lib/errors";
 
 export const TURNSTILE_HEADER = "X-Turnstile-Token";
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const VERIFY_TIMEOUT_MS = 5000;
 
 interface SiteverifyResponse {
   success: boolean;
@@ -34,8 +35,12 @@ export async function verifyTurnstile(
   body.set("secret", secret);
   body.set("response", token);
   if (remoteIp) body.set("remoteip", remoteIp);
-  const res = await fetch(SITEVERIFY_URL, { method: "POST", body });
-  if (!res.ok) return false;
+  const res = await fetch(SITEVERIFY_URL, {
+    method: "POST",
+    body,
+    signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`siteverify returned ${res.status}`);
   const result = (await res.json()) as SiteverifyResponse;
   // Tokens are bound to the site they were issued on; reject ones minted
   // elsewhere with the same site key. Cloudflare's test keys report
@@ -50,12 +55,23 @@ export const requireTurnstile = createMiddleware<AppEnv>(async (c, next) => {
   if (secret && c.req.method === "POST") {
     const token = c.req.header(TURNSTILE_HEADER);
     if (!token || token.length > 2048) throw failed();
-    const ok = await verifyTurnstile(
-      secret,
-      token,
-      c.req.header("CF-Connecting-IP"),
-      new URL(c.req.url).hostname,
-    );
+    let ok: boolean;
+    try {
+      ok = await verifyTurnstile(
+        secret,
+        token,
+        c.req.header("CF-Connecting-IP"),
+        new URL(c.req.url).hostname,
+      );
+    } catch (error) {
+      // Cloudflare unreachable or slow: fail closed, but say so honestly.
+      console.error("Turnstile verification unavailable", error);
+      throw new HttpError(
+        503,
+        "captcha_unavailable",
+        "The bot check is unavailable right now. Please try again shortly.",
+      );
+    }
     if (!ok) throw failed();
   }
   await next();

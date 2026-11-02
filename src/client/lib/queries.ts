@@ -193,19 +193,15 @@ const boardMutationKey = (sprintId: string) => ["board-mutation", sprintId] as c
 
 export function useBoard(sprintId: string) {
   const qc = useQueryClient();
-  const key = keys.board(sprintId);
   return useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      // While edits are in flight, a poll would return pre-edit data and
-      // briefly undo them on screen; keep what we have instead. The last
-      // edit to settle re-fetches (see settleBoard).
-      const cached = qc.getQueryData<BoardDto>(key);
-      if (cached && qc.isMutating({ mutationKey: boardMutationKey(sprintId) }) > 0) return cached;
-      return api<BoardDto>("GET", `/sprints/${sprintId}/board`);
-    },
-    // Teammates log throughout the day; keep the board reasonably fresh.
-    refetchInterval: 30_000,
+    queryKey: keys.board(sprintId),
+    queryFn: () => api<BoardDto>("GET", `/sprints/${sprintId}/board`),
+    // Teammates log throughout the day; keep the board reasonably fresh, but
+    // don't poll while edits are in flight: a poll would return pre-edit
+    // data and briefly undo them on screen. The last edit to settle
+    // re-fetches (settleBoard), which also restarts the interval.
+    refetchInterval: () =>
+      qc.isMutating({ mutationKey: boardMutationKey(sprintId) }) > 0 ? false : 30_000,
   });
 }
 

@@ -25,3 +25,48 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run test
       - run: pnpm run build
+
+  # Deploys main to Cloudflare after the checks pass. Needs the secrets
+  # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the "production"
+  # environment (Settings → Environments); skips with a notice until then.
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    # Never run two deploys (or migrations) at once; don't cancel one midway.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - id: credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Skipping deploy: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the production environment."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.credentials.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.credentials.outputs.ok == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.credentials.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.credentials.outputs.ok == 'true'
+        run: pnpm install --frozen-lockfile
+      # Migrations first: the new code may rely on them, and they are written
+      # to be additive so the still-running old version keeps working.
+      - if: steps.credentials.outputs.ok == 'true'
+        name: Apply D1 migrations
+        run: pnpm exec wrangler d1 migrations apply DB --remote
+      - if: steps.credentials.outputs.ok == 'true'
+        name: Build and deploy
+        run: pnpm run deploy

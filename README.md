@@ -33,16 +33,16 @@ board.
 
 ## Stack
 
-| Layer    | Choice                                                                     |
-| -------- | -------------------------------------------------------------------------- |
-| Runtime  | Cloudflare Workers + Static Assets (single Worker serves API and SPA)      |
-| Database | Cloudflare D1 (SQLite) via Drizzle ORM                                     |
-| Auth     | [better-auth](https://better-auth.com): email + password, magic links, password reset |
-| Email    | [Resend](https://resend.com) HTTP API                                  |
-| Bot check | Cloudflare Turnstile on sign-up and emailed-link requests             |
-| API      | Hono, zod schemas shared with the client                                   |
-| Client   | React 19, React Router, TanStack Query, Tailwind CSS v4                    |
-| Tooling  | Vite + `@cloudflare/vite-plugin`, Vitest in the Workers runtime, Biome     |
+| Layer     | Choice                                                                                |
+| --------- | ------------------------------------------------------------------------------------- |
+| Runtime   | Cloudflare Workers + Static Assets (single Worker serves API and SPA)                 |
+| Database  | Cloudflare D1 (SQLite) via Drizzle ORM                                                |
+| Auth      | [better-auth](https://better-auth.com): email + password, magic links, password reset |
+| Email     | [Resend](https://resend.com) HTTP API                                                 |
+| Bot check | Cloudflare Turnstile on sign-up and emailed-link requests                             |
+| API       | Hono, zod schemas shared with the client                                              |
+| Client    | React 19, React Router, TanStack Query, Tailwind CSS v4                               |
+| Tooling   | Vite + `@cloudflare/vite-plugin`, Vitest in the Workers runtime, Biome                |
 
 ```
 src/
@@ -136,6 +136,24 @@ widget, with your domain as hostname) and put its **site key** in
 
 Session cookies are always `Secure` unless `BETTER_AUTH_URL` is an explicit
 `http://` origin (local development).
+
+### Continuous deployment
+
+`.github/workflows/ci.yml` deploys `main` after the checks pass: it applies
+D1 migrations, then builds and deploys. To turn it on, open the repo's
+**Settings → Environments**, create `production`, and add two secrets:
+
+- `CLOUDFLARE_ACCOUNT_ID`: shown on the right of the Workers & Pages
+  overview in the Cloudflare dashboard.
+- `CLOUDFLARE_API_TOKEN`: create it under My Profile → API Tokens →
+  Create Token → "Edit Cloudflare Workers" template, then add
+  **Account → D1 → Edit**. Scope it to your account (and zone, if you use a
+  custom domain).
+
+Do the one-time setup above (D1 database id in `wrangler.jsonc`, `wrangler
+secret put …` for the secrets) before the first automated deploy; secrets
+persist across deploys. Until both GitHub secrets exist, the deploy job
+skips with a notice.
 
 ### Configuration
 

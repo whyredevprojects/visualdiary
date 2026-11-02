@@ -13,10 +13,10 @@
   },
   "d1_databases": [
     {
+      // The code reads this database as `env.DB`.
       "binding": "DB",
       "database_name": "visualdiary",
-      // Replace with the id printed by `wrangler d1 create visualdiary`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
       "migrations_dir": "migrations"
     }
   ],
@@ -37,6 +37,9 @@
     // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
     // secret: `wrangler secret put RESEND_API_KEY`.
     "EMAIL_FROM": "",
+    // Turnstile widget site key (public). The check is enabled by the
+    // secret: `wrangler secret put TURNSTILE_SECRET_KEY`.
+    "TURNSTILE_SITE_KEY": "",
     // Comma-separated list of email domains allowed to sign up, e.g.
     // "acme.com,acme.io". Empty means anyone can create an account.
     "ALLOWED_EMAIL_DOMAINS": ""

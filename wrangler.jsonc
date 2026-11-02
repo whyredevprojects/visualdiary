@@ -1,43 +1,57 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "visualdiary",
-  "main": "src/worker/index.ts",
-  "compatibility_date": "2026-10-15",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
-  "assets": {
-    // The React SPA. Unknown paths fall back to index.html so client-side
-    // routing works; /api/* always reaches the Worker first.
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "visualdiary",
-      // Replace with the id printed by `wrangler d1 create visualdiary`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    }
-  ],
-  "ratelimits": [
-    {
-      // Throttles login/signup attempts per client IP.
-      "name": "AUTH_RATE_LIMITER",
-      "namespace_id": "1001",
-      "simple": { "limit": 10, "period": 60 }
-    }
-  ],
-  "vars": {
-    // Public origin, e.g. "https://diary.example.com". Used for links in
-    // emails; recommended in production.
-    "BETTER_AUTH_URL": "",
-    // Sender for password-reset and sign-in emails, on a domain verified in
-    // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
-    // secret: `wrangler secret put RESEND_API_KEY`.
-    "EMAIL_FROM": "",
-    // Comma-separated list of email domains allowed to sign up, e.g.
-    // "acme.com,acme.io". Empty means anyone can create an account.
-    "ALLOWED_EMAIL_DOMAINS": ""
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "visualdiary",
+	"main": "src/worker/index.ts",
+	"compatibility_date": "2026-10-15",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"observability": {
+		"enabled": true
+	},
+	"assets": {
+		// The React SPA. Unknown paths fall back to index.html so client-side
+		// routing works; /api/* always reaches the Worker first.
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "visualdiary",
+			// Replace with the id printed by `wrangler d1 create visualdiary`.
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "visualdiary",
+			"database_name": "visualdiary",
+			"database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d"
+		}
+	],
+	"ratelimits": [
+		{
+			// Throttles login/signup attempts per client IP.
+			"name": "AUTH_RATE_LIMITER",
+			"namespace_id": "1001",
+			"simple": {
+				"limit": 10,
+				"period": 60
+			}
+		}
+	],
+	"vars": {
+		// Public origin, e.g. "https://diary.example.com". Used for links in
+		// emails; recommended in production.
+		"BETTER_AUTH_URL": "",
+		// Sender for password-reset and sign-in emails, on a domain verified in
+		// Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
+		// secret: `wrangler secret put RESEND_API_KEY`.
+		"EMAIL_FROM": "",
+		// Comma-separated list of email domains allowed to sign up, e.g.
+		// "acme.com,acme.io". Empty means anyone can create an account.
+		"ALLOWED_EMAIL_DOMAINS": ""
+	}
 }

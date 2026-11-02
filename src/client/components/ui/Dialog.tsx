@@ -23,6 +23,9 @@ export function Dialog({
   width = "max-w-lg",
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Only a click that both starts and ends on the backdrop closes the dialog;
+  // a text selection dragged out of the form must not discard it.
+  const pressedOnBackdrop = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -40,9 +43,12 @@ export function Dialog({
         e.preventDefault();
         onClose();
       }}
-      // Clicking the backdrop (the dialog element itself) closes it.
+      onPointerDown={(e) => {
+        pressedOnBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && pressedOnBackdrop.current) onClose();
+        pressedOnBackdrop.current = false;
       }}
       aria-labelledby="dialog-title"
       className={`m-auto w-[calc(100%-2rem)] ${width} rounded-2xl border border-line bg-surface-1 p-0 text-ink shadow-2xl`}

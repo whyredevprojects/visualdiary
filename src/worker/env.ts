@@ -12,6 +12,14 @@ export interface Env {
   BETTER_AUTH_URL?: string;
   /** Comma-separated email domains allowed to sign up; empty = open signup. */
   ALLOWED_EMAIL_DOMAINS?: string;
+  /** Secret: Resend API key for password-reset and sign-in emails. */
+  RESEND_API_KEY?: string;
+  /** Sender, e.g. "Visual Diary <diary@example.com>" (a Resend-verified domain). */
+  EMAIL_FROM?: string;
+  /** Turnstile site key (public). Used only when the secret is set too. */
+  TURNSTILE_SITE_KEY?: string;
+  /** Secret: Turnstile secret key; enables the bot check when set. */
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 export interface AuthUser {

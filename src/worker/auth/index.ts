@@ -7,12 +7,16 @@
  * configuration here; see the README.
  */
 
+import { waitUntil } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
+import { magicLink } from "better-auth/plugins";
 import { LIMITS } from "../../shared/domain";
 import { createDatabase } from "../db/client";
 import * as schema from "../db/schema";
+import { type Email, sendEmail } from "../email/send";
+import { magicLinkEmail, passwordResetEmail } from "../email/templates";
 import type { Env } from "../env";
 import { hashPassword, verifyPassword } from "./password";
 
@@ -21,6 +25,18 @@ function allowedDomains(env: Env): string[] {
     .split(",")
     .map((d) => d.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/**
+ * A readable default name for accounts created by magic link, where nobody
+ * typed one: "alice.moreau@acme.com" → "Alice Moreau".
+ */
+export function nameFromEmail(email: string): string {
+  const local = email.slice(0, email.indexOf("@")) || email;
+  // Drop all-digit parts ("jane.doe-1987" → "Jane Doe").
+  const words = local.split(/[._+-]+/).filter((w) => w && !/^\d+$/.test(w));
+  const name = words.map((w) => w[0]?.toUpperCase() + w.slice(1)).join(" ");
+  return (name || local).slice(0, LIMITS.nameMax);
 }
 
 /** Trimmed display name, or an APIError when it is blank or too long. */
@@ -50,6 +66,18 @@ export function isEmailAllowed(email: string, domains: readonly string[]): boole
   return domains.includes(domain);
 }
 
+/**
+ * Sends after the response instead of awaiting it, so the response time of
+ * "reset my password" doesn't reveal whether the account exists.
+ */
+function sendInBackground(env: Env, email: Email): void {
+  waitUntil(
+    sendEmail(env, email).catch((error: unknown) => {
+      console.error("Failed to send email", { subject: email.subject, error });
+    }),
+  );
+}
+
 function buildAuth(env: Env) {
   const domains = allowedDomains(env);
   return betterAuth({
@@ -66,20 +94,40 @@ function buildAuth(env: Env) {
       enabled: true,
       minPasswordLength: 10,
       maxPasswordLength: 200,
-      autoSignIn: true,
+      // With auto sign-in off, signing up with a taken email gets the same
+      // response as a fresh one, so sign-up can't be used to discover who
+      // has an account. The browser signs in right after signing up.
+      autoSignIn: false,
       // better-auth's default (scrypt) can exceed the Workers CPU budget;
       // PBKDF2 runs natively in WebCrypto.
       password: {
         hash: hashPassword,
         verify: ({ hash, password }) => verifyPassword(password, hash),
       },
+      resetPasswordTokenExpiresIn: 60 * 60,
+      // A reset signs out every other device, in case the old password leaked.
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        sendInBackground(env, passwordResetEmail(user.email, user.name, url));
+      },
     },
+    plugins: [
+      magicLink({
+        expiresIn: 15 * 60,
+        // Only a hash of the token is stored, like session tokens.
+        storeToken: "hashed",
+        sendMagicLink: async ({ email, url }) => {
+          sendInBackground(env, magicLinkEmail(email, url));
+        },
+      }),
+    ],
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
-      // A short-lived signed copy of the session in a cookie saves a D1
-      // read on most requests.
-      cookieCache: { enabled: true, maxAge: 5 * 60 },
+      // No cookie cache: it would keep accepting a revoked session (sign-out
+      // elsewhere, password reset) for its whole lifetime. Checking D1 on
+      // each request is one indexed read.
+      cookieCache: { enabled: false },
     },
     // better-auth's limiter keeps state in isolate memory, which doesn't hold
     // on Workers. Credential routes are throttled by the Workers Rate
@@ -91,16 +139,23 @@ function buildAuth(env: Env) {
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, ctx) => {
             // NOTE: without email verification this is a soft filter: it
             // stops strangers signing up, not someone typing a colleague's
             // address. See README → "Email verification".
             if (!isEmailAllowed(user.email, domains)) {
-              throw new APIError("FORBIDDEN", {
+              // 400, not 403: better-auth turns a 403 here into a fake
+              // success (its duplicate-email masking), which would hide the
+              // reason from legitimate people with the wrong address.
+              throw new APIError("BAD_REQUEST", {
                 message: "Sign-up is restricted to your organisation's email domain",
               });
             }
-            return { data: { ...user, name: normalizeName(user.name), image: null } };
+            // Magic-link sign-ups arrive without a name; every other sign-up
+            // must supply one.
+            const viaMagicLink = ctx?.path?.startsWith("/magic-link") ?? false;
+            const name = viaMagicLink && !user.name?.trim() ? nameFromEmail(user.email) : user.name;
+            return { data: { ...user, name: normalizeName(name), image: null } };
           },
         },
         update: {

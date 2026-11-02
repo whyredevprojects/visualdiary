@@ -8,7 +8,7 @@ const PASSWORD = "correct horse battery";
 const uniqueEmail = (prefix = "a") => `${prefix}-${crypto.randomUUID().slice(0, 8)}@example.com`;
 
 describe("auth", () => {
-  it("signs up, sets a session cookie and returns the user", async () => {
+  it("signs up without starting a session, then signs in", async () => {
     const client = new TestClient();
     const email = uniqueEmail();
     const res = await client.request("POST", "/api/auth/sign-up/email", {
@@ -17,6 +17,9 @@ describe("auth", () => {
       password: PASSWORD,
     });
     expect(res.status).toBe(200);
+    // autoSignIn is off (so duplicate sign-ups look identical to new ones).
+    expect((await client.request("GET", "/api/me")).status).toBe(401);
+    await client.json("POST", "/api/auth/sign-in/email", { email, password: PASSWORD });
     const me = await client.json<MeDto>("GET", "/api/me");
     expect(me.user).toMatchObject({ name: "Ann", email });
     expect(me.teams).toEqual([]);
@@ -30,19 +33,30 @@ describe("auth", () => {
       email,
       password: PASSWORD,
     });
+    await client.json("POST", "/api/auth/sign-in/email", { email, password: PASSWORD });
     const me = await client.json<MeDto>("GET", "/api/me");
     expect(me.user.email).toBe(email.toLowerCase());
   });
 
-  it("rejects a duplicate email", async () => {
+  it("does not reveal that an email is taken, and does not touch the account", async () => {
     const first = await signUp("First");
-    const res = await new TestClient().request("POST", "/api/auth/sign-up/email", {
+    const intruder = new TestClient();
+    const res = await intruder.request("POST", "/api/auth/sign-up/email", {
       name: "Second",
       email: first.email,
-      password: PASSWORD,
+      password: "another password!",
     });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+    // Same answer as a brand-new sign-up…
+    expect(res.status).toBe(200);
+    // …but no session, the intruder's password doesn't work, and the
+    // original account is unchanged.
+    expect((await intruder.request("GET", "/api/me")).status).toBe(401);
+    const login = await intruder.request("POST", "/api/auth/sign-in/email", {
+      email: first.email,
+      password: "another password!",
+    });
+    expect(login.status).toBe(401);
+    expect((await first.json<MeDto>("GET", "/api/me")).user.name).toBe("First");
   });
 
   it("rejects a password shorter than 10 characters", async () => {
@@ -146,12 +160,13 @@ describe("ALLOWED_EMAIL_DOMAINS", () => {
     ).toBe(200);
   });
 
-  it("rejects other domains with 403", async () => {
+  it("rejects other domains with a clear 400", async () => {
     const res = await signUpRestricted(uniqueEmail("no").replace("example.com", "evil.com"));
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/restricted/);
     expect(
       (await signUpRestricted(uniqueEmail("no").replace("example.com", "sub.acme.com"))).status,
-    ).toBe(403);
+    ).toBe(400);
   });
 });
 

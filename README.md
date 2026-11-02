@@ -23,6 +23,9 @@ board.
   full-screen for the meeting.
 - **Teams**: invite by link, admin and member roles, sprint history with the mood
   split per sprint, and a sprint archive.
+- **Sign-in your way**: a one-time email link (no password) or email +
+  password, with password reset by email. People can fix their display
+  name from the avatar menu.
 - Accessible: keyboard paths for everything (drag is a shortcut; dates are
   editable in the dialog), and colour never carries meaning alone (each mood
   has a glyph). The palette is validated for colour-vision deficiency in both
@@ -34,7 +37,9 @@ board.
 | -------- | -------------------------------------------------------------------------- |
 | Runtime  | Cloudflare Workers + Static Assets (single Worker serves API and SPA)      |
 | Database | Cloudflare D1 (SQLite) via Drizzle ORM                                     |
-| Auth     | [better-auth](https://better-auth.com) (email + password, cookie sessions) |
+| Auth     | [better-auth](https://better-auth.com): email + password, magic links, password reset |
+| Email    | [Resend](https://resend.com) HTTP API                                  |
+| Bot check | Cloudflare Turnstile on sign-up and emailed-link requests             |
 | API      | Hono, zod schemas shared with the client                                   |
 | Client   | React 19, React Router, TanStack Query, Tailwind CSS v4                    |
 | Tooling  | Vite + `@cloudflare/vite-plugin`, Vitest in the Workers runtime, Biome     |
@@ -68,8 +73,14 @@ test/         unit/ and api/ (integration tests against the real Worker + D1)
   admin", "sprints don't overlap" and "entries stay inside their sprint" are
   repeated as conditions on the SQL statement (`src/worker/guarded-writes.ts`),
   so concurrent requests can't slip between a check and a write.
-- **Removing a member resets the invite link**, so they can't rejoin with the
-  link they already have.
+- **Removing a member resets the invite link** (in the same transaction), so
+  they can't rejoin with the link they already have.
+- **Auth doesn't leak who has an account.** Sign-up with a taken email gets the
+  same response as a new one (better-auth's `autoSignIn: false` mode; the
+  browser signs in right after), and reset/link emails are sent in the
+  background so response time doesn't tell either.
+- **Revocation is immediate.** better-auth's session cookie cache is off, so
+  signing out elsewhere or resetting a password ends other sessions at once.
 
 ## Local development
 
@@ -106,8 +117,22 @@ pnpm db:migrate:remote
 pnpm run deploy
 ```
 
-Set `BETTER_AUTH_URL` (in `wrangler.jsonc` → `vars`) to your public origin once you
-know it, e.g. `https://diary.example.com`.
+Then fill in `wrangler.jsonc` → `vars`:
+
+- `BETTER_AUTH_URL`: your public origin, e.g. `https://diary.example.com`.
+- `EMAIL_FROM`: e.g. `Visual Diary <diary@example.com>`, on a domain you have
+  verified in Resend.
+
+and add the email and bot-check secrets:
+
+```bash
+pnpm exec wrangler secret put RESEND_API_KEY
+pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
+```
+
+Create the Turnstile widget in the Cloudflare dashboard (Turnstile → Add
+widget, with your domain as hostname) and put its **site key** in
+`TURNSTILE_SITE_KEY` under `vars`. Redeploy after changing vars.
 
 Session cookies are always `Secure` unless `BETTER_AUTH_URL` is an explicit
 `http://` origin (local development).
@@ -136,11 +161,12 @@ hand; see `migrations/0001_links_pair_unique.sql`.
 
 ## Roadmap ideas
 
-- **Password reset and email verification**: needs an email provider; better-auth
-  has the hooks (`sendResetPassword`, `sendVerificationEmail`). Until email
-  verification is on, nobody has proven they own the address they signed up
-  with, so `ALLOWED_EMAIL_DOMAINS` keeps strangers out but can't stop someone
-  claiming a colleague's address. Invite links are the real gate to a team.
+- **Required email verification for password sign-ups.** Magic-link accounts
+  prove their address by clicking it; password accounts don't yet, so
+  `ALLOWED_EMAIL_DOMAINS` keeps strangers out but can't stop someone claiming
+  a colleague's address. Invite links are the real gate to a team. With
+  Resend in place this is `emailVerification.sendVerificationEmail` plus
+  `requireEmailVerification` in `src/worker/auth/index.ts`.
 - **Google/GitHub sign-in**: add `socialProviders` in `src/worker/auth/index.ts`.
 - **Daily nudge** (Slack/email/Teams) to log entries, via a Cron Trigger.
 - **Live updates** with a Durable Object per sprint (the board polls every 30 s today).

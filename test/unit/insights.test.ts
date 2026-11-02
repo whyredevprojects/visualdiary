@@ -288,3 +288,21 @@ describe("computeInsights: roughPatches", () => {
     ]);
   });
 });
+
+describe("findThreads cycle breaking", () => {
+  it("breaks a cycle inside it, never by promoting an effect outside it", () => {
+    const es = [
+      entry("E", "2026-03-02", "2026-03-02", "bad"),
+      entry("B", "2026-03-03", "2026-03-03", "bad"),
+      entry("C", "2026-03-04", "2026-03-04", "bad"),
+      entry("D", "2026-03-05", "2026-03-05", "bad"),
+    ];
+    const [thread] = findThreads(es, [
+      link("l1", "B", "C"),
+      link("l2", "C", "D"),
+      link("l3", "D", "B"),
+      link("l4", "D", "E"),
+    ]);
+    expect(thread?.entries.map((e) => e.id)).toEqual(["B", "C", "D", "E"]);
+  });
+});

@@ -40,16 +40,51 @@ export async function setRoleKeepingAnAdmin(
   );
 }
 
-/** Removes a member unless they are the team's last admin. */
-export async function removeMemberKeepingAnAdmin(db: Database, teamId: string, userId: string) {
-  return (
-    (await changes(
-      db.run(sql`
-        delete from team_members
-        where team_id = ${teamId} and user_id = ${userId}
-          and (role <> 'admin' or ${adminCountAbove(teamId, 1)})`),
-    )) > 0
-  );
+/**
+ * Removes a member unless they are the team's last admin. With
+ * `newInviteCode`, the team's invite code is replaced in the same
+ * transaction (only if the removal happened), so there is no moment when
+ * the member is gone but their old link still works.
+ */
+export async function removeMemberKeepingAnAdmin(
+  db: Database,
+  teamId: string,
+  userId: string,
+  newInviteCode?: string,
+) {
+  const d1 = db.$client;
+  const remove = d1
+    .prepare(
+      `delete from team_members
+       where team_id = ?1 and user_id = ?2
+         and (role <> 'admin' or (select count(*) from team_members where team_id = ?1 and role = 'admin') > 1)`,
+    )
+    .bind(teamId, userId);
+  if (!newInviteCode) return ((await remove.run()).meta.changes ?? 0) > 0;
+  // D1 runs a batch as one transaction, so nobody can observe the member
+  // removed while the old code still works.
+  const [removed] = await d1.batch([
+    remove,
+    // changes() reports the previous statement in this same transaction.
+    d1
+      .prepare("update teams set invite_code = ?2 where id = ?1 and changes() > 0")
+      .bind(teamId, newInviteCode),
+  ]);
+  return (removed?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Joins a team by invite code. The insert only happens while the code is
+ * still current, so a link rotated a moment ago can't be used.
+ * Returns the team id, or null when the code is unknown.
+ */
+export async function acceptInvite(db: Database, code: string, userId: string, now: number) {
+  await db.run(sql`
+    insert into team_members (team_id, user_id, role, joined_at)
+    select id, ${userId}, 'member', ${now} from teams where invite_code = ${code}
+    on conflict do nothing`);
+  const row = await db.get<{ id: string }>(sql`select id from teams where invite_code = ${code}`);
+  return row?.id ?? null;
 }
 
 const overlapsAnother = (teamId: string, selfId: string, startDate: string, endDate: string) => sql`
@@ -85,17 +120,21 @@ export async function insertSprintWithoutOverlap(db: Database, row: SprintRow, e
  * Updates a sprint unless the new dates overlap another sprint or would
  * leave any of its entries outside the sprint. Entries only ever sit on
  * weekdays, so "inside" is simply start ≥ new start and end ≤ new end.
+ * `expected` is the row as the caller read it: if someone else changed it
+ * meanwhile, nothing is written (no silent lost update).
  */
 export async function updateSprintSafely(
   db: Database,
   row: Omit<SprintRow, "createdAt">,
   endDate: string,
+  expected: Pick<SprintRow, "name" | "startDate" | "weeks">,
 ) {
   return (
     (await changes(
       db.run(sql`
         update sprints set name = ${row.name}, start_date = ${row.startDate}, weeks = ${row.weeks}
         where id = ${row.id}
+          and name = ${expected.name} and start_date = ${expected.startDate} and weeks = ${expected.weeks}
           and not ${overlapsAnother(row.teamId, row.id, row.startDate, endDate)}
           and not exists (
             select 1 from entries

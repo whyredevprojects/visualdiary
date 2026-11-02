@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SentimentCounts, SprintDto, TeamDetailDto } from "../../shared/api-types";
 import { sprintEndDate } from "../../shared/dates";
@@ -146,16 +146,11 @@ export const teamRoutes = new Hono<AppEnv>()
         "A team needs at least one admin. Promote someone else first, or delete the team.",
       );
     }
-    if (!(await removeMemberKeepingAnAdmin(db, teamId, targetId))) {
-      throw conflict("A team needs at least one admin");
-    }
     // A removed member must not be able to walk back in with the link they
-    // already have, so removal by an admin invalidates it.
-    if (targetId !== user.id) {
-      await db
-        .update(teams)
-        .set({ inviteCode: randomToken(16) })
-        .where(eq(teams.id, teamId));
+    // already have, so removal by an admin also replaces it, atomically.
+    const newCode = targetId !== user.id ? randomToken(16) : undefined;
+    if (!(await removeMemberKeepingAnAdmin(db, teamId, targetId, newCode))) {
+      throw conflict("A team needs at least one admin");
     }
     return c.body(null, 204);
   })
@@ -172,15 +167,13 @@ export const teamRoutes = new Hono<AppEnv>()
 
     const countsBySprint = new Map<string, SentimentCounts>();
     if (rows.length > 0) {
+      // A join rather than `sprint_id IN (…)`: D1 caps bound parameters at
+      // 100, and long-lived teams have more sprints than that.
       const tallies = await db
         .select({ sprintId: entries.sprintId, sentiment: entries.sentiment, n: count() })
         .from(entries)
-        .where(
-          inArray(
-            entries.sprintId,
-            rows.map((r) => r.id),
-          ),
-        )
+        .innerJoin(sprints, eq(sprints.id, entries.sprintId))
+        .where(eq(sprints.teamId, teamId))
         .groupBy(entries.sprintId, entries.sentiment);
       for (const t of tallies) {
         const counts = countsBySprint.get(t.sprintId) ?? { good: 0, neutral: 0, bad: 0 };

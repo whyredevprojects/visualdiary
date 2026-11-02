@@ -94,13 +94,28 @@ export const useSetMemberRole = (teamId: string) =>
     api<TeamDetailDto>("PATCH", `/teams/${teamId}/members/${userId}`, { role }),
   );
 
+/**
+ * Drops a team from the cache *synchronously*, so that navigating home right
+ * after leaving or deleting it can't bounce back into it from stale data.
+ */
+function forgetTeam(qc: QueryClient, teamId: string) {
+  qc.setQueryData<MeDto | null>(keys.me, (me) =>
+    me ? { ...me, teams: me.teams.filter((t) => t.id !== teamId) } : me,
+  );
+  qc.removeQueries({ queryKey: ["team", teamId] });
+  void qc.invalidateQueries({ queryKey: keys.me });
+}
+
 export function useRemoveMember(teamId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => api<void>("DELETE", `/teams/${teamId}/members/${userId}`),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.team(teamId) });
-      void qc.invalidateQueries({ queryKey: keys.me });
+    onSuccess: (_void, userId) => {
+      if (qc.getQueryData<MeDto | null>(keys.me)?.user.id === userId) {
+        forgetTeam(qc, teamId); // the viewer left
+      } else {
+        void qc.invalidateQueries({ queryKey: keys.team(teamId) });
+      }
     },
   });
 }
@@ -109,10 +124,7 @@ export function useDeleteTeam(teamId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>("DELETE", `/teams/${teamId}`),
-    onSuccess: () => {
-      qc.removeQueries({ queryKey: keys.team(teamId) });
-      void qc.invalidateQueries({ queryKey: keys.me });
-    },
+    onSuccess: () => forgetTeam(qc, teamId),
   });
 }
 
@@ -177,23 +189,40 @@ export function useDeleteSprint(teamId: string) {
 
 /* ── Board: entries & links ──────────────────────────────────────────── */
 
+const boardMutationKey = (sprintId: string) => ["board-mutation", sprintId] as const;
+
 export function useBoard(sprintId: string) {
+  const qc = useQueryClient();
+  const key = keys.board(sprintId);
   return useQuery({
-    queryKey: keys.board(sprintId),
-    queryFn: () => api<BoardDto>("GET", `/sprints/${sprintId}/board`),
+    queryKey: key,
+    queryFn: async () => {
+      // While edits are in flight, a poll would return pre-edit data and
+      // briefly undo them on screen; keep what we have instead. The last
+      // edit to settle re-fetches (see settleBoard).
+      const cached = qc.getQueryData<BoardDto>(key);
+      if (cached && qc.isMutating({ mutationKey: boardMutationKey(sprintId) }) > 0) return cached;
+      return api<BoardDto>("GET", `/sprints/${sprintId}/board`);
+    },
     // Teammates log throughout the day; keep the board reasonably fresh.
     refetchInterval: 30_000,
   });
 }
 
+/** Re-sync once the last in-flight board mutation has settled. */
+function settleBoard(qc: QueryClient, sprintId: string) {
+  // The settling mutation still counts as pending while its callbacks run.
+  if (qc.isMutating({ mutationKey: boardMutationKey(sprintId) }) > 1) return;
+  void qc.invalidateQueries({ queryKey: keys.board(sprintId) });
+  // Sprint lists carry sentiment counts.
+  void qc.invalidateQueries({ queryKey: ["team"], predicate: (q) => q.queryKey[2] === "sprints" });
+}
+
 /**
  * Board mutations update the cached board optimistically so dragging and
- * editing feel instant.
- *
- * - On error, only the failed change is undone (`rollback`), so other edits
- *   still in flight keep their optimistic state.
- * - The board is re-fetched once the *last* in-flight board mutation
- *   settles; an earlier refetch could briefly undo a later optimistic edit.
+ * editing feel instant. On error only the failed change is undone
+ * (`rollback`), so other edits still in flight keep their optimistic state,
+ * and the failure is reported as a toast (the dialog may already be gone).
  */
 function useBoardMutation<TVars, TResult>(
   sprintId: string,
@@ -203,9 +232,9 @@ function useBoardMutation<TVars, TResult>(
 ) {
   const qc = useQueryClient();
   const key = keys.board(sprintId);
-  const mutationKey = boardMutationKey(sprintId);
   return useMutation({
-    mutationKey,
+    mutationKey: boardMutationKey(sprintId),
+    meta: { toastErrors: true },
     mutationFn,
     onMutate: async (vars: TVars) => {
       await qc.cancelQueries({ queryKey: key });
@@ -215,40 +244,31 @@ function useBoardMutation<TVars, TResult>(
     },
     onError: (_error, vars, context) => {
       const before = context?.before;
-      if (before)
+      if (before) {
         qc.setQueryData<BoardDto>(key, (board) => (board ? rollback(board, before, vars) : board));
+      }
     },
-    onSettled: () => {
-      // This mutation still counts as pending while its callbacks run.
-      if (qc.isMutating({ mutationKey }) <= 1) invalidateBoard(qc, sprintId);
-    },
+    onSettled: () => settleBoard(qc, sprintId),
   });
 }
-
-const boardMutationKey = (sprintId: string) => ["board-mutation", sprintId] as const;
 
 /** Appends unless an item with the same id is already there (e.g. via polling). */
 function appendUnique<T extends { id: string }>(items: readonly T[], item: T): T[] {
   return items.some((i) => i.id === item.id) ? [...items] : [...items, item];
 }
 
-function invalidateBoard(qc: QueryClient, sprintId: string) {
-  void qc.invalidateQueries({ queryKey: keys.board(sprintId) });
-  // Sprint lists carry sentiment counts.
-  void qc.invalidateQueries({ queryKey: ["team"], predicate: (q) => q.queryKey[2] === "sprints" });
-}
-
 export function useCreateEntry(sprintId: string) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: boardMutationKey(sprintId),
     mutationFn: (input: CreateEntryInput) =>
       api<EntryDto>("POST", `/sprints/${sprintId}/entries`, input),
     onSuccess: (entry) => {
       qc.setQueryData<BoardDto>(keys.board(sprintId), (board) =>
         board ? { ...board, entries: appendUnique(board.entries, entry) } : board,
       );
-      invalidateBoard(qc, sprintId);
     },
+    onSettled: () => settleBoard(qc, sprintId),
   });
 }
 
@@ -295,14 +315,16 @@ export const useDeleteEntry = (sprintId: string) =>
 export function useCreateLink(sprintId: string) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: boardMutationKey(sprintId),
+    meta: { toastErrors: true },
     mutationFn: (input: CreateLinkInput) =>
       api<LinkDto>("POST", `/sprints/${sprintId}/links`, input),
     onSuccess: (link) => {
       qc.setQueryData<BoardDto>(keys.board(sprintId), (board) =>
         board ? { ...board, links: appendUnique(board.links, link) } : board,
       );
-      invalidateBoard(qc, sprintId);
     },
+    onSettled: () => settleBoard(qc, sprintId),
   });
 }
 

@@ -85,11 +85,10 @@ export async function signUp(
 ): Promise<TestClient & { email: string }> {
   const client = new TestClient();
   const email = `user${userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  await client.json("POST", "/api/auth/sign-up/email", {
-    name,
-    email,
-    password: "correct horse battery",
-  });
+  const password = "correct horse battery";
+  await client.json("POST", "/api/auth/sign-up/email", { name, email, password });
+  // Sign-up doesn't sign in (autoSignIn is off to avoid email enumeration).
+  await client.json("POST", "/api/auth/sign-in/email", { email, password });
   return Object.assign(client, { email });
 }
 

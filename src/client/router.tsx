@@ -1,7 +1,7 @@
 import { createBrowserRouter } from "react-router";
 import { AppLayout, RequireAuth } from "./components/AppLayout";
 import { RouteError } from "./components/RouteError";
-import { SignInPage, SignUpPage } from "./pages/AuthPages";
+import { ForgotPasswordPage, ResetPasswordPage, SignInPage, SignUpPage } from "./pages/AuthPages";
 import { BoardPage } from "./pages/BoardPage";
 import { HomePage } from "./pages/HomePage";
 import { JoinPage } from "./pages/JoinPage";
@@ -11,6 +11,8 @@ import { TeamIndexPage } from "./pages/TeamIndexPage";
 export const paths = {
   home: () => "/",
   signIn: (next?: string) => (next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"),
+  forgotPassword: () => "/forgot-password",
+  resetPassword: () => "/reset-password",
   signUp: (next?: string) => (next ? `/sign-up?next=${encodeURIComponent(next)}` : "/sign-up"),
   join: (code: string) => `/join/${code}`,
   team: (teamId: string) => `/teams/${teamId}`,
@@ -25,6 +27,8 @@ export const router = createBrowserRouter([
     children: [
       { path: "/sign-in", element: <SignInPage /> },
       { path: "/sign-up", element: <SignUpPage /> },
+      { path: "/forgot-password", element: <ForgotPasswordPage /> },
+      { path: "/reset-password", element: <ResetPasswordPage /> },
       {
         element: <RequireAuth />,
         children: [

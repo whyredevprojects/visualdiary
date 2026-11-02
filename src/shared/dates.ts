@@ -13,10 +13,18 @@ export type IsoDate = string;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DAY_MS = 86_400_000;
 
+/**
+ * Years outside this range are rejected: they serve no diary, and dates past
+ * 9999 don't fit the four-digit format that string comparison relies on.
+ */
+const MIN_YEAR = 1900;
+const MAX_YEAR = 2999;
+
 export function isIsoDate(value: string): value is IsoDate {
   const match = ISO_DATE_RE.exec(value);
   if (!match) return false;
   const [, y, m, d] = match;
+  if (Number(y) < MIN_YEAR || Number(y) > MAX_YEAR) return false;
   const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
   // Rejects overflow like 2026-02-31, which Date would silently roll over.
   return toIsoDate(date) === value;

@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useRef } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 import type { EntryDto } from "../../../shared/api-types";
 import { formatSpan } from "../../lib/format";
 import { SENTIMENT_META } from "../../lib/sentiment";
@@ -46,6 +46,15 @@ export function EntryCard({
 }: EntryCardProps) {
   const meta = SENTIMENT_META[entry.sentiment];
   const suppressClick = useRef(false);
+  const mainButton = useRef<HTMLButtonElement>(null);
+
+  // Starting link mode unmounts the arrow button that had focus; keep
+  // keyboard users on this card instead of dropping them to <body>.
+  useEffect(() => {
+    if (linkState === "source" && document.activeElement === document.body) {
+      mainButton.current?.focus();
+    }
+  }, [linkState]);
 
   function beginDrag(e: ReactPointerEvent, mode: DragMode) {
     if (!drag || !editable || linkState !== "none" || e.button !== 0) return;
@@ -111,6 +120,7 @@ export function EntryCard({
       className={`group relative z-10 m-1 flex min-h-11 items-start rounded-lg border-l-4 shadow-sm transition-opacity ${meta.border} ${meta.tint} ${ring} ${dimmed ? "opacity-35" : ""} ${editable && linkState === "none" ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
       <button
+        ref={mainButton}
         type="button"
         onClick={() => {
           if (suppressClick.current) return;

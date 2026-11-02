@@ -48,3 +48,12 @@ export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return "Something went wrong";
 }
+
+declare module "@tanstack/react-query" {
+  interface Register {
+    mutationMeta: {
+      /** Report failures as a global toast (for errors with no inline home). */
+      toastErrors?: boolean;
+    };
+  }
+}

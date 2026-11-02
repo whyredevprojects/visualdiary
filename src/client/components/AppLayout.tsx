@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { authClient } from "../lib/auth-client";
 import { useMe } from "../lib/queries";
 import { paths } from "../router";
+import { ProfileDialog } from "./ProfileDialog";
 import { Avatar } from "./ui/Avatar";
 import { PageError, PageLoading } from "./ui/Feedback";
 
@@ -23,6 +25,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const onSettings = useMatch("/teams/:teamId/settings") !== null;
+  const [profileOpen, setProfileOpen] = useState(false);
 
   if (!me) return null;
   const currentTeam = me.teams.find((t) => t.id === teamId);
@@ -89,10 +92,15 @@ export function AppLayout() {
           ) : null}
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden items-center gap-2 text-sm text-ink-2 md:flex">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-sm text-ink-2 hover:bg-surface-2 hover:text-ink"
+              aria-label="Edit your profile"
+            >
               <Avatar name={me.user.name} size="sm" />
-              {me.user.name}
-            </span>
+              <span className="hidden md:inline">{me.user.name}</span>
+            </button>
             <button
               type="button"
               onClick={signOut}
@@ -106,6 +114,12 @@ export function AppLayout() {
       <main className="flex-1">
         <Outlet />
       </main>
+      <ProfileDialog
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        name={me.user.name}
+        email={me.user.email}
+      />
     </div>
   );
 }

@@ -39,11 +39,15 @@ export function RetroPage() {
   );
 
   if (board.isPending || !me) return <PageLoading />;
-  if (board.isError || !insights) return <PageError error={board.error} />;
+  if (!board.data || !insights) return <PageError error={board.error} />;
 
   const data = board.data;
-  const contributors = new Set(data.entries.map((e) => e.authorId)).size;
-  const members = data.people.filter((p) => p.isMember).length;
+  // Current members who logged something (former members aren't "of N").
+  const memberIds = new Set(data.people.filter((p) => p.isMember).map((p) => p.id));
+  const contributors = new Set(
+    data.entries.map((e) => e.authorId).filter((id) => memberIds.has(id)),
+  ).size;
+  const members = memberIds.size;
   const activePeople = insights.people.filter(
     (p) => p.person.isMember || p.counts.good + p.counts.neutral + p.counts.bad > 0,
   );

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, Navigate } from "react-router";
 import { localToday, nearestSprintDay, sprintDays } from "../../shared/dates";
 import { DiaryBoard } from "../components/board/DiaryBoard";
 import { EntryDialog, type EntryDialogState } from "../components/board/EntryDialog";
 import { SentimentLegend } from "../components/Sentiment";
 import { SprintHeader } from "../components/SprintHeader";
 import { Button } from "../components/ui/Button";
-import { ErrorNotice, PageError, PageLoading } from "../components/ui/Feedback";
+import { PageError, PageLoading } from "../components/ui/Feedback";
 import { useRequiredParams } from "../hooks/useRequiredParams";
-import { errorMessage } from "../lib/api";
+import { ApiError } from "../lib/api";
 import { useBoard, useCreateLink, useMe, useUpdateEntry } from "../lib/queries";
 import { LAST_TEAM_KEY, writeLocal } from "../lib/storage";
 import { paths } from "../router";
@@ -25,6 +25,12 @@ export function BoardPage() {
 
   useEffect(() => writeLocal(LAST_TEAM_KEY, teamId), [teamId]);
 
+  // Leave link mode if its source entry disappears (deleted, here or elsewhere).
+  const linkSourceExists = board.data?.entries.some((e) => e.id === linkFrom) ?? false;
+  useEffect(() => {
+    if (linkFrom && board.data && !linkSourceExists) setLinkFrom(null);
+  }, [linkFrom, board.data, linkSourceExists]);
+
   // Escape leaves link mode.
   useEffect(() => {
     if (!linkFrom) return;
@@ -39,7 +45,13 @@ export function BoardPage() {
   );
 
   if (board.isPending || !me) return <PageLoading />;
-  if (board.isError) {
+  // The sprint was deleted (or the viewer lost access) while open.
+  if (board.isError && board.error instanceof ApiError && board.error.status === 404) {
+    return <Navigate to={paths.team(teamId)} replace />;
+  }
+  // Only a failed *first* load replaces the page; a failed background
+  // refresh keeps the board (and any open dialog) on screen.
+  if (board.isError && !board.data) {
     return (
       <PageError
         error={board.error}
@@ -53,11 +65,11 @@ export function BoardPage() {
   }
 
   const data = board.data;
+  const refreshFailed = board.isError;
   const logDay = nearestSprintDay(days, today) ?? data.sprint.startDate;
   const ended = today > data.sprint.endDate;
   const notStarted = today < data.sprint.startDate;
   const linkSource = linkFrom ? data.entries.find((e) => e.id === linkFrom) : undefined;
-  const mutationError = updateEntry.error ?? createLink.error;
 
   return (
     <div className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-6">
@@ -89,6 +101,12 @@ export function BoardPage() {
         </p>
       ) : null}
 
+      {refreshFailed ? (
+        <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-ink-2">
+          Couldn't refresh the board. Showing what was last loaded; we'll keep trying.
+        </p>
+      ) : null}
+
       {linkSource ? (
         <div
           role="status"
@@ -104,22 +122,6 @@ export function BoardPage() {
           >
             Cancel (Esc)
           </button>
-        </div>
-      ) : null}
-
-      {mutationError ? (
-        <div className="flex items-start gap-2">
-          <ErrorNotice error={new Error(errorMessage(mutationError))} className="flex-1" />
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              updateEntry.reset();
-              createLink.reset();
-            }}
-          >
-            Dismiss
-          </Button>
         </div>
       ) : null}
 
@@ -140,7 +142,11 @@ export function BoardPage() {
         onCreateAt={(date) => setDialog({ kind: "create", date })}
         onOpenEntry={(entry) => setDialog({ kind: "open", entryId: entry.id })}
         onMoveEntry={(entry, startDate, endDate) =>
-          updateEntry.mutate({ entryId: entry.id, startDate, endDate })
+          // Failures roll back and show a toast (see useBoardMutation).
+          updateEntry.mutateAsync({ entryId: entry.id, startDate, endDate }).then(
+            () => undefined,
+            () => undefined,
+          )
         }
         onStartLink={setLinkFrom}
         onCompleteLink={(toEntryId) => {

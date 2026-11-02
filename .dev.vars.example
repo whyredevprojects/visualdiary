@@ -3,3 +3,11 @@
 BETTER_AUTH_SECRET=replace-me-with-32-random-bytes
 # Public origin of the app; locally the Vite dev server.
 BETTER_AUTH_URL=http://localhost:5173
+# Optional locally: without it, emails (reset / sign-in links) are printed
+# to the dev server console instead of being sent.
+# RESEND_API_KEY=re_...
+# EMAIL_FROM=Visual Diary <diary@example.com>
+# Optional: Turnstile bot check on sign-up and emailed links. These are
+# Cloudflare's always-pass test keys; use real ones in production.
+# TURNSTILE_SITE_KEY=1x00000000000000000000AA
+# TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA

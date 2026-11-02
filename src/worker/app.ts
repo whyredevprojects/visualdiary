@@ -4,12 +4,14 @@ import type { ApiErrorBody } from "../shared/api-types";
 import type { AppEnv } from "./env";
 import { HttpError } from "./lib/errors";
 import { authRateLimit, sameOriginOnly, withServices } from "./middleware";
+import { configRoutes } from "./routes/config";
 import { entryRoutes } from "./routes/entries";
 import { inviteRoutes } from "./routes/invites";
 import { linkRoutes } from "./routes/links";
 import { meRoutes } from "./routes/me";
 import { sprintRoutes } from "./routes/sprints";
 import { teamRoutes } from "./routes/teams";
+import { requireTurnstile } from "./turnstile";
 
 /*
  * Each router is mounted under its own prefix on purpose: in Hono, a
@@ -22,10 +24,16 @@ export const app = new Hono<AppEnv>()
   // theirs from public/_headers).
   .use(secureHeaders())
   .use(withServices)
-  // better-auth handles everything under /api/auth (sign-up, sign-in, sessions…).
-  .use("/auth/sign-in/*", authRateLimit)
-  .use("/auth/sign-up/*", authRateLimit)
+  // better-auth handles everything under /api/auth (sign-up, sign-in,
+  // sessions, password reset, magic links). Every POST there is throttled
+  // per IP; anything that sends an email or creates an account also needs
+  // a Turnstile token when Turnstile is configured.
+  .post("/auth/*", authRateLimit)
+  .post("/auth/sign-up/*", requireTurnstile)
+  .post("/auth/sign-in/magic-link", requireTurnstile)
+  .post("/auth/request-password-reset", requireTurnstile)
   .on(["GET", "POST"], "/auth/*", (c) => c.var.auth.handler(c.req.raw))
+  .route("/config", configRoutes)
   .use(sameOriginOnly)
   .route("/me", meRoutes)
   .route("/teams", teamRoutes)

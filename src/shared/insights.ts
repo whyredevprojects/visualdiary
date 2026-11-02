@@ -120,8 +120,10 @@ export function findThreads(entries: readonly EntryDto[], links: readonly LinkDt
 
 /**
  * Topological order (Kahn's algorithm), always taking the earliest ready
- * entry. Arrows can form a cycle (A→B→A is blocked, A→B→C→A is not); when
- * nothing is ready, the earliest remaining entry breaks the cycle.
+ * entry. Arrows can form a cycle (A→B→A is blocked, A→B→C→A is not). When
+ * nothing is ready, the earliest remaining entry *that sits on a cycle* is
+ * placed next, which unblocks the cycle without putting any entry ahead of
+ * a cause that is outside the cycle.
  */
 function causalOrder(
   entries: readonly EntryDto[],
@@ -135,16 +137,34 @@ function causalOrder(
     outgoing.set(link.fromEntryId, [...(outgoing.get(link.fromEntryId) ?? []), link.toEntryId]);
   }
   const remaining = [...entries].sort(compare);
+  const placed = new Set<string>();
+
+  /** Whether `id` can reach itself through entries not yet placed. */
+  const onCycle = (id: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [...(outgoing.get(id) ?? [])];
+    while (stack.length > 0) {
+      const next = stack.pop() as string;
+      if (next === id) return true;
+      if (seen.has(next) || placed.has(next)) continue;
+      seen.add(next);
+      stack.push(...(outgoing.get(next) ?? []));
+    }
+    return false;
+  };
+
   const ordered: EntryDto[] = [];
   while (remaining.length > 0) {
-    const index = Math.max(
-      remaining.findIndex((e) => incoming.get(e.id) === 0),
-      0,
-    );
+    let index = remaining.findIndex((e) => incoming.get(e.id) === 0);
+    if (index === -1)
+      index = Math.max(
+        remaining.findIndex((e) => onCycle(e.id)),
+        0,
+      );
     const [next] = remaining.splice(index, 1);
     if (!next) break;
     ordered.push(next);
-    incoming.set(next.id, -1);
+    placed.add(next.id);
     for (const to of outgoing.get(next.id) ?? []) {
       const count = incoming.get(to) ?? 0;
       if (count > 0) incoming.set(to, count - 1);

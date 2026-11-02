@@ -30,7 +30,10 @@ export interface DiaryBoardProps {
   linkFrom?: string | null | undefined;
   onCreateAt?: ((date: IsoDate) => void) | undefined;
   onOpenEntry?: ((entry: EntryDto) => void) | undefined;
-  onMoveEntry?: ((entry: EntryDto, startDate: IsoDate, endDate: IsoDate) => void) | undefined;
+  /** Resolves once the move has been saved or rolled back. */
+  onMoveEntry?:
+    | ((entry: EntryDto, startDate: IsoDate, endDate: IsoDate) => Promise<void>)
+    | undefined;
   onStartLink?: ((entryId: string) => void) | undefined;
   onCompleteLink?: ((toEntryId: string) => void) | undefined;
 }
@@ -69,6 +72,10 @@ export function DiaryBoard({
   const [preview, setPreview] = useState<{ id: string; start: number; end: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [pointer, setPointer] = useState<Point | null>(null);
+
+  // A new link session starts without a rubber band until the pointer moves.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every linkFrom change.
+  useEffect(() => setPointer(null), [linkFrom]);
 
   const days = useMemo(
     () => sprintDays(board.sprint.startDate, board.sprint.weeks),
@@ -171,8 +178,14 @@ export function DiaryBoard({
             const entry = board.entries.find((e) => e.id === id);
             const startDate = days[start];
             const endDate = days[end];
-            if (entry && startDate && endDate) onMoveEntry(entry, startDate, endDate);
-            setPreview(null);
+            // Keep showing the dragged position until the cache reflects
+            // the outcome (optimistic update, or rollback on failure);
+            // clearing it now would flash the card back for a frame.
+            if (entry && startDate && endDate) {
+              void onMoveEntry(entry, startDate, endDate).finally(() => setPreview(null));
+            } else {
+              setPreview(null);
+            }
           },
           onCancel: () => setPreview(null),
         }
@@ -312,7 +325,9 @@ export function DiaryBoard({
                       linkState={linkState}
                       drag={drag}
                       onOpen={() =>
-                        linkState === "target" ? onCompleteLink?.(entry.id) : onOpenEntry?.(entry)
+                        // In link mode any click ends it: on a target it draws
+                        // the arrow, on the source itself it cancels.
+                        linkState === "none" ? onOpenEntry?.(entry) : onCompleteLink?.(entry.id)
                       }
                       onStartLink={onStartLink ? () => onStartLink(entry.id) : undefined}
                       onHover={(hovering) =>

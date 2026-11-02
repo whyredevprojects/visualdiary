@@ -4,6 +4,7 @@ import type { InvitePreviewDto } from "../../shared/api-types";
 import type { Database } from "../db/client";
 import { teamMembers, teams } from "../db/schema";
 import type { AppEnv } from "../env";
+import { acceptInvite } from "../guarded-writes";
 import { notFound } from "../lib/errors";
 import { requireUser } from "../middleware";
 
@@ -31,12 +32,9 @@ export const inviteRoutes = new Hono<AppEnv>()
 
   .post("/:code/accept", async (c) => {
     const { db, user } = c.var;
-    const invite = await preview(db, c.req.param("code"), user.id);
-    if (!invite.alreadyMember) {
-      await db
-        .insert(teamMembers)
-        .values({ teamId: invite.teamId, userId: user.id, role: "member", joinedAt: Date.now() })
-        .onConflictDoNothing();
-    }
+    const code = c.req.param("code");
+    // Guarded insert: only joins while the code is still current.
+    if (!(await acceptInvite(db, code, user.id, Date.now()))) throw notFound("Invite");
+    const invite = await preview(db, code, user.id);
     return c.json<InvitePreviewDto>({ ...invite, alreadyMember: true });
   });

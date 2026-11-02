@@ -29,6 +29,13 @@
     }
   ],
   "vars": {
+    // Public origin, e.g. "https://diary.example.com". Used for links in
+    // emails; recommended in production.
+    "BETTER_AUTH_URL": "",
+    // Sender for password-reset and sign-in emails, on a domain verified in
+    // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
+    // secret: `wrangler secret put RESEND_API_KEY`.
+    "EMAIL_FROM": "",
     // Comma-separated list of email domains allowed to sign up, e.g.
     // "acme.com,acme.io". Empty means anyone can create an account.
     "ALLOWED_EMAIL_DOMAINS": ""

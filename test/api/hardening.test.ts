@@ -10,6 +10,7 @@ import { app } from "../../src/worker/app";
 import { secureCookiesFor } from "../../src/worker/auth";
 import { createDatabase } from "../../src/worker/db/client";
 import {
+  acceptInvite,
   insertEntryInSprint,
   removeMemberKeepingAnAdmin,
   setRoleKeepingAnAdmin,
@@ -49,11 +50,25 @@ function signUpWith(testEnv: typeof env, body: Record<string, unknown>) {
 describe("session cookies", () => {
   it("are Secure and __Secure- prefixed when BETTER_AUTH_URL is unset", async () => {
     const { BETTER_AUTH_URL: _omit, ...rest } = env as typeof env & { BETTER_AUTH_URL?: string };
-    const res = await signUpWith(rest as typeof env, {
+    const address = email();
+    const signedUp = await signUpWith(rest as typeof env, {
       name: "Sec",
-      email: email(),
+      email: address,
       password: PASSWORD,
     });
+    expect(signedUp.status).toBe(200);
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "10.251.9.9",
+        },
+        body: JSON.stringify({ email: address, password: PASSWORD }),
+      }),
+      rest as typeof env,
+    );
     expect(res.status).toBe(200);
     const cookies = res.headers.getSetCookie();
     const session = cookies.find((c) => c.includes("session_token"));
@@ -167,7 +182,7 @@ describe("guarded writes", () => {
       startDate: MONDAY,
       weeks: 1,
     };
-    expect(await updateSprintSafely(db(), shrunk, "2026-03-06")).toBe(false);
+    expect(await updateSprintSafely(db(), shrunk, "2026-03-06", sprint)).toBe(false);
 
     const next = await createSprint(admin, team.id, { startDate: "2026-03-16", weeks: 1 });
     const grown = {
@@ -177,8 +192,53 @@ describe("guarded writes", () => {
       startDate: MONDAY,
       weeks: 3,
     };
-    expect(await updateSprintSafely(db(), grown, "2026-03-20")).toBe(false);
+    expect(await updateSprintSafely(db(), grown, "2026-03-20", sprint)).toBe(false);
     expect(next.id).toBeTruthy();
+  });
+
+  it("refuses a sprint update based on a stale read (no lost update)", async () => {
+    const { team, sprint } = await teamWithSprint();
+    const renamed = {
+      id: sprint.id,
+      teamId: team.id,
+      name: "Renamed",
+      startDate: MONDAY,
+      weeks: 2,
+    };
+    const staleRead = { ...sprint, startDate: "2026-02-23" };
+    expect(await updateSprintSafely(db(), renamed, "2026-03-13", staleRead)).toBe(false);
+    expect(await updateSprintSafely(db(), renamed, "2026-03-13", sprint)).toBe(true);
+  });
+
+  it("accepts an invite only while its code is current", async () => {
+    const { admin, team } = await teamWithSprint();
+    const joiner = await signUp("Joiner");
+    const joinerId = await userId(joiner);
+    expect(await acceptInvite(db(), "not-a-code", joinerId, Date.now())).toBeNull();
+    const current =
+      (await admin.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).inviteCode ?? "";
+    expect(await acceptInvite(db(), current, joinerId, Date.now())).toBe(team.id);
+    // Idempotent for existing members.
+    expect(await acceptInvite(db(), current, joinerId, Date.now())).toBe(team.id);
+  });
+
+  it("removes a member and rotates the invite in one transaction", async () => {
+    const { admin, member, team } = await teamWithSprint();
+    const before = (await admin.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).inviteCode;
+    expect(
+      await removeMemberKeepingAnAdmin(db(), team.id, await userId(member), "fresh-code"),
+    ).toBe(true);
+    expect((await admin.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).inviteCode).toBe(
+      "fresh-code",
+    );
+    // A refused removal (last admin) leaves the code alone.
+    expect(await removeMemberKeepingAnAdmin(db(), team.id, await userId(admin), "other-code")).toBe(
+      false,
+    );
+    expect((await admin.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).inviteCode).toBe(
+      "fresh-code",
+    );
+    expect(before).not.toBe("fresh-code");
   });
 
   it("refuses entry writes validated against stale sprint dates", async () => {
@@ -217,5 +277,37 @@ describe("guarded writes", () => {
         stale,
       ),
     ).toBe(false);
+  });
+});
+
+describe("scale", () => {
+  it("lists a team's sprints beyond D1's 100 bound-parameter limit", async () => {
+    const admin = await signUp("Long-lived");
+    const team = await createTeam(admin);
+    // 120 one-week sprints, inserted directly to keep the test fast.
+    const statements = Array.from({ length: 120 }, (_, i) => {
+      const start = new Date(Date.UTC(2020, 0, 6 + i * 7)).toISOString().slice(0, 10);
+      return env.DB.prepare(
+        "insert into sprints (id, team_id, name, start_date, weeks, created_at) values (?, ?, ?, ?, 1, 0)",
+      ).bind(crypto.randomUUID(), team.id, `S${i}`, start);
+    });
+    await env.DB.batch(statements);
+    const sprints = await admin.json<unknown[]>("GET", `/api/teams/${team.id}/sprints`);
+    expect(sprints).toHaveLength(120);
+  });
+});
+
+describe("auth throttling", () => {
+  it("rate-limits every auth POST, including password checks for signed-in users", async () => {
+    const user = await signUp("Guesser");
+    const statuses: number[] = [];
+    for (let i = 0; i < 14; i++) {
+      const res = await user.request("POST", "/api/auth/change-password", {
+        currentPassword: `wrong guess ${i}`,
+        newPassword: "a new password!",
+      });
+      statuses.push(res.status);
+    }
+    expect(statuses).toContain(429);
   });
 });

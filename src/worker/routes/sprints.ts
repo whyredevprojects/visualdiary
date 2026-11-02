@@ -1,4 +1,4 @@
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, notExists, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { BoardDto, EntryDto, LinkDto, PersonDto, SprintDto } from "../../shared/api-types";
 import { sprintDays, sprintEndDate } from "../../shared/dates";
@@ -34,14 +34,26 @@ export const sprintRoutes = new Hono<AppEnv>()
 
     // People who left the team keep their lane if they wrote something.
     const memberIds = new Set(memberRows.map((m) => m.id));
-    const formerIds = [...new Set(entryRows.map((e) => e.authorId))].filter(
-      (id) => !memberIds.has(id),
-    );
-    const formerRows = formerIds.length
+    const hasFormer = entryRows.some((e) => !memberIds.has(e.authorId));
+    // A join rather than `id IN (…)`: D1 caps bound parameters at 100.
+    const formerRows = hasFormer
       ? await db
-          .select({ id: users.id, name: users.name })
-          .from(users)
-          .where(inArray(users.id, formerIds))
+          .selectDistinct({ id: users.id, name: users.name })
+          .from(entries)
+          .innerJoin(users, eq(users.id, entries.authorId))
+          .where(
+            and(
+              eq(entries.sprintId, sprint.id),
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(teamMembers)
+                  .where(
+                    and(eq(teamMembers.teamId, sprint.teamId), eq(teamMembers.userId, users.id)),
+                  ),
+              ),
+            ),
+          )
       : [];
 
     const people: PersonDto[] = [
@@ -86,7 +98,12 @@ export const sprintRoutes = new Hono<AppEnv>()
         throw conflict("Some entries would fall outside the new dates. Move them first.");
       }
     }
-    const saved = await updateSprintSafely(db, next, sprintEndDate(next.startDate, next.weeks));
+    const saved = await updateSprintSafely(
+      db,
+      next,
+      sprintEndDate(next.startDate, next.weeks),
+      sprint,
+    );
     if (!saved)
       throw conflict("The sprint changed while you were editing it. Reload and try again.");
     const counts = { good: 0, neutral: 0, bad: 0 };

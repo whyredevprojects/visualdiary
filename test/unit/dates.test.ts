@@ -198,3 +198,12 @@ describe("nearestSprintDay", () => {
     expect(nearestSprintDay(days, "2027-01-01")).toBe("2026-03-13");
   });
 });
+
+describe("year bounds", () => {
+  it("rejects dates whose sprints would overflow the four-digit format", async () => {
+    const { isIsoDate } = await import("../../src/shared/dates");
+    expect(isIsoDate("9999-12-20")).toBe(false);
+    expect(isIsoDate("2999-12-30")).toBe(true);
+    expect(isIsoDate("1899-12-31")).toBe(false);
+  });
+});

@@ -3,6 +3,7 @@ import { Button } from "../components/ui/Button";
 import { ErrorNotice, PageLoading } from "../components/ui/Feedback";
 import { useRequiredParams } from "../hooks/useRequiredParams";
 import { useAcceptInvite, useInvite } from "../lib/queries";
+import { settle } from "../lib/settle";
 import { paths } from "../router";
 
 export function JoinPage() {
@@ -37,8 +38,8 @@ export function JoinPage() {
         className="mt-6"
         busy={accept.isPending}
         onClick={async () => {
-          const joined = await accept.mutateAsync(code);
-          navigate(paths.team(joined.teamId), { replace: true });
+          const joined = await settle(accept.mutateAsync(code));
+          if (joined.ok) navigate(paths.team(joined.value.teamId), { replace: true });
         }}
       >
         Join team

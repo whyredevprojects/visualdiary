@@ -1,12 +1,13 @@
 import { and, count, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import type { BoardDto, EntryDto, LinkDto, PersonDto, SprintDto } from "../../shared/api-types";
-import { sprintDays } from "../../shared/dates";
+import { sprintDays, sprintEndDate } from "../../shared/dates";
 import { createEntrySchema, createLinkSchema, updateSprintSchema } from "../../shared/schemas";
 import { assertAdmin, requireSprint } from "../access";
 import { entries, links, sprints, teamMembers, users } from "../db/schema";
 import { toEntryDto, toLinkDto, toSprintDto } from "../dto";
 import type { AppEnv } from "../env";
+import { insertEntryInSprint, updateSprintSafely } from "../guarded-writes";
 import { isUniqueViolation } from "../lib/db-errors";
 import { conflict, forbidden, notFound } from "../lib/errors";
 import { newId } from "../lib/ids";
@@ -85,8 +86,9 @@ export const sprintRoutes = new Hono<AppEnv>()
         throw conflict("Some entries would fall outside the new dates. Move them first.");
       }
     }
-    const { name, startDate, weeks } = next;
-    await db.update(sprints).set({ name, startDate, weeks }).where(eq(sprints.id, sprint.id));
+    const saved = await updateSprintSafely(db, next, sprintEndDate(next.startDate, next.weeks));
+    if (!saved)
+      throw conflict("The sprint changed while you were editing it. Reload and try again.");
     const counts = { good: 0, neutral: 0, bad: 0 };
     const tallies = await db
       .select({ sentiment: entries.sentiment, n: count() })
@@ -120,7 +122,9 @@ export const sprintRoutes = new Hono<AppEnv>()
       createdAt: now,
       updatedAt: now,
     };
-    await db.insert(entries).values(row);
+    if (!(await insertEntryInSprint(db, row, sprint))) {
+      throw conflict("The sprint's dates just changed. Reload and try again.");
+    }
     return c.json<EntryDto>(toEntryDto(row), 201);
   })
 

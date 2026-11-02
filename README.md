@@ -64,6 +64,12 @@ test/         unit/ and api/ (integration tests against the real Worker + D1)
 - **Sprints in a team can't overlap**, so "the current sprint" is never ambiguous.
 - **Passwords use PBKDF2 (WebCrypto)** instead of better-auth's default scrypt,
   which can exceed the Workers CPU budget.
+- **Invariants are enforced in the write itself.** "A team keeps at least one
+  admin", "sprints don't overlap" and "entries stay inside their sprint" are
+  repeated as conditions on the SQL statement (`src/worker/guarded-writes.ts`),
+  so concurrent requests can't slip between a check and a write.
+- **Removing a member resets the invite link**, so they can't rejoin with the
+  link they already have.
 
 ## Local development
 
@@ -103,6 +109,9 @@ pnpm run deploy
 Set `BETTER_AUTH_URL` (in `wrangler.jsonc` → `vars`) to your public origin once you
 know it, e.g. `https://diary.example.com`.
 
+Session cookies are always `Secure` unless `BETTER_AUTH_URL` is an explicit
+`http://` origin (local development).
+
 ### Configuration
 
 | Name                    | Where             | Purpose                                                     |
@@ -128,7 +137,10 @@ hand; see `migrations/0001_links_pair_unique.sql`.
 ## Roadmap ideas
 
 - **Password reset and email verification**: needs an email provider; better-auth
-  has the hooks (`sendResetPassword`, `sendVerificationEmail`).
+  has the hooks (`sendResetPassword`, `sendVerificationEmail`). Until email
+  verification is on, nobody has proven they own the address they signed up
+  with, so `ALLOWED_EMAIL_DOMAINS` keeps strangers out but can't stop someone
+  claiming a colleague's address. Invite links are the real gate to a team.
 - **Google/GitHub sign-in**: add `socialProviders` in `src/worker/auth/index.ts`.
 - **Daily nudge** (Slack/email/Teams) to log entries, via a Cron Trigger.
 - **Live updates** with a Durable Object per sprint (the board polls every 30 s today).

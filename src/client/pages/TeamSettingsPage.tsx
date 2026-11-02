@@ -22,6 +22,7 @@ import {
   useTeam,
 } from "../lib/queries";
 import { SENTIMENT_META } from "../lib/sentiment";
+import { settle } from "../lib/settle";
 import { isSprintRunning } from "../lib/sprint-utils";
 import { paths } from "../router";
 
@@ -305,8 +306,7 @@ function MembersCard({ team, viewerId }: { team: TeamDetailDto; viewerId: string
                   variant="ghost"
                   onClick={async () => {
                     if (!window.confirm(`Leave ${team.name}?`)) return;
-                    await remove.mutateAsync(m.userId);
-                    navigate("/");
+                    if ((await settle(remove.mutateAsync(m.userId))).ok) navigate("/");
                   }}
                 >
                   Leave
@@ -360,8 +360,7 @@ function AdminCard({ team }: { team: TeamDetailDto }) {
           onClick={async () => {
             const typed = window.prompt(`Type the team name (“${team.name}”) to delete it:`);
             if (typed !== team.name) return;
-            await remove.mutateAsync();
-            navigate("/");
+            if ((await settle(remove.mutateAsync())).ok) navigate("/");
           }}
         >
           Delete team

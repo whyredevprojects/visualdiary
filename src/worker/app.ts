@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody } from "../shared/api-types";
 import type { AppEnv } from "./env";
 import { HttpError } from "./lib/errors";
@@ -17,6 +18,9 @@ import { teamRoutes } from "./routes/teams";
  */
 export const app = new Hono<AppEnv>()
   .basePath("/api")
+  // HSTS, nosniff, frame denial etc. on API responses (static assets get
+  // theirs from public/_headers).
+  .use(secureHeaders())
   .use(withServices)
   // better-auth handles everything under /api/auth (sign-up, sign-in, sessions…).
   .use("/auth/sign-in/*", authRateLimit)

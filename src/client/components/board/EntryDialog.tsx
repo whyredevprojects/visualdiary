@@ -6,6 +6,7 @@ import { createEntrySchema } from "../../../shared/schemas";
 import { formatDayLong, formatSpan } from "../../lib/format";
 import { useCreateEntry, useDeleteEntry, useDeleteLink, useUpdateEntry } from "../../lib/queries";
 import { SENTIMENT_META } from "../../lib/sentiment";
+import { settle } from "../../lib/settle";
 import { SentimentGlyph, SentimentPicker } from "../Sentiment";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -107,9 +108,10 @@ function EntryForm({ board, entry, initialDate, onDone, children }: EntryFormPro
       return setErrors(next);
     }
     setErrors({});
-    if (entry) await update.mutateAsync({ entryId: entry.id, ...parsed.data });
-    else await create.mutateAsync(parsed.data);
-    onDone();
+    const result = entry
+      ? await settle(update.mutateAsync({ entryId: entry.id, ...parsed.data }))
+      : await settle(create.mutateAsync(parsed.data));
+    if (result.ok) onDone();
   }
 
   function onSubmit(e: FormEvent) {
@@ -195,8 +197,7 @@ function EntryForm({ board, entry, initialDate, onDone, children }: EntryFormPro
             busy={remove.isPending}
             onClick={async () => {
               if (!window.confirm("Delete this entry and its arrows?")) return;
-              await remove.mutateAsync(entry.id);
-              onDone();
+              if ((await settle(remove.mutateAsync(entry.id))).ok) onDone();
             }}
           >
             Delete

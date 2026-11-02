@@ -5,6 +5,7 @@ import { Button } from "../components/ui/Button";
 import { ErrorNotice } from "../components/ui/Feedback";
 import { TextField } from "../components/ui/Field";
 import { useCreateTeam, useMe } from "../lib/queries";
+import { settle } from "../lib/settle";
 import { LAST_TEAM_KEY, readLocal } from "../lib/storage";
 import { paths } from "../router";
 
@@ -57,9 +58,10 @@ export function CreateTeamForm({ onCreated }: { onCreated?: () => void }) {
     const parsed = createTeamSchema.safeParse({ name: new FormData(e.currentTarget).get("name") });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message);
     setError(undefined);
-    const team = await createTeam.mutateAsync(parsed.data.name);
+    const team = await settle(createTeam.mutateAsync(parsed.data.name));
+    if (!team.ok) return;
     onCreated?.();
-    navigate(paths.team(team.id));
+    navigate(paths.team(team.value.id));
   }
 
   return (

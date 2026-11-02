@@ -6,6 +6,8 @@ import { requireOwnEntry } from "../access";
 import { entries } from "../db/schema";
 import { toEntryDto } from "../dto";
 import type { AppEnv } from "../env";
+import { updateEntryInSprint } from "../guarded-writes";
+import { conflict } from "../lib/errors";
 import { parseBody } from "../lib/validation";
 import { requireUser } from "../middleware";
 import { assertEntryDates } from "../sprint-rules";
@@ -27,11 +29,9 @@ export const entryRoutes = new Hono<AppEnv>()
     };
     assertEntryDates(sprint, next.startDate, next.endDate);
 
-    const { startDate, endDate, text, sentiment, updatedAt } = next;
-    await db
-      .update(entries)
-      .set({ startDate, endDate, text, sentiment, updatedAt })
-      .where(eq(entries.id, entry.id));
+    if (!(await updateEntryInSprint(db, next, sprint))) {
+      throw conflict("The sprint's dates just changed. Reload and try again.");
+    }
     return c.json<EntryDto>(toEntryDto(next));
   })
 

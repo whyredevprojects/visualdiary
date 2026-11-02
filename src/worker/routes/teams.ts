@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SentimentCounts, SprintDto, TeamDetailDto } from "../../shared/api-types";
+import { sprintEndDate } from "../../shared/dates";
 import {
   createSprintSchema,
   createTeamSchema,
@@ -12,6 +13,11 @@ import type { Database } from "../db/client";
 import { entries, sprints, teamMembers, teams, users } from "../db/schema";
 import { toSprintDto } from "../dto";
 import type { AppEnv } from "../env";
+import {
+  insertSprintWithoutOverlap,
+  removeMemberKeepingAnAdmin,
+  setRoleKeepingAnAdmin,
+} from "../guarded-writes";
 import { conflict, notFound } from "../lib/errors";
 import { newId, randomToken } from "../lib/ids";
 import { parseBody } from "../lib/validation";
@@ -121,10 +127,9 @@ export const teamRoutes = new Hono<AppEnv>()
     if (target.role === "admin" && role !== "admin" && (await countAdmins(db, teamId)) <= 1) {
       throw conflict("A team needs at least one admin");
     }
-    await db
-      .update(teamMembers)
-      .set({ role })
-      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, targetId)));
+    if (!(await setRoleKeepingAnAdmin(db, teamId, targetId, role))) {
+      throw conflict("A team needs at least one admin");
+    }
     return c.json<TeamDetailDto>(await loadTeamDetail(db, teamId, user.id));
   })
 
@@ -141,9 +146,17 @@ export const teamRoutes = new Hono<AppEnv>()
         "A team needs at least one admin. Promote someone else first, or delete the team.",
       );
     }
-    await db
-      .delete(teamMembers)
-      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, targetId)));
+    if (!(await removeMemberKeepingAnAdmin(db, teamId, targetId))) {
+      throw conflict("A team needs at least one admin");
+    }
+    // A removed member must not be able to walk back in with the link they
+    // already have, so removal by an admin invalidates it.
+    if (targetId !== user.id) {
+      await db
+        .update(teams)
+        .set({ inviteCode: randomToken(16) })
+        .where(eq(teams.id, teamId));
+    }
     return c.body(null, 204);
   })
 
@@ -187,6 +200,8 @@ export const teamRoutes = new Hono<AppEnv>()
     assertNoOverlap(input, existing);
 
     const row = { id: newId(), teamId, ...input, createdAt: Date.now() };
-    await db.insert(sprints).values(row);
+    if (!(await insertSprintWithoutOverlap(db, row, sprintEndDate(row.startDate, row.weeks)))) {
+      throw conflict("This sprint overlaps another sprint in the team");
+    }
     return c.json<SprintDto>(toSprintDto(row), 201);
   });

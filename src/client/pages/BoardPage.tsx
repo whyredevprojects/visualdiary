@@ -107,7 +107,21 @@ export function BoardPage() {
         </div>
       ) : null}
 
-      {mutationError ? <ErrorNotice error={new Error(errorMessage(mutationError))} /> : null}
+      {mutationError ? (
+        <div className="flex items-start gap-2">
+          <ErrorNotice error={new Error(errorMessage(mutationError))} className="flex-1" />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              updateEntry.reset();
+              createLink.reset();
+            }}
+          >
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SentimentLegend />

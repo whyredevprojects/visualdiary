@@ -293,11 +293,14 @@ describe("roles and membership", () => {
     );
   });
 
-  it("a removed member can rejoin with the invite code", async () => {
+  it("a removed member can only rejoin with a fresh invite link", async () => {
     const { admin, member, team } = await adminAndMember();
     const memberId = await userId(member);
     await admin.json("DELETE", `/api/teams/${team.id}/members/${memberId}`, undefined, 204);
-    await member.json("POST", `/api/invites/${team.inviteCode}/accept`);
+    await expectStatus(await member.request("POST", `/api/invites/${team.inviteCode}/accept`), 404);
+
+    const fresh = await admin.json<TeamDetailDto>("GET", `/api/teams/${team.id}`);
+    await member.json("POST", `/api/invites/${fresh.inviteCode}/accept`);
     expect((await member.json<MeDto>("GET", "/api/me")).teams).toHaveLength(1);
   });
 });

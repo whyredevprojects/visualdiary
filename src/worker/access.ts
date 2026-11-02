@@ -7,7 +7,7 @@
 import { and, eq } from "drizzle-orm";
 import type { TeamRole } from "../shared/domain";
 import type { Database } from "./db/client";
-import { entries, sprints, teamMembers, teams } from "./db/schema";
+import { entries, links, sprints, teamMembers, teams } from "./db/schema";
 import { forbidden, notFound } from "./lib/errors";
 
 export async function requireMembership(db: Database, teamId: string, userId: string) {
@@ -66,4 +66,35 @@ export async function requireOwnEntry(db: Database, entryId: string, userId: str
   const row = await requireVisibleEntry(db, entryId, userId);
   if (row.entry.authorId !== userId) throw forbidden("You can only change your own entries");
   return row;
+}
+
+/**
+ * Loads a link the caller may delete: it must be in one of their teams and
+ * one of its two ends must be their entry.
+ */
+export async function requireRemovableLink(db: Database, linkId: string, userId: string) {
+  const row = await db
+    .select({ link: links, fromAuthor: entries.authorId })
+    .from(links)
+    .innerJoin(entries, eq(entries.id, links.fromEntryId))
+    .innerJoin(sprints, eq(sprints.id, links.sprintId))
+    .innerJoin(
+      teamMembers,
+      and(eq(teamMembers.teamId, sprints.teamId), eq(teamMembers.userId, userId)),
+    )
+    .where(eq(links.id, linkId))
+    .get();
+  if (!row) throw notFound("Link");
+  if (row.fromAuthor === userId) return row.link;
+
+  // Same sprint as the link, so this stays within the caller's team.
+  const target = await db
+    .select({ authorId: entries.authorId })
+    .from(entries)
+    .where(and(eq(entries.id, row.link.toEntryId), eq(entries.sprintId, row.link.sprintId)))
+    .get();
+  if (target?.authorId !== userId) {
+    throw forbidden("You can only remove arrows touching your entries");
+  }
+  return row.link;
 }

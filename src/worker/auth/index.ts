@@ -10,6 +10,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
+import { LIMITS } from "../../shared/domain";
 import { createDatabase } from "../db/client";
 import * as schema from "../db/schema";
 import type { Env } from "../env";
@@ -20,6 +21,27 @@ function allowedDomains(env: Env): string[] {
     .split(",")
     .map((d) => d.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/** Trimmed display name, or an APIError when it is blank or too long. */
+export function normalizeName(name: unknown): string {
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  if (trimmed.length === 0 || trimmed.length > LIMITS.nameMax) {
+    throw new APIError("BAD_REQUEST", {
+      message: `Name must be 1–${LIMITS.nameMax} characters`,
+    });
+  }
+  return trimmed;
+}
+
+/**
+ * Cookies are `Secure` (and `__Secure-` prefixed) everywhere except when
+ * the configured origin is explicitly plain http (local development).
+ * better-auth would otherwise only enable this when BETTER_AUTH_URL is an
+ * https URL or NODE_ENV is "production", which Workers doesn't set.
+ */
+export function secureCookiesFor(baseUrl: string | undefined): boolean {
+  return !baseUrl?.startsWith("http://");
 }
 
 export function isEmailAllowed(email: string, domains: readonly string[]): boolean {
@@ -63,16 +85,33 @@ function buildAuth(env: Env) {
     // on Workers. Credential routes are throttled by the Workers Rate
     // Limiting binding instead (see middleware.ts).
     rateLimit: { enabled: false },
+    advanced: { useSecureCookies: secureCookiesFor(env.BETTER_AUTH_URL) },
+    // better-auth validates emails and passwords; display names and avatars
+    // are ours to police (the browser-side zod schema can be bypassed).
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
+            // NOTE: without email verification this is a soft filter: it
+            // stops strangers signing up, not someone typing a colleague's
+            // address. See README → "Email verification".
             if (!isEmailAllowed(user.email, domains)) {
               throw new APIError("FORBIDDEN", {
                 message: "Sign-up is restricted to your organisation's email domain",
               });
             }
-            return { data: user };
+            return { data: { ...user, name: normalizeName(user.name), image: null } };
+          },
+        },
+        update: {
+          before: async (data) => {
+            if ("image" in data && data.image != null) {
+              throw new APIError("BAD_REQUEST", { message: "Profile images are not supported" });
+            }
+            if ("name" in data && data.name !== undefined) {
+              return { data: { ...data, name: normalizeName(data.name) } };
+            }
+            return { data };
           },
         },
       },

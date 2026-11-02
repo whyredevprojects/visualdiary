@@ -188,28 +188,48 @@ export function useBoard(sprintId: string) {
 
 /**
  * Board mutations update the cached board optimistically so dragging and
- * editing feel instant, roll back on error and re-sync when settled.
+ * editing feel instant.
+ *
+ * - On error, only the failed change is undone (`rollback`), so other edits
+ *   still in flight keep their optimistic state.
+ * - The board is re-fetched once the *last* in-flight board mutation
+ *   settles; an earlier refetch could briefly undo a later optimistic edit.
  */
 function useBoardMutation<TVars, TResult>(
   sprintId: string,
   mutationFn: (vars: TVars) => Promise<TResult>,
   optimistic: (board: BoardDto, vars: TVars) => BoardDto,
+  rollback: (board: BoardDto, before: BoardDto, vars: TVars) => BoardDto,
 ) {
   const qc = useQueryClient();
   const key = keys.board(sprintId);
+  const mutationKey = boardMutationKey(sprintId);
   return useMutation({
+    mutationKey,
     mutationFn,
     onMutate: async (vars: TVars) => {
       await qc.cancelQueries({ queryKey: key });
-      const previous = qc.getQueryData<BoardDto>(key);
-      if (previous) qc.setQueryData(key, optimistic(previous, vars));
-      return { previous };
+      const before = qc.getQueryData<BoardDto>(key);
+      if (before) qc.setQueryData(key, optimistic(before, vars));
+      return { before };
     },
-    onError: (_error, _vars, context) => {
-      if (context?.previous) qc.setQueryData(key, context.previous);
+    onError: (_error, vars, context) => {
+      const before = context?.before;
+      if (before)
+        qc.setQueryData<BoardDto>(key, (board) => (board ? rollback(board, before, vars) : board));
     },
-    onSettled: () => invalidateBoard(qc, sprintId),
+    onSettled: () => {
+      // This mutation still counts as pending while its callbacks run.
+      if (qc.isMutating({ mutationKey }) <= 1) invalidateBoard(qc, sprintId);
+    },
   });
+}
+
+const boardMutationKey = (sprintId: string) => ["board-mutation", sprintId] as const;
+
+/** Appends unless an item with the same id is already there (e.g. via polling). */
+function appendUnique<T extends { id: string }>(items: readonly T[], item: T): T[] {
+  return items.some((i) => i.id === item.id) ? [...items] : [...items, item];
 }
 
 function invalidateBoard(qc: QueryClient, sprintId: string) {
@@ -225,7 +245,7 @@ export function useCreateEntry(sprintId: string) {
       api<EntryDto>("POST", `/sprints/${sprintId}/entries`, input),
     onSuccess: (entry) => {
       qc.setQueryData<BoardDto>(keys.board(sprintId), (board) =>
-        board ? { ...board, entries: [...board.entries, entry] } : board,
+        board ? { ...board, entries: appendUnique(board.entries, entry) } : board,
       );
       invalidateBoard(qc, sprintId);
     },
@@ -241,6 +261,13 @@ export const useUpdateEntry = (sprintId: string) =>
       ...board,
       entries: board.entries.map((e) => (e.id === entryId ? { ...e, ...definedOnly(input) } : e)),
     }),
+    (board, before, { entryId }) => {
+      const original = before.entries.find((e) => e.id === entryId);
+      return {
+        ...board,
+        entries: board.entries.map((e) => (e.id === entryId && original ? original : e)),
+      };
+    },
   );
 
 export const useDeleteEntry = (sprintId: string) =>
@@ -252,6 +279,17 @@ export const useDeleteEntry = (sprintId: string) =>
       entries: board.entries.filter((e) => e.id !== entryId),
       links: board.links.filter((l) => l.fromEntryId !== entryId && l.toEntryId !== entryId),
     }),
+    (board, before, entryId) => {
+      const original = before.entries.find((e) => e.id === entryId);
+      const touching = before.links.filter(
+        (l) => l.fromEntryId === entryId || l.toEntryId === entryId,
+      );
+      return {
+        ...board,
+        entries: original ? appendUnique(board.entries, original) : board.entries,
+        links: touching.reduce(appendUnique, board.links),
+      };
+    },
   );
 
 export function useCreateLink(sprintId: string) {
@@ -261,7 +299,7 @@ export function useCreateLink(sprintId: string) {
       api<LinkDto>("POST", `/sprints/${sprintId}/links`, input),
     onSuccess: (link) => {
       qc.setQueryData<BoardDto>(keys.board(sprintId), (board) =>
-        board ? { ...board, links: [...board.links, link] } : board,
+        board ? { ...board, links: appendUnique(board.links, link) } : board,
       );
       invalidateBoard(qc, sprintId);
     },
@@ -273,6 +311,10 @@ export const useDeleteLink = (sprintId: string) =>
     sprintId,
     (linkId: string) => api<void>("DELETE", `/links/${linkId}`),
     (board, linkId) => ({ ...board, links: board.links.filter((l) => l.id !== linkId) }),
+    (board, before, linkId) => {
+      const original = before.links.find((l) => l.id === linkId);
+      return original ? { ...board, links: appendUnique(board.links, original) } : board;
+    },
   );
 
 type Defined<T> = { [K in keyof T]?: Exclude<T[K], undefined> };

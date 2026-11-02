@@ -7,12 +7,8 @@ import { ErrorNotice } from "../components/ui/Feedback";
 import { TextField } from "../components/ui/Field";
 import { authClient } from "../lib/auth-client";
 import { keys, useMe } from "../lib/queries";
+import { safeNext } from "../lib/safe-next";
 import { paths } from "../router";
-
-/** Only allow same-site relative redirects after sign-in. */
-function safeNext(next: string | null): string {
-  return next?.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
 
 function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
   const errors: Record<string, string> = {};

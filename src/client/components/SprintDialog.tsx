@@ -6,6 +6,7 @@ import { LIMITS } from "../../shared/domain";
 import { createSprintSchema } from "../../shared/schemas";
 import { formatDayLong } from "../lib/format";
 import { useCreateSprint, useSprints, useUpdateSprint } from "../lib/queries";
+import { settle } from "../lib/settle";
 import { nextSprintDefaults } from "../lib/sprint-utils";
 import { paths } from "../router";
 import { Button } from "./ui/Button";
@@ -65,12 +66,12 @@ function SprintForm({
     }
     setErrors({});
     if (sprint) {
-      await update.mutateAsync({ sprintId: sprint.id, ...parsed.data });
-      onDone();
+      if ((await settle(update.mutateAsync({ sprintId: sprint.id, ...parsed.data }))).ok) onDone();
     } else {
-      const created = await create.mutateAsync(parsed.data);
+      const created = await settle(create.mutateAsync(parsed.data));
+      if (!created.ok) return;
       onDone();
-      navigate(paths.board(teamId, created.id));
+      navigate(paths.board(teamId, created.value.id));
     }
   }
 

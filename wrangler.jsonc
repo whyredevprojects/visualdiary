@@ -36,7 +36,7 @@
     // Sender for password-reset and sign-in emails, on a domain verified in
     // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
     // secret: `wrangler secret put RESEND_API_KEY`.
-    "EMAIL_FROM": "noreply@email.yehudardevelopment.com",
+    "EMAIL_FROM": "Sprint Diary <noreply@email.yehudardevelopment.com>",
     // Turnstile widget site key (public). The check is enabled by the
     // secret: `wrangler secret put TURNSTILE_SECRET_KEY`.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFw-N10SYlcMKbpl",

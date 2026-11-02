@@ -32,7 +32,7 @@
   "vars": {
     // Public origin, e.g. "https://diary.example.com". Used for links in
     // emails; recommended in production.
-    "BETTER_AUTH_URL": "",
+    "BETTER_AUTH_URL": "https://sprintdiary.yehudardevelopment.com",
     // Sender for password-reset and sign-in emails, on a domain verified in
     // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
     // secret: `wrangler secret put RESEND_API_KEY`.

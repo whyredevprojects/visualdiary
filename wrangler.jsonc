@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "visualdiary",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    // The React SPA. Unknown paths fall back to index.html so client-side
+    // routing works; /api/* always reaches the Worker first.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "visualdiary",
+      // Replace with the id printed by `wrangler d1 create visualdiary`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      // Throttles login/signup attempts per client IP.
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  "vars": {
+    // Comma-separated list of email domains allowed to sign up, e.g.
+    // "acme.com,acme.io". Empty means anyone can create an account.
+    "ALLOWED_EMAIL_DOMAINS": ""
+  }
+}

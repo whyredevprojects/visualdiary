@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Components use the Tailwind names from @theme below
+ * (bg-surface, text-ink-2, border-line, bg-good…), never raw hex, so the
+ * light and dark themes are swapped in one place.
+ *
+ * Sentiment colours were checked with a colour-vision-deficiency validator
+ * for both themes; every use also carries a glyph, so colour never stands
+ * alone.
+ */
+:root {
+  color-scheme: light;
+  --surface: #f7f6f3;
+  --surface-1: #fcfcfb;
+  --surface-2: #f0efec;
+  --surface-3: #e6e4df;
+  --line: #e1dfd9;
+  --line-strong: #c9c6be;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --ink-3: #77756f;
+  --primary: #1a1a19;
+  --primary-ink: #fcfcfb;
+  --focus: #2a78d6;
+  --good: #0f9d8a;
+  --bad: #e0483f;
+  --neutral: #8f8d86;
+  /* Midpoint of the diverging mood scale. */
+  --mood-mid: #f0efec;
+  --danger: #c4312a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface: #121211;
+    --surface-1: #1a1a19;
+    --surface-2: #232321;
+    --surface-3: #2d2d2a;
+    --line: #2f2e2b;
+    --line-strong: #46453f;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --ink-3: #94938b;
+    --primary: #f0efec;
+    --primary-ink: #121211;
+    --focus: #3987e5;
+    --good: #1f9e8c;
+    --bad: #e2534d;
+    --neutral: #8a8984;
+    --mood-mid: #383835;
+    --danger: #e66767;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #121211;
+  --surface-1: #1a1a19;
+  --surface-2: #232321;
+  --surface-3: #2d2d2a;
+  --line: #2f2e2b;
+  --line-strong: #46453f;
+  --ink: #f0efec;
+  --ink-2: #c3c2b7;
+  --ink-3: #94938b;
+  --primary: #f0efec;
+  --primary-ink: #121211;
+  --focus: #3987e5;
+  --good: #1f9e8c;
+  --bad: #e2534d;
+  --neutral: #8a8984;
+  --mood-mid: #383835;
+  --danger: #e66767;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-focus: var(--focus);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-neutral: var(--neutral);
+  --color-mood-mid: var(--mood-mid);
+  --color-danger: var(--danger);
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--surface);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.35);
+  }
+}
+
+/* Tinted entry backgrounds, derived from the sentiment colour. */
+@utility tint-good {
+  background: color-mix(in oklab, var(--good) 13%, var(--surface-1));
+}
+@utility tint-bad {
+  background: color-mix(in oklab, var(--bad) 12%, var(--surface-1));
+}
+@utility tint-neutral {
+  background: color-mix(in oklab, var(--neutral) 12%, var(--surface-1));
+}

@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-32-random-bytes
+# Public origin of the app; locally the Vite dev server.
+BETTER_AUTH_URL=http://localhost:5173

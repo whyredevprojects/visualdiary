@@ -1,0 +1,111 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { authClient } from "../lib/auth-client";
+import { useMe } from "../lib/queries";
+import { paths } from "../router";
+import { Avatar } from "./ui/Avatar";
+import { PageError, PageLoading } from "./ui/Feedback";
+
+/** Gate for signed-in routes: sends anonymous visitors to sign-in. */
+export function RequireAuth() {
+  const me = useMe();
+  const location = useLocation();
+  if (me.isPending) return <PageLoading />;
+  if (me.isError) return <PageError error={me.error} />;
+  if (!me.data) return <Navigate to={paths.signIn(location.pathname + location.search)} replace />;
+  return <Outlet />;
+}
+
+export function AppLayout() {
+  const { data: me } = useMe();
+  const teamMatch = useMatch({ path: "/teams/:teamId", end: false });
+  const teamId = teamMatch?.params.teamId;
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const onSettings = useMatch("/teams/:teamId/settings") !== null;
+
+  if (!me) return null;
+  const currentTeam = me.teams.find((t) => t.id === teamId);
+
+  async function signOut() {
+    await authClient.signOut();
+    queryClient.clear();
+    navigate(paths.signIn());
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-2 px-3 sm:gap-3 sm:px-4">
+          <Link to="/" className="flex shrink-0 items-center gap-2 font-semibold">
+            <img src="/favicon.svg" alt="" className="size-6" />
+            <span className="hidden sm:inline">Visual Diary</span>
+          </Link>
+
+          {me.teams.length > 0 ? (
+            <>
+              <span className="hidden text-line-strong sm:inline" aria-hidden="true">
+                /
+              </span>
+              <label className="sr-only" htmlFor="team-switcher">
+                Team
+              </label>
+              <select
+                id="team-switcher"
+                value={currentTeam?.id ?? ""}
+                onChange={(e) => e.target.value && navigate(paths.team(e.target.value))}
+                className="max-w-[7.5rem] min-w-0 truncate rounded-md bg-transparent py-1 pr-1 text-sm font-medium hover:bg-surface-2 sm:max-w-[12rem]"
+              >
+                {currentTeam ? null : <option value="">Choose a team…</option>}
+                {me.teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
+
+          {currentTeam ? (
+            <nav className="flex shrink-0 items-center text-sm sm:ml-2 sm:gap-1" aria-label="Team">
+              <NavLink
+                to={paths.team(currentTeam.id)}
+                // Active on the team root and on every sprint page.
+                className={() =>
+                  `rounded-md px-2 py-1.5 sm:px-2.5 ${!onSettings ? "bg-surface-2 text-ink" : "text-ink-2 hover:text-ink"}`
+                }
+              >
+                Diary
+              </NavLink>
+              <NavLink
+                to={paths.teamSettings(currentTeam.id)}
+                className={({ isActive }) =>
+                  `rounded-md px-2 py-1.5 sm:px-2.5 ${isActive ? "bg-surface-2 text-ink" : "text-ink-2 hover:text-ink"}`
+                }
+              >
+                Team
+              </NavLink>
+            </nav>
+          ) : null}
+
+          <div className="ml-auto flex items-center gap-2">
+            <span className="hidden items-center gap-2 text-sm text-ink-2 md:flex">
+              <Avatar name={me.user.name} size="sm" />
+              {me.user.name}
+            </span>
+            <button
+              type="button"
+              onClick={signOut}
+              className="rounded-md px-2 py-1.5 text-sm whitespace-nowrap text-ink-2 hover:bg-surface-2 hover:text-ink"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="flex-1">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

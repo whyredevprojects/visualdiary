@@ -6,3 +6,6 @@ dist/
 *.log
 .DS_Store
 coverage/
+
+# Scratch tests written temporarily by review agents
+test/tmp-*

@@ -39,7 +39,7 @@
     "EMAIL_FROM": "",
     // Turnstile widget site key (public). The check is enabled by the
     // secret: `wrangler secret put TURNSTILE_SECRET_KEY`.
-    "TURNSTILE_SITE_KEY": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFw-N10SYlcMKbpl",
     // Comma-separated list of email domains allowed to sign up, e.g.
     // "acme.com,acme.io". Empty means anyone can create an account.
     "ALLOWED_EMAIL_DOMAINS": ""

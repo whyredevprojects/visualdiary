@@ -7,6 +7,9 @@ export const routes: Routes = [
   },
   {
     path: 'room/:code',
-    loadComponent: () => import('./room/room').then((m) => m.RoomComponent),
+    loadComponent: () =>
+      Promise.all([import('./room/room'), import('./room/web-awesome')]).then(
+        ([m]) => m.RoomComponent,
+      ),
   },
 ];

@@ -3,10 +3,10 @@
 A pnpm monorepo of small work-productivity products that share one account
 system. Each product is its own Cloudflare Worker on its own domain.
 
-| Product                                  | What it is                                                 | Domain                              |
-| ---------------------------------------- | ---------------------------------------------------------- | ----------------------------------- |
-| [Sprint Diary](apps/sprint-diary)        | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
-| [Tidemark](apps/tidemark)                | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`   |
+| Product                           | What it is                                                 | Domain                               |
+| --------------------------------- | ---------------------------------------------------------- | ------------------------------------ |
+| [Sprint Diary](apps/sprint-diary) | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
+| [Tidemark](apps/tidemark)         | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
 
 ```
 apps/
@@ -40,7 +40,7 @@ How it works:
   binding and its name for emails.
 - **Per-product sessions and secrets.** Each Worker runs its own better-auth
   on its own origin with its own `BETTER_AUTH_SECRET`, so a session cookie
-  for one product is useless on another. Session *rows* are shared, so
+  for one product is useless on another. Session _rows_ are shared, so
   "reset password" or "sign out everywhere" ends sessions in every product.
 - **Product data stays separate.** Each newer product keeps its own data in
   its own D1 database (Tidemark: `tidemark`) and refers to users by id. SQLite
@@ -65,6 +65,14 @@ pnpm check        # typecheck + lint + all tests, every package
 
 Per-app instructions (local dev server, migrations, configuration) are in
 each app's README.
+
+## Agent skills
+
+Web Awesome's official agent skills (`webawesome` component reference,
+`webawesome-design` theming and layout) are installed for Claude Code in
+`.claude/skills/` with the [skills CLI](https://skills.sh/), as Web Awesome's
+docs describe; `skills-lock.json` records their source. After upgrading
+`@awesome.me/webawesome`, run `pnpm skills:sync` to refresh them.
 
 ## CI and deployment
 

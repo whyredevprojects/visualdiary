@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "skills": {
+    "webawesome": {
+      "source": "./apps/tidemark/node_modules/@awesome.me/webawesome/dist/skills/webawesome",
+      "sourceType": "local",
+      "computedHash": "99d9dfb06e96881de9191fcd5330b8612bf65c272c4b40394a495b67899cf471"
+    },
+    "webawesome-design": {
+      "source": "./apps/tidemark/node_modules/@awesome.me/webawesome/dist/skills/webawesome-design",
+      "sourceType": "local",
+      "computedHash": "b8f21aa9412eb93c3de68e4f5b41469be503303867d6eee92ef0f82554e93c6f"
+    }
+  }
+}

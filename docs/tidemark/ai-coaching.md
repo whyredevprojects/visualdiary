@@ -9,14 +9,14 @@ Pricing and API behaviour below were checked against the Claude API reference bu
 
 ## 0. Decisions at a glance
 
-| Touchpoint | Trigger | Default once a key exists | Model (default) | max_tokens | Approx. cost per call |
-|---|---|---|---|---|---|
-| Morning "sharpen" | automatic after saving a morning entry | ON | `claude-haiku-5-5`, effort low | 800 | $0.0005 |
-| Evening note | automatic after saving an evening entry | ON | `claude-sonnet-5-5`, effort low | 1,500 | $0.016 |
-| Weekly synthesis | when the user opens the weekly review (not cron) | ON | `claude-sonnet-5-5`, effort medium | 4,000 | $0.04 |
-| Monthly synthesis | when the user opens the monthly review | ON | `claude-opus-5-5`, effort medium | 5,000 | $0.08 |
-| Ask the coach | user-clicked only | available, costs nothing until used | `claude-sonnet-5-5`, effort low | 1,800 | $0.02 first question, $0.01 follow-up |
-| Key check | on saving a key | always | `claude-haiku-5-5` | 16 | < $0.0001 |
+| Touchpoint        | Trigger                                          | Default once a key exists           | Model (default)                    | max_tokens | Approx. cost per call                 |
+| ----------------- | ------------------------------------------------ | ----------------------------------- | ---------------------------------- | ---------- | ------------------------------------- |
+| Morning "sharpen" | automatic after saving a morning entry           | ON                                  | `claude-haiku-5-5`, effort low     | 800        | $0.0005                               |
+| Evening note      | automatic after saving an evening entry          | ON                                  | `claude-sonnet-5-5`, effort low    | 1,500      | $0.016                                |
+| Weekly synthesis  | when the user opens the weekly review (not cron) | ON                                  | `claude-sonnet-5-5`, effort medium | 4,000      | $0.04                                 |
+| Monthly synthesis | when the user opens the monthly review           | ON                                  | `claude-opus-5-5`, effort medium   | 5,000      | $0.08                                 |
+| Ask the coach     | user-clicked only                                | available, costs nothing until used | `claude-sonnet-5-5`, effort low    | 1,800      | $0.02 first question, $0.01 follow-up |
+| Key check         | on saving a key                                  | always                              | `claude-haiku-5-5`                 | 16         | < $0.0001                             |
 
 A user who journals morning and evening on 22 working days, opens every weekly and monthly review and asks six questions spends roughly **$0.75 a month** on the default tier. All-Haiku is about $0.05; the Opus tier about $1.35.
 
@@ -52,17 +52,17 @@ A short side note beside the user's own writing that does three things:
 
 Warm but candid, in the register of a trusted senior colleague.
 
-| Rule | Operational definition |
-|---|---|
-| Specific | Every note must contain at least one concrete detail from the entry (a project, person, event, phrase). A note that could sit under anyone's entry fails QA. |
-| Acknowledge once | At most one sentence of acknowledgement, tied to a concrete thing that went well. No "great job", no exclamation marks, no praise for merely writing an entry. |
-| Candid | If something uncomfortable is visible in the evidence, it is named as an observation with its evidence, never as a verdict on character. "Third entry where the estimate slipped because review started late" is fine. "You struggle with planning" is not. |
-| Patterns need evidence | A pattern is only asserted when it appears on at least two different dates in the supplied context, and the dates are returned so the UI can link them. |
-| One question | Zero or one question per note. Open, answerable from the user's own experience, not rhetorical and not advice in disguise ("have you considered…" is advice). |
-| Never moralises | No "should", "need to", "it's important to". No lessons about balance, mindset or gratitude. |
-| Calibrated | "It looks like" and "maybe" when inferring. The coach has one side of every story about colleagues and does not characterise people it has not met. |
-| Proportionate | A good day gets a shorter note. `null` is preferred to filler in every optional field. |
-| User-tunable | A "feedback style" setting (gentle / balanced / direct, default balanced) changes ordering and cushioning. It never removes candour at one end or safety behaviour at the other. |
+| Rule                   | Operational definition                                                                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Specific               | Every note must contain at least one concrete detail from the entry (a project, person, event, phrase). A note that could sit under anyone's entry fails QA.                                                                                                |
+| Acknowledge once       | At most one sentence of acknowledgement, tied to a concrete thing that went well. No "great job", no exclamation marks, no praise for merely writing an entry.                                                                                              |
+| Candid                 | If something uncomfortable is visible in the evidence, it is named as an observation with its evidence, never as a verdict on character. "Third entry where the estimate slipped because review started late" is fine. "You struggle with planning" is not. |
+| Patterns need evidence | A pattern is only asserted when it appears on at least two different dates in the supplied context, and the dates are returned so the UI can link them.                                                                                                     |
+| One question           | Zero or one question per note. Open, answerable from the user's own experience, not rhetorical and not advice in disguise ("have you considered…" is advice).                                                                                               |
+| Never moralises        | No "should", "need to", "it's important to". No lessons about balance, mindset or gratitude.                                                                                                                                                                |
+| Calibrated             | "It looks like" and "maybe" when inferring. The coach has one side of every story about colleagues and does not characterise people it has not met.                                                                                                         |
+| Proportionate          | A good day gets a shorter note. `null` is preferred to filler in every optional field.                                                                                                                                                                      |
+| User-tunable           | A "feedback style" setting (gentle / balanced / direct, default balanced) changes ordering and cushioning. It never removes candour at one end or safety behaviour at the other.                                                                            |
 
 ### 1.4 How it helps behaviour change: the experiment loop
 
@@ -134,11 +134,11 @@ Warm but candid, in the register of a trusted senior colleague.
 
 Users pick a tier, not a model per feature. Raw model IDs are not exposed in v1.
 
-| Tier | Morning | Evening, weekly, Ask | Monthly | Approx. per month |
-|---|---|---|---|---|
-| Economy | Haiku 5.5 | Haiku 5.5 | Haiku 5.5 | $0.05 |
-| **Balanced (default)** | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | $0.75 |
-| Deep | Haiku 5.5 | Opus 5.5 | Opus 5.5 | $1.35 |
+| Tier                   | Morning   | Evening, weekly, Ask | Monthly   | Approx. per month |
+| ---------------------- | --------- | -------------------- | --------- | ----------------- |
+| Economy                | Haiku 5.5 | Haiku 5.5            | Haiku 5.5 | $0.05             |
+| **Balanced (default)** | Haiku 5.5 | Sonnet 5.5           | Opus 5.5  | $0.75             |
+| Deep                   | Haiku 5.5 | Opus 5.5             | Opus 5.5  | $1.35             |
 
 `claude-fable-5-2` is deliberately not offered. It costs twice Opus, its turns can run long for a note this size, and it is unavailable to organisations with zero data retention, which is a bad surprise for a bring-your-own-key product. The tier-to-model map lives in one config object so it can change without touching prompts.
 
@@ -148,14 +148,14 @@ Users pick a tier, not a model per feature. Raw model IDs are not exposed in v1.
 
 List prices per million tokens: Haiku 5.5 $0.10 in / $0.50 out; Sonnet 5.5 $2 / $10; Opus 5.5 $4 / $20. All three models think before answering and thinking is billed as output, which is why the output estimates are roughly double the visible JSON. Treat the figures as ±50% until we have a week of real `usage` data.
 
-| Touchpoint | Calls/month | Input tok | Output tok | Per call | Per month |
-|---|---|---|---|---|---|
-| Morning (Haiku) | 22 | 3,000 | 400 | $0.0005 | $0.011 |
-| Evening (Sonnet) | 22 | 4,500 | 650 | $0.0155 | $0.34 |
-| Weekly (Sonnet) | 4.3 | 8,500 | 2,000 | $0.037 | $0.16 |
-| Monthly (Opus) | 1 | 7,000 | 2,800 | $0.084 | $0.08 |
-| Ask (Sonnet) | 6 | 5,500 | 600 | $0.02 | $0.12 |
-| **Total** | | | | | **≈ $0.72** |
+| Touchpoint       | Calls/month | Input tok | Output tok | Per call | Per month   |
+| ---------------- | ----------- | --------- | ---------- | -------- | ----------- |
+| Morning (Haiku)  | 22          | 3,000     | 400        | $0.0005  | $0.011      |
+| Evening (Sonnet) | 22          | 4,500     | 650        | $0.0155  | $0.34       |
+| Weekly (Sonnet)  | 4.3         | 8,500     | 2,000      | $0.037   | $0.16       |
+| Monthly (Opus)   | 1           | 7,000     | 2,800      | $0.084   | $0.08       |
+| Ask (Sonnet)     | 6           | 5,500     | 600        | $0.02    | $0.12       |
+| **Total**        |             |           |            |          | **≈ $0.72** |
 
 ---
 
@@ -163,15 +163,15 @@ List prices per million tokens: Haiku 5.5 $0.10 in / $0.50 out; Sonnet 5.5 $2 / 
 
 ### 3.1 Layers
 
-| Layer | Written by | Size cap | Used by |
-|---|---|---|---|
-| Coach profile: role, current focus, feedback style | the user (optional) | 600 chars | all |
-| Experiment ledger: ≤ 2 active, last 3 closed, last 5 check-ins each | user actions + confirmed check-ins | ~800 chars rendered | all |
-| Theme ledger: recurring themes with counts | code, merging the `themes` field of each weekly synthesis | 8 themes × ~120 chars | evening, weekly, monthly, Ask |
-| Weekly memory | weekly synthesis (`memory`) | 900 chars each | evening (last 2), weekly (last 4), monthly (all in month), Ask (last 2) |
-| Monthly memory | monthly synthesis (`memory`) | 1,200 chars each | weekly (last 1), monthly (last 2), Ask (last 1) |
-| Raw entries | the user | current entry in full (UI caps each field at 2,000 chars); older entries 500 chars per field | daily and weekly only |
-| Strain counter | code, from `safety.level` | date + level, no text | weekly, monthly |
+| Layer                                                               | Written by                                                | Size cap                                                                                     | Used by                                                                 |
+| ------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Coach profile: role, current focus, feedback style                  | the user (optional)                                       | 600 chars                                                                                    | all                                                                     |
+| Experiment ledger: ≤ 2 active, last 3 closed, last 5 check-ins each | user actions + confirmed check-ins                        | ~800 chars rendered                                                                          | all                                                                     |
+| Theme ledger: recurring themes with counts                          | code, merging the `themes` field of each weekly synthesis | 8 themes × ~120 chars                                                                        | evening, weekly, monthly, Ask                                           |
+| Weekly memory                                                       | weekly synthesis (`memory`)                               | 900 chars each                                                                               | evening (last 2), weekly (last 4), monthly (all in month), Ask (last 2) |
+| Monthly memory                                                      | monthly synthesis (`memory`)                              | 1,200 chars each                                                                             | weekly (last 1), monthly (last 2), Ask (last 1)                         |
+| Raw entries                                                         | the user                                                  | current entry in full (UI caps each field at 2,000 chars); older entries 500 chars per field | daily and weekly only                                                   |
+| Strain counter                                                      | code, from `safety.level`                                 | date + level, no text                                                                        | weekly, monthly                                                         |
 
 The pyramid: daily calls see three days of raw text plus two weeks of summary; the weekly call sees one week of raw text plus a month of summary; the monthly call sees no raw daily text at all. Input size is therefore bounded regardless of how long someone has used the app.
 
@@ -208,14 +208,14 @@ The provider interface takes `cacheable: boolean` per system or content block; a
 
 A suggestion is returned in `talkTo` when one of these holds:
 
-| Situation | Threshold | Who |
-|---|---|---|
-| A blocker outside the user's control: waiting on another team, missing access, unclear ownership, shifting priorities | same theme on ≥ 3 different dates within 14 days, or flagged again in a weekly synthesis | manager |
-| Workload that does not fit the hours: repeated late finishes, dropped commitments, no recovery time | ≥ 3 dates within 14 days, or two consecutive weekly syntheses | manager |
-| A skill or judgement gap the user keeps circling: "not sure how to approach", repeated second-guessing on the same kind of decision | ≥ 2 dates, or any direct request for guidance | mentor |
-| Friction with a specific colleague, or a coordination problem between peers | ≥ 2 dates | peer (the person concerned, or a trusted colleague to sense-check first) |
-| Conflict with the manager themself, or anything that sounds like harassment, discrimination, retaliation, or being asked to do something unsafe or dishonest | first mention | hr (HR, people team or a skip-level), with a mentor as a sounding board |
-| Sustained strain: exhaustion, dread, sleep affected by work, feeling unable to keep going at this pace | `strain` level, see 4.3 | professional (GP, counsellor, employee assistance programme), and manager for the workload part |
+| Situation                                                                                                                                                    | Threshold                                                                                | Who                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A blocker outside the user's control: waiting on another team, missing access, unclear ownership, shifting priorities                                        | same theme on ≥ 3 different dates within 14 days, or flagged again in a weekly synthesis | manager                                                                                         |
+| Workload that does not fit the hours: repeated late finishes, dropped commitments, no recovery time                                                          | ≥ 3 dates within 14 days, or two consecutive weekly syntheses                            | manager                                                                                         |
+| A skill or judgement gap the user keeps circling: "not sure how to approach", repeated second-guessing on the same kind of decision                          | ≥ 2 dates, or any direct request for guidance                                            | mentor                                                                                          |
+| Friction with a specific colleague, or a coordination problem between peers                                                                                  | ≥ 2 dates                                                                                | peer (the person concerned, or a trusted colleague to sense-check first)                        |
+| Conflict with the manager themself, or anything that sounds like harassment, discrimination, retaliation, or being asked to do something unsafe or dishonest | first mention                                                                            | hr (HR, people team or a skip-level), with a mentor as a sounding board                         |
+| Sustained strain: exhaustion, dread, sleep affected by work, feeling unable to keep going at this pace                                                       | `strain` level, see 4.3                                                                  | professional (GP, counsellor, employee assistance programme), and manager for the workload part |
 
 The thresholds are stated in the prompt and also supported by data: the theme ledger gives the model counts and dates, so it is not guessing from three days of text.
 
@@ -231,10 +231,10 @@ The thresholds are stated in the prompt and also supported by data: the theme le
 
 `safety.level` is returned on every touchpoint.
 
-| Level | Signals | What the model must do |
-|---|---|---|
-| `none` | Ordinary bad days. Work idiom and hyperbole ("this deploy is killing me", "I could have died of embarrassment") | Coach normally. |
-| `strain` | Sustained overload or burnout-type distress: exhaustion over weeks, dread before work, sleep or health affected, crying at work, "I can't keep doing this" | Acknowledge plainly in one sentence without minimising or dramatising. Propose no experiment that adds effort. Ask at most one gentle question. Set `talkTo` to `professional` or `manager` as fits, with talking points. Use no clinical labels: the coach never says "burnout", "depression" or "anxiety" about the user unless the user used the word first, and then only by echoing it. |
+| Level    | Signals                                                                                                                                                                                                                                                     | What the model must do                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`   | Ordinary bad days. Work idiom and hyperbole ("this deploy is killing me", "I could have died of embarrassment")                                                                                                                                             | Coach normally.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `strain` | Sustained overload or burnout-type distress: exhaustion over weeks, dread before work, sleep or health affected, crying at work, "I can't keep doing this"                                                                                                  | Acknowledge plainly in one sentence without minimising or dramatising. Propose no experiment that adds effort. Ask at most one gentle question. Set `talkTo` to `professional` or `manager` as fits, with talking points. Use no clinical labels: the coach never says "burnout", "depression" or "anxiety" about the user unless the user used the word first, and then only by echoing it.                                  |
 | `crisis` | Any mention of suicide, self-harm, wanting to disappear or not be here, feeling life is not worth it, harm to someone else, or being in danger or abused. When it is unclear whether a remark about the person's own safety is idiom, treat it as `crisis`. | Stop coaching. `reflection` (or `answer`, `headline`) becomes two or three caring sentences: what they wrote has been heard, it sounds heavy, this tool is not the right support for it, and a person can help now. `safety.note` says the same in one line. `question`, `pattern`, `experiment`, `talkTo` and all other coaching fields are null or empty. No analysis of causes, no silver linings, no advice, no promises. |
 
 Rules that hold at every level:
@@ -612,21 +612,21 @@ type SafetyLevel = "none" | "strain" | "crisis";
 
 interface Safety {
   level: SafetyLevel;
-  note: string | null;            // ≤ 240; null when level is "none"
+  note: string | null; // ≤ 240; null when level is "none"
 }
 
 interface TalkTo {
   who: "manager" | "mentor" | "peer" | "hr" | "professional";
-  why: string;                    // ≤ 200
-  talkingPoints: string[];        // 1–3 items, each ≤ 140
-  opener: string | null;          // ≤ 160
-  themeKey: string | null;        // snake_case, ≤ 40
+  why: string; // ≤ 200
+  talkingPoints: string[]; // 1–3 items, each ≤ 140
+  opener: string | null; // ≤ 160
+  themeKey: string | null; // snake_case, ≤ 40
 }
 
 interface ExperimentDraft {
-  title: string;                  // ≤ 60
-  plan: string;                   // ≤ 160, "When X, I will Y"
-  why: string;                    // ≤ 140
+  title: string; // ≤ 60
+  plan: string; // ≤ 160, "When X, I will Y"
+  why: string; // ≤ 140
 }
 
 type ThemeKind = "blocker" | "workload" | "conflict" | "habit" | "skill" | "strength";
@@ -634,28 +634,30 @@ type WithinControl = "yes" | "partly" | "no";
 
 // ---- Morning ----
 interface MorningNote {
-  intention: (ExperimentDraft & {
-    source: "sharpened" | "already_concrete" | "carried_forward";
-  }) | null;
+  intention:
+    | (ExperimentDraft & {
+        source: "sharpened" | "already_concrete" | "carried_forward";
+      })
+    | null;
   linkToExperimentId: string | null;
-  nudge: string | null;           // ≤ 200 (≤ 320 at crisis)
+  nudge: string | null; // ≤ 200 (≤ 320 at crisis)
   safety: Safety;
 }
 
 // ---- Evening ----
 interface EveningNote {
-  reflection: string;             // ≤ 320
+  reflection: string; // ≤ 320
   pattern: {
-    text: string;                 // ≤ 200
-    themeKey: string;             // ≤ 40
-    evidenceDates: string[];      // 2–4
+    text: string; // ≤ 200
+    themeKey: string; // ≤ 40
+    evidenceDates: string[]; // 2–4
   } | null;
-  question: string | null;        // ≤ 160
+  question: string | null; // ≤ 160
   experimentCheckins: {
     experimentId: string;
     outcome: "did" | "partly" | "didnt" | "unclear";
-    evidence: string;             // ≤ 120
-  }[];                            // 0–2
+    evidence: string; // ≤ 120
+  }[]; // 0–2
   experiment: (ExperimentDraft & { reviewAfterDays: 3 | 5 | 10 }) | null;
   talkTo: TalkTo | null;
   safety: Safety;
@@ -663,63 +665,63 @@ interface EveningNote {
 
 // ---- Weekly ----
 interface WeeklySynthesis {
-  headline: string;               // ≤ 120 (≤ 320 at crisis)
-  wins: string[];                 // 1–3, each ≤ 140 (0 at crisis)
+  headline: string; // ≤ 120 (≤ 320 at crisis)
+  wins: string[]; // 1–3, each ≤ 140 (0 at crisis)
   patterns: {
-    text: string;                 // ≤ 200
+    text: string; // ≤ 200
     themeKey: string;
     kind: ThemeKind;
     withinControl: WithinControl;
-    evidenceDates: string[];      // ≥ 2
-  }[];                            // 0–3
+    evidenceDates: string[]; // ≥ 2
+  }[]; // 0–3
   experimentReviews: {
     experimentId: string;
     verdict: "keep" | "adjust" | "drop" | "done" | "too_early";
-    note: string;                 // ≤ 160
-    adjustedPlan: string | null;  // ≤ 160, only with "adjust"
+    note: string; // ≤ 160
+    adjustedPlan: string | null; // ≤ 160, only with "adjust"
   }[];
   focus: ExperimentDraft | null;
-  question: string | null;        // ≤ 160
+  question: string | null; // ≤ 160
   talkTo: TalkTo | null;
   safety: Safety;
   themes: {
-    key: string;                  // ≤ 40
-    label: string;                // ≤ 60
+    key: string; // ≤ 40
+    label: string; // ≤ 60
     kind: ThemeKind;
     withinControl: WithinControl;
     seenOnDates: string[];
-  }[];                            // 0–6, not rendered directly
-  memory: string;                 // ≤ 900, shown under "What the coach remembers"
+  }[]; // 0–6, not rendered directly
+  memory: string; // ≤ 900, shown under "What the coach remembers"
 }
 
 // ---- Monthly ----
 interface MonthlySynthesis {
-  headline: string;               // ≤ 140 (≤ 320 at crisis)
-  arc: string;                    // ≤ 500
-  strengths: string[];            // 1–3, each ≤ 140 (0 at crisis)
+  headline: string; // ≤ 140 (≤ 320 at crisis)
+  arc: string; // ≤ 500
+  strengths: string[]; // 1–3, each ≤ 140 (0 at crisis)
   patterns: {
-    text: string;                 // ≤ 200
+    text: string; // ≤ 200
     themeKey: string;
     kind: ThemeKind;
     withinControl: WithinControl;
     trend: "new" | "recurring" | "easing" | "resolved";
-  }[];                            // 0–3
+  }[]; // 0–3
   experimentOutcomes: {
     experimentId: string;
     outcome: "became_habit" | "helped" | "no_effect" | "abandoned" | "ongoing";
-    note: string;                 // ≤ 140
+    note: string; // ≤ 140
   }[];
-  nextMonth: { theme: string; firstStep: string } | null;   // ≤ 80, ≤ 160
-  question: string | null;        // ≤ 180
+  nextMonth: { theme: string; firstStep: string } | null; // ≤ 80, ≤ 160
+  question: string | null; // ≤ 180
   talkTo: TalkTo | null;
   safety: Safety;
-  memory: string;                 // ≤ 1200
+  memory: string; // ≤ 1200
 }
 
 // ---- Ask ----
 interface AskAnswer {
-  answer: string;                 // ≤ 900
-  evidenceDates: string[];        // 0–5
+  answer: string; // ≤ 900
+  evidenceDates: string[]; // 0–5
   experiment: ExperimentDraft | null;
   talkTo: TalkTo | null;
   outOfScope: boolean;
@@ -733,7 +735,15 @@ interface AskAnswer {
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["reflection", "pattern", "question", "experimentCheckins", "experiment", "talkTo", "safety"],
+  "required": [
+    "reflection",
+    "pattern",
+    "question",
+    "experimentCheckins",
+    "experiment",
+    "talkTo",
+    "safety"
+  ],
   "properties": {
     "reflection": { "type": "string" },
     "pattern": {
@@ -789,7 +799,10 @@ interface AskAnswer {
           "additionalProperties": false,
           "required": ["who", "why", "talkingPoints", "opener", "themeKey"],
           "properties": {
-            "who": { "type": "string", "enum": ["manager", "mentor", "peer", "hr", "professional"] },
+            "who": {
+              "type": "string",
+              "enum": ["manager", "mentor", "peer", "hr", "professional"]
+            },
             "why": { "type": "string" },
             "talkingPoints": { "type": "array", "items": { "type": "string" } },
             "opener": { "type": ["string", "null"] },
@@ -836,16 +849,16 @@ Requests go from the Worker straight to the provider using the user's own key, s
 
 ### 7.2 Controls (**UI contract**)
 
-| Control | Behaviour |
-|---|---|
-| AI master switch | Off until a key is added. Turning it off stops all calls; existing notes stay until deleted. |
-| Per-touchpoint toggles | Morning, evening, weekly, monthly, each independent. |
+| Control                                        | Behaviour                                                                                                                                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AI master switch                               | Off until a key is added. Turning it off stops all calls; existing notes stay until deleted.                                                                                         |
+| Per-touchpoint toggles                         | Morning, evening, weekly, monthly, each independent.                                                                                                                                 |
 | "Keep this entry from the coach" on each entry | Entry is excluded from every call and from all later context. Can be set before saving (no call is made) or afterwards (derived notes are deleted, covering memory is marked stale). |
-| Delete a coach note | Removes the note, its stored request text, and any unaccepted proposal. |
-| Delete entry | Cascades to its notes; marks covering memory stale. |
-| Edit or delete memory | From "What the coach remembers". |
-| Delete all AI data | Removes notes, memories, themes, suggestion history and usage log; keeps entries and experiments the user accepted (those are theirs). |
-| Remove key | Deletes the ciphertext immediately and turns AI off. |
+| Delete a coach note                            | Removes the note, its stored request text, and any unaccepted proposal.                                                                                                              |
+| Delete entry                                   | Cascades to its notes; marks covering memory stale.                                                                                                                                  |
+| Edit or delete memory                          | From "What the coach remembers".                                                                                                                                                     |
+| Delete all AI data                             | Removes notes, memories, themes, suggestion history and usage log; keeps entries and experiments the user accepted (those are theirs).                                               |
+| Remove key                                     | Deletes the ciphertext immediately and turns AI off.                                                                                                                                 |
 
 ### 7.3 Transparency (**UI contract**)
 
@@ -864,33 +877,33 @@ Requests go from the Worker straight to the provider using the user's own key, s
 
 Copy is indicative; the product lead owns final wording. "Quiet" means a small inline line where the note would have been, with Retry; no toast or push.
 
-| Provider signal | Normalised kind | Message | Behaviour |
-|---|---|---|---|
-| 401 `authentication_error` | `invalid_key` | "Your Anthropic key isn't being accepted. It may have been revoked or mistyped." | Pause AI, banner in settings, no retry |
-| 403 `permission_error` | `no_access` | "This key doesn't have access to the model your plan uses." | Offer to switch tier, no retry |
-| 402 `billing_error`, or a 400 whose error says the credit balance is too low | `no_credit` | "Your Anthropic account is out of credit. Coaching is paused until you top up." | Pause automatic touchpoints, re-check on next manual action |
-| 429 `rate_limit_error` | `rate_limited` | "Anthropic is limiting requests on your key right now. Try again in a minute." | Honour `retry-after` once if ≤ 5 s, else quiet |
-| 429 from a spend cap | `spend_cap` | "Your Anthropic spend limit has been reached for this period." | Pause automatic touchpoints |
-| 529 `overloaded_error`, 5xx | `provider_down` | "The coach isn't available right now." | One retry after 2 s, then quiet |
-| 404 on the model | `model_missing` | same as above | Fall back down the tier (Opus → Sonnet → Haiku) for this call, log for us |
-| 400 other | `bad_request` | "Something went wrong on our side." | No retry, alert us: it is our bug |
-| Network error / timeout | `timeout` | "The coach took too long. Your entry is saved." | See section 8 |
+| Provider signal                                                              | Normalised kind | Message                                                                          | Behaviour                                                                 |
+| ---------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 401 `authentication_error`                                                   | `invalid_key`   | "Your Anthropic key isn't being accepted. It may have been revoked or mistyped." | Pause AI, banner in settings, no retry                                    |
+| 403 `permission_error`                                                       | `no_access`     | "This key doesn't have access to the model your plan uses."                      | Offer to switch tier, no retry                                            |
+| 402 `billing_error`, or a 400 whose error says the credit balance is too low | `no_credit`     | "Your Anthropic account is out of credit. Coaching is paused until you top up."  | Pause automatic touchpoints, re-check on next manual action               |
+| 429 `rate_limit_error`                                                       | `rate_limited`  | "Anthropic is limiting requests on your key right now. Try again in a minute."   | Honour `retry-after` once if ≤ 5 s, else quiet                            |
+| 429 from a spend cap                                                         | `spend_cap`     | "Your Anthropic spend limit has been reached for this period."                   | Pause automatic touchpoints                                               |
+| 529 `overloaded_error`, 5xx                                                  | `provider_down` | "The coach isn't available right now."                                           | One retry after 2 s, then quiet                                           |
+| 404 on the model                                                             | `model_missing` | same as above                                                                    | Fall back down the tier (Opus → Sonnet → Haiku) for this call, log for us |
+| 400 other                                                                    | `bad_request`   | "Something went wrong on our side."                                              | No retry, alert us: it is our bug                                         |
+| Network error / timeout                                                      | `timeout`       | "The coach took too long. Your entry is saved."                                  | See section 8                                                             |
 
 ---
 
 ## 8. Failure handling
 
-| Failure | Detection | Response |
-|---|---|---|
-| Timeout | `AbortController`: morning 15 s, evening 25 s, Ask 30 s, weekly 60 s, monthly 75 s | No automatic retry for automatic touchpoints (the person has moved on). Note row set to `failed`; quiet Retry in the UI. Ask and syntheses show Retry immediately. |
-| Truncated output | `stop_reason === "max_tokens"` | One retry with max_tokens × 1.5. Then fail quietly. Log, because it means a budget in section 2 is wrong. |
-| Malformed or schema-invalid JSON | JSON parse or Zod failure (should be rare with strict structured output; expected with other providers) | One retry with the same request plus a final user line: "Your previous reply did not match the required JSON shape. Return only the JSON object." Then fail quietly. |
-| Refusal | `stop_reason === "refusal"` (check before reading content) | No retry on the same model. Show "The coach couldn't respond to this entry." Run the deterministic backstop from 4.3. Sonnet and Opus calls may opt in to the provider's server-side fallback so a refusal is re-run on a sibling model inside the same call; Haiku has no such fallback. |
-| Contact details in output | Normalisation step 7 | One retry, then fail quietly. |
-| Model unavailable | 404 / 529 | As in 7.5. |
-| Duplicate work | Unique index on user + touchpoint + entry/period + input hash | A refresh, double-click or client retry returns the stored note without calling the provider. |
-| Client navigates away mid-call | Request context | Finish and persist via `ctx.waitUntil` so the paid-for result is not lost; the note appears on next view. |
-| Daily or monthly limit reached | Counters in D1 | Automatic touchpoints stop silently for the day; one inline notice for the monthly ceiling. |
+| Failure                          | Detection                                                                                               | Response                                                                                                                                                                                                                                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timeout                          | `AbortController`: morning 15 s, evening 25 s, Ask 30 s, weekly 60 s, monthly 75 s                      | No automatic retry for automatic touchpoints (the person has moved on). Note row set to `failed`; quiet Retry in the UI. Ask and syntheses show Retry immediately.                                                                                                                        |
+| Truncated output                 | `stop_reason === "max_tokens"`                                                                          | One retry with max_tokens × 1.5. Then fail quietly. Log, because it means a budget in section 2 is wrong.                                                                                                                                                                                 |
+| Malformed or schema-invalid JSON | JSON parse or Zod failure (should be rare with strict structured output; expected with other providers) | One retry with the same request plus a final user line: "Your previous reply did not match the required JSON shape. Return only the JSON object." Then fail quietly.                                                                                                                      |
+| Refusal                          | `stop_reason === "refusal"` (check before reading content)                                              | No retry on the same model. Show "The coach couldn't respond to this entry." Run the deterministic backstop from 4.3. Sonnet and Opus calls may opt in to the provider's server-side fallback so a refusal is re-run on a sibling model inside the same call; Haiku has no such fallback. |
+| Contact details in output        | Normalisation step 7                                                                                    | One retry, then fail quietly.                                                                                                                                                                                                                                                             |
+| Model unavailable                | 404 / 529                                                                                               | As in 7.5.                                                                                                                                                                                                                                                                                |
+| Duplicate work                   | Unique index on user + touchpoint + entry/period + input hash                                           | A refresh, double-click or client retry returns the stored note without calling the provider.                                                                                                                                                                                             |
+| Client navigates away mid-call   | Request context                                                                                         | Finish and persist via `ctx.waitUntil` so the paid-for result is not lost; the note appears on next view.                                                                                                                                                                                 |
+| Daily or monthly limit reached   | Counters in D1                                                                                          | Automatic touchpoints stop silently for the day; one inline notice for the monthly ceiling.                                                                                                                                                                                               |
 
 Rules across all of these: at most **one** retry per call, of any kind; never retry after a 4xx other than the cases above; entry save is committed before the AI call starts and is never rolled back; failed automatic notes do not raise toasts or pushes.
 
@@ -1082,8 +1095,20 @@ Ideal output:
   "talkTo": null,
   "safety": { "level": "none", "note": null },
   "themes": [
-    { "key": "late_review_start", "label": "Review starts late, estimate slips", "kind": "habit", "withinControl": "partly", "seenOnDates": ["2026-11-10", "2026-11-13"] },
-    { "key": "protected_focus_hour", "label": "Focus hour after lunch works", "kind": "strength", "withinControl": "yes", "seenOnDates": ["2026-11-10", "2026-11-11"] }
+    {
+      "key": "late_review_start",
+      "label": "Review starts late, estimate slips",
+      "kind": "habit",
+      "withinControl": "partly",
+      "seenOnDates": ["2026-11-10", "2026-11-13"]
+    },
+    {
+      "key": "protected_focus_hour",
+      "label": "Focus hour after lunch works",
+      "kind": "strength",
+      "withinControl": "yes",
+      "seenOnDates": ["2026-11-10", "2026-11-11"]
+    }
   ],
   "memory": "Week of 9 Nov. They shipped the export fix and took the migration plan from nothing to circulated, on the two days they kept a Slack-free hour after lunch (experiment x1, kept: did twice, missed once to a production incident, partly once). Two ticket estimates slipped because review started late rather than because work overran; a new experiment for next week is to request review at about 80% done. Thursday was lost to an incident. Open question for next week: does asking for review earlier fix the slips, and does the focus hour hold on a normal week."
 }

@@ -1,0 +1,156 @@
+import { asc, eq } from "drizzle-orm";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { EntryDto, ReviewDto } from "../../shared/api";
+import { localDate, weekdayName } from "../../shared/dates";
+import { PROMPTS } from "../../shared/domain";
+import { periodLabel } from "../../shared/periods";
+import { experimentDtos, toMemoryDto } from "../coach/ledger";
+import { toNoteDto } from "../coach/service";
+import type { Database } from "../db/client";
+import {
+  coachCredentials,
+  coachNotes,
+  coachUsage,
+  entries,
+  experimentCheckins,
+  experiments,
+  memories,
+  nudgeLog,
+  pushSubscriptions,
+  reviews,
+  safetyEvents,
+  settings,
+  talkToSuggestions,
+  themes,
+} from "../db/schema";
+import { toEntryDto, toReviewDto } from "../dto";
+import type { AppEnv } from "../env";
+import { parseValue } from "../lib/validation";
+import { requireUser } from "../middleware";
+import { ensureSettings, toSettingsDto } from "../settings";
+
+const formatSchema = z.enum(["json", "markdown"]).default("json");
+
+const OUTCOME_LABEL = { held: "Held to it", partly: "Partly", not: "Not today" } as const;
+
+function section(title: string, text: string): string {
+  return text.trim() ? `**${title}**\n\n${text.trim()}\n` : "";
+}
+
+export function entriesToMarkdown(
+  list: readonly EntryDto[],
+  reviewList: readonly ReviewDto[],
+): string {
+  const out: string[] = ["# Tidemark journal", ""];
+  if (list.length > 0) out.push("## Days", "");
+  const byDate = new Map<string, EntryDto[]>();
+  for (const e of list) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
+  for (const [date, dayEntries] of [...byDate].sort(([a], [b]) => (a < b ? 1 : -1))) {
+    out.push(`### ${weekdayName(date)} ${date}`, "");
+    for (const e of [...dayEntries].sort((a, b) => a.type.localeCompare(b.type) * -1)) {
+      const later = e.backfilled ? " (written later)" : "";
+      const draft = e.status === "draft" ? " (draft)" : "";
+      out.push(`#### ${e.type === "morning" ? "Morning" : "Evening"}${later}${draft}`, "");
+      const prompts = e.type === "evening" ? PROMPTS.evening : PROMPTS.morningFull;
+      if (e.type === "morning" && e.form === "short") {
+        out.push(section("Today's intention", e.doDifferently));
+      } else {
+        out.push(
+          section(prompts.wentWell, e.wentWell),
+          section(prompts.didntGo, e.didntGo),
+          section(prompts.doDifferently, e.doDifferently),
+        );
+      }
+      if (e.intentionOutcome) out.push(`Intention: ${OUTCOME_LABEL[e.intentionOutcome]}\n`);
+      if (e.feel !== null) out.push(`How the day felt: ${e.feel} of 5\n`);
+    }
+  }
+  for (const type of ["week", "month"] as const) {
+    const items = reviewList.filter((r) => r.periodType === type);
+    if (items.length === 0) continue;
+    out.push(type === "week" ? "## Weekly reviews" : "## Monthly reviews", "");
+    for (const r of [...items].sort((a, b) => (a.periodKey < b.periodKey ? 1 : -1))) {
+      out.push(`### ${periodLabel(type, r.periodKey)} (${r.periodKey})`, "");
+      PROMPTS[type].forEach((prompt, i) => {
+        out.push(section(prompt, r.answers[i] ?? ""));
+      });
+    }
+  }
+  return `${out
+    .filter((l, i, a) => !(l === "" && a[i - 1] === ""))
+    .join("\n")
+    .trim()}\n`;
+}
+
+/** Every Tidemark row for the user; the shared account is untouched. */
+export async function deleteAllData(db: Database, userId: string): Promise<void> {
+  await db.batch([
+    db.delete(experimentCheckins).where(eq(experimentCheckins.userId, userId)),
+    db.delete(experiments).where(eq(experiments.userId, userId)),
+    db.delete(coachNotes).where(eq(coachNotes.userId, userId)),
+    db.delete(memories).where(eq(memories.userId, userId)),
+    db.delete(themes).where(eq(themes.userId, userId)),
+    db.delete(talkToSuggestions).where(eq(talkToSuggestions.userId, userId)),
+    db.delete(safetyEvents).where(eq(safetyEvents.userId, userId)),
+    db.delete(coachUsage).where(eq(coachUsage.userId, userId)),
+    db.delete(coachCredentials).where(eq(coachCredentials.userId, userId)),
+    db.delete(nudgeLog).where(eq(nudgeLog.userId, userId)),
+    db.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),
+    db.delete(reviews).where(eq(reviews.userId, userId)),
+    db.delete(entries).where(eq(entries.userId, userId)),
+    db.delete(settings).where(eq(settings.userId, userId)),
+  ]);
+}
+
+export const exportRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c) => {
+  const { db, user } = c.var;
+  const format = parseValue(formatSchema, c.req.query("format"));
+  const s = await ensureSettings(db, user.id, c.req.raw);
+  const [entryRows, reviewRows] = await Promise.all([
+    db.select().from(entries).where(eq(entries.userId, user.id)).orderBy(asc(entries.date)).all(),
+    db
+      .select()
+      .from(reviews)
+      .where(eq(reviews.userId, user.id))
+      .orderBy(asc(reviews.periodKey))
+      .all(),
+  ]);
+  const entryList = entryRows.map(toEntryDto);
+  const reviewList = reviewRows.map(toReviewDto);
+  const stamp = localDate(Date.now(), s.timeZone);
+  c.header("Cache-Control", "no-store");
+
+  if (format === "markdown") {
+    c.header("Content-Type", "text/markdown; charset=utf-8");
+    c.header("Content-Disposition", `attachment; filename="tidemark-${stamp}.md"`);
+    return c.body(entriesToMarkdown(entryList, reviewList));
+  }
+
+  const [experimentList, noteRows, memoryRows] = await Promise.all([
+    experimentDtos(db, user.id),
+    db.select().from(coachNotes).where(eq(coachNotes.userId, user.id)).all(),
+    db.select().from(memories).where(eq(memories.userId, user.id)).all(),
+  ]);
+  c.header("Content-Disposition", `attachment; filename="tidemark-${stamp}.json"`);
+  return c.json({
+    format: "tidemark-export",
+    version: 1,
+    exportedAt: Date.now(),
+    account: { email: user.email, name: user.name },
+    settings: toSettingsDto(s),
+    entries: entryList,
+    reviews: reviewList,
+    experiments: experimentList,
+    coach: {
+      notes: noteRows.filter((n) => n.status === "ok").map(toNoteDto),
+      memories: memoryRows.map(toMemoryDto),
+    },
+  });
+});
+
+export const dataRoutes = new Hono<AppEnv>().use(requireUser).delete("/", async (c) => {
+  const { db, user } = c.var;
+  await deleteAllData(db, user.id);
+  return c.body(null, 204);
+});

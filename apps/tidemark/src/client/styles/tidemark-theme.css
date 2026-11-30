@@ -210,10 +210,11 @@
     --wa-color-danger-on: var(--wa-color-red-on);
 
     /* Typography */
-    --wa-font-family-body: 'Source Sans 3 Variable', 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+    --wa-font-family-body:
+      "Source Sans 3 Variable", "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
     --wa-font-family-heading: var(--wa-font-family-body);
-    --wa-font-family-longform: 'Newsreader Variable', 'Newsreader', ui-serif, Georgia, serif;
-    --wa-font-family-code: ui-monospace, 'SF Mono', Menlo, monospace;
+    --wa-font-family-longform: "Newsreader Variable", "Newsreader", ui-serif, Georgia, serif;
+    --wa-font-family-code: ui-monospace, "SF Mono", Menlo, monospace;
     --wa-font-size-scale: 1.0625; /* 17px body: comfortable reading for reflection */
     --wa-font-weight-heading: 600;
     --wa-font-weight-action: 600;
@@ -340,6 +341,7 @@
      at night, and higher contrast.
      --------------------------------------------------------------------------- */
   .wa-dark,
+  /* biome-ignore lint/style/noDescendingSpecificity: scheme order mirrors Web Awesome's own theme files */
   .wa-invert {
     --wa-color-neutral-95: var(--tm-night-95);
     --wa-color-neutral-90: var(--tm-night-90);

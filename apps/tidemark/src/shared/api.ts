@@ -35,7 +35,8 @@
  * PUT    /coach/key                      CoachStateDto ← SetCoachKeyInput (validates the key first)
  * DELETE /coach/key                      CoachStateDto
  * PATCH  /coach/settings                 CoachStateDto ← UpdateCoachSettingsInput
- * POST   /coach/notes                    CoachNoteDto  ← RequestCoachNoteInput (generate or return existing)
+ * POST   /coach/notes                    CoachNoteDto  ← RequestCoachNoteInput (generate or return existing;
+ *                                         204 when the input is too thin to call the model, §2.1)
  * GET    /coach/notes?date=|period=      CoachNoteDto[] (for a day, or "week:2026-W49" / "month:2026-11")
  * DELETE /coach/notes/:id                204
  * GET    /coach/notes/:id/sent           CoachSentDto  ("What was sent")
@@ -79,6 +80,12 @@ export interface ApiErrorBody {
     fields?: Record<string, string>;
     /** Present on coach failures (code "coach_error"). */
     coachError?: CoachErrorKind;
+    /**
+     * Coach failures only: the person's text matched the deterministic
+     * safety backstop (ai-coaching.md §4.3), so show the support card even
+     * though the coach did not answer.
+     */
+    safetyBackstop?: boolean;
   };
 }
 

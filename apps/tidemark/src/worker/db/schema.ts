@@ -1,0 +1,335 @@
+/**
+ * Tidemark's own D1 database (binding DB).
+ *
+ * Users live in the shared identity database (ACCOUNTS_DB), so `user_id`
+ * columns reference it by value only: no foreign key is possible across
+ * databases. Every table is indexed by user_id and every query is scoped by
+ * it, so other users' rows are unreachable by construction.
+ *
+ * Timestamps are integer milliseconds since the epoch; dates are local
+ * "YYYY-MM-DD" strings in the user's stored time zone.
+ */
+
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import type {
+  CheckinOutcome,
+  CoachErrorKind,
+  SafetyLevel,
+  ThemeKind,
+  WithinControl,
+} from "../../shared/coach";
+import type {
+  CoachTier,
+  CoachTouchpoint,
+  EntryStatus,
+  EntryType,
+  IntentionOutcome,
+  MorningForm,
+  PeriodType,
+} from "../../shared/domain";
+
+const timestamp = (name: string) => integer(name).notNull();
+const bool = (name: string) => integer(name, { mode: "boolean" }).notNull();
+
+export const settings = sqliteTable("settings", {
+  userId: text("user_id").primaryKey(),
+  timeZone: text("time_zone").notNull(),
+  /** JSON array of ISO weekdays, e.g. [1,2,3,4,5]. */
+  workingDays: text("working_days").notNull(),
+  morningEnabled: bool("morning_enabled"),
+  morningTime: text("morning_time").notNull(),
+  eveningEnabled: bool("evening_enabled"),
+  eveningTime: text("evening_time").notNull(),
+  weeklyEnabled: bool("weekly_enabled"),
+  weeklyTime: text("weekly_time").notNull(),
+  monthlyEnabled: bool("monthly_enabled"),
+  monthlyTime: text("monthly_time").notNull(),
+  followUpEnabled: bool("follow_up_enabled"),
+  quietStart: text("quiet_start").notNull(),
+  quietEnd: text("quiet_end").notNull(),
+  pausedUntil: text("paused_until"),
+  autoPaused: bool("auto_paused"),
+  lastActiveAt: integer("last_active_at"),
+  onboardedAt: integer("onboarded_at"),
+  createdAt: timestamp("created_at"),
+  updatedAt: timestamp("updated_at"),
+});
+
+export const entries = sqliteTable(
+  "entries",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    date: text("date").notNull(),
+    type: text("type").$type<EntryType>().notNull(),
+    form: text("form").$type<MorningForm>(),
+    wentWell: text("went_well").notNull(),
+    didntGo: text("didnt_go").notNull(),
+    doDifferently: text("do_differently").notNull(),
+    intentionOutcome: text("intention_outcome").$type<IntentionOutcome>(),
+    feel: integer("feel"),
+    status: text("status").$type<EntryStatus>().notNull(),
+    backfilled: bool("backfilled"),
+    private: bool("private"),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+    completedAt: integer("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("entries_user_date_type_idx").on(t.userId, t.date, t.type),
+    check("entries_type_check", sql`${t.type} in ('morning', 'evening')`),
+    check("entries_status_check", sql`${t.status} in ('draft', 'done')`),
+    check("entries_feel_check", sql`${t.feel} is null or ${t.feel} between 1 and 5`),
+  ],
+);
+
+export const reviews = sqliteTable(
+  "reviews",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    periodType: text("period_type").$type<PeriodType>().notNull(),
+    periodKey: text("period_key").notNull(),
+    /** JSON array of the four answers. */
+    answers: text("answers").notNull(),
+    status: text("status").$type<EntryStatus>().notNull(),
+    private: bool("private"),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+    completedAt: integer("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("reviews_user_period_idx").on(t.userId, t.periodType, t.periodKey),
+    check("reviews_type_check", sql`${t.periodType} in ('week', 'month')`),
+  ],
+);
+
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    label: text("label").notNull(),
+    createdAt: timestamp("created_at"),
+    lastSuccessAt: integer("last_success_at"),
+    failureCount: integer("failure_count").notNull().default(0),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/**
+ * One row per nudge actually attempted. The unique key makes sending
+ * idempotent (insert first, send only if the insert won), caps follow-ups
+ * and repeats at one, and lets going-quiet logic see what was sent.
+ */
+export const nudgeLog = sqliteTable(
+  "nudge_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    /** morning | evening | weekly | monthly | follow_up | review_repeat | going_quiet */
+    kind: text("kind").notNull(),
+    /** A date, period key, or "<kind>:<key>" for follow-ups and repeats. */
+    targetKey: text("target_key").notNull(),
+    channel: text("channel").notNull().default("push"),
+    sentAt: timestamp("sent_at"),
+    delivered: integer("delivered").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("nudge_log_user_kind_target_idx").on(t.userId, t.kind, t.targetKey),
+    index("nudge_log_user_sent_idx").on(t.userId, t.sentAt),
+  ],
+);
+
+export const coachCredentials = sqliteTable("coach_credentials", {
+  userId: text("user_id").primaryKey(),
+  /** AES-256-GCM ciphertext (base64url), or null when no key is stored. */
+  ciphertext: text("ciphertext"),
+  iv: text("iv"),
+  keyVersion: integer("key_version"),
+  keyHint: text("key_hint"),
+  enabled: bool("enabled"),
+  tier: text("tier").$type<CoachTier>().notNull(),
+  morning: bool("tp_morning"),
+  evening: bool("tp_evening"),
+  weekly: bool("tp_weekly"),
+  monthly: bool("tp_monthly"),
+  profile: text("profile").notNull().default(""),
+  pausedReason: text("paused_reason").$type<CoachErrorKind>(),
+  lastValidatedAt: integer("last_validated_at"),
+  createdAt: timestamp("created_at"),
+  updatedAt: timestamp("updated_at"),
+});
+
+export const coachNotes = sqliteTable(
+  "coach_notes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    touchpoint: text("touchpoint").$type<CoachTouchpoint>().notNull(),
+    targetKind: text("target_kind").$type<"entry" | "review">().notNull(),
+    /** "2026-11-30:evening" or "week:2026-W49" / "month:2026-11". */
+    targetKey: text("target_key").notNull(),
+    /** The entry date, or the first day of the period, for date lookups. */
+    targetDate: text("target_date").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    model: text("model").notNull(),
+    inputHash: text("input_hash").notNull(),
+    /** pending while the provider call runs; ok once stored. */
+    status: text("status").$type<"pending" | "ok">().notNull(),
+    output: text("output"),
+    sentText: text("sent_text").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    /** JSON map of experiment aliases ("x1") to experiment ids. */
+    experimentIds: text("experiment_ids").notNull().default("{}"),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    uniqueIndex("coach_notes_user_target_hash_idx").on(t.userId, t.targetKey, t.inputHash),
+    index("coach_notes_user_date_idx").on(t.userId, t.targetDate),
+    index("coach_notes_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+export const experiments = sqliteTable(
+  "experiments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    title: text("title").notNull(),
+    plan: text("plan").notNull(),
+    why: text("why").notNull(),
+    status: text("status").$type<"active" | "done" | "dropped">().notNull(),
+    sourceNoteId: text("source_note_id").unique(),
+    reviewAfterDays: integer("review_after_days").notNull(),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+    closedAt: integer("closed_at"),
+  },
+  (t) => [index("experiments_user_idx").on(t.userId, t.status)],
+);
+
+export const experimentCheckins = sqliteTable(
+  "experiment_checkins",
+  {
+    experimentId: text("experiment_id")
+      .notNull()
+      .references(() => experiments.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    date: text("date").notNull(),
+    outcome: text("outcome").$type<CheckinOutcome>().notNull(),
+    evidence: text("evidence"),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.experimentId, t.date] }),
+    index("experiment_checkins_user_idx").on(t.userId),
+  ],
+);
+
+export const themes = sqliteTable(
+  "themes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    kind: text("kind").$type<ThemeKind>().notNull(),
+    withinControl: text("within_control").$type<WithinControl>().notNull(),
+    count: integer("count").notNull(),
+    firstSeen: text("first_seen").notNull(),
+    lastSeen: text("last_seen").notNull(),
+    /** JSON array of the most recent dates the theme was seen on. */
+    dates: text("dates").notNull(),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [uniqueIndex("themes_user_key_idx").on(t.userId, t.key)],
+);
+
+export const memories = sqliteTable(
+  "memories",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text("kind").$type<"weekly" | "monthly">().notNull(),
+    periodKey: text("period_key").notNull(),
+    text: text("text").notNull(),
+    /** Set when an entry it covered was deleted or hidden; excluded from context. */
+    stale: bool("stale"),
+    editedByUser: bool("edited_by_user"),
+    /** The weekly synthesis headline (monthly context uses it). */
+    headline: text("headline"),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [uniqueIndex("memories_user_period_idx").on(t.userId, t.kind, t.periodKey)],
+);
+
+/** The strain counter: dates and a level, never text (§3.2). */
+export const safetyEvents = sqliteTable(
+  "safety_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    date: text("date").notNull(),
+    level: text("level").$type<Exclude<SafetyLevel, "none">>().notNull(),
+    touchpoint: text("touchpoint").$type<CoachTouchpoint>().notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [index("safety_events_user_date_idx").on(t.userId, t.date)],
+);
+
+export const talkToSuggestions = sqliteTable(
+  "talk_to_suggestions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    noteId: text("note_id"),
+    who: text("who").notNull(),
+    themeKey: text("theme_key"),
+    shownAt: timestamp("shown_at"),
+    response: text("response").$type<"helpful" | "not_now" | "dont_suggest">(),
+    respondedAt: integer("responded_at"),
+  },
+  (t) => [
+    index("talk_to_user_shown_idx").on(t.userId, t.shownAt),
+    index("talk_to_note_idx").on(t.noteId),
+  ],
+);
+
+/** Calls and estimated spend per user per local calendar month. */
+export const coachUsage = sqliteTable(
+  "coach_usage",
+  {
+    userId: text("user_id").notNull(),
+    month: text("month").notNull(),
+    calls: integer("calls").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    /** Estimated cost in millionths of a US dollar. */
+    costMicros: integer("cost_micros").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.month] })],
+);
+
+export type SettingsRow = typeof settings.$inferSelect;
+export type EntryRow = typeof entries.$inferSelect;
+export type ReviewRow = typeof reviews.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type CoachCredentialRow = typeof coachCredentials.$inferSelect;
+export type CoachNoteRow = typeof coachNotes.$inferSelect;
+export type ExperimentRow = typeof experiments.$inferSelect;
+export type ThemeRow = typeof themes.$inferSelect;
+export type MemoryRow = typeof memories.$inferSelect;

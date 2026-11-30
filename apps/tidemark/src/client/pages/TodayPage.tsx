@@ -1,0 +1,262 @@
+import { useNavigate } from "react-router";
+import type { EntryDto, OpenReviewDto, TodayDto } from "../../shared/api";
+import type { EntryType } from "../../shared/domain";
+import { TYPE_META, TypeLabel } from "../components/entries";
+import { deviceTimeZone } from "../components/RequireAuth";
+import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
+import { useLocalFlag } from "../hooks/useLocalFlag";
+import { formatLongDate, formatMonth, formatWeekTitle, greeting } from "../lib/dates";
+import { useMeData, useToday, useUpdateSettings } from "../lib/queries";
+import { entryState, hourInZone, primaryEntry } from "../lib/today";
+import { paths } from "../paths";
+
+function TimeZoneBanner({ stored }: { stored: string }) {
+  const device = deviceTimeZone();
+  const [kept, keep] = useLocalFlag(`zone-keep:${device}:${stored}`);
+  const update = useUpdateSettings();
+  if (!device || device === stored || kept || update.isSuccess) return null;
+  const pretty = (z: string) => z.replace(/_/g, " ");
+  return (
+    <wa-callout variant="brand" appearance="filled" size="s">
+      <wa-icon slot="icon" name="bell" variant="regular"></wa-icon>
+      <div className="wa-stack wa-gap-s">
+        <span>You seem to be in {pretty(device)}. Move your nudges to local time?</span>
+        <div className="wa-cluster wa-gap-xs">
+          <wa-button
+            size="s"
+            variant="brand"
+            loading={update.isPending}
+            onClick={() => update.mutate({ timeZone: device })}
+          >
+            Update
+          </wa-button>
+          <wa-button size="s" appearance="plain" variant="neutral" onClick={keep}>
+            Keep {pretty(stored)}
+          </wa-button>
+        </div>
+      </div>
+    </wa-callout>
+  );
+}
+
+function Notices({ today }: { today: TodayDto }) {
+  const { settings } = useMeData();
+  const paused = settings.pausedUntil && settings.pausedUntil >= today.date;
+  return (
+    <>
+      <TimeZoneBanner stored={settings.timeZone} />
+      {paused && settings.pausedUntil ? (
+        <wa-callout variant="neutral" appearance="filled" size="s">
+          <wa-icon slot="icon" name="bell-slash" variant="regular"></wa-icon>
+          Nudges are paused until {formatLongDate(settings.pausedUntil)}. Enjoy the time away.
+        </wa-callout>
+      ) : null}
+    </>
+  );
+}
+
+function IntentionStrip({ today }: { today: TodayDto }) {
+  if (!today.intention?.text.trim()) return null;
+  return (
+    <section className="tm-intention" aria-labelledby="intention-label">
+      <p id="intention-label" className="wa-caption-m tm-quiet">
+        Today's intention
+      </p>
+      <p className="tm-intention-text">{today.intention.text}</p>
+    </section>
+  );
+}
+
+const TITLES: Record<EntryType, string> = {
+  morning: "Morning reflection",
+  evening: "Evening reflection",
+};
+
+function EntryCardToday({
+  type,
+  entry,
+  primary,
+  today,
+}: {
+  type: EntryType;
+  entry: EntryDto | null;
+  primary: boolean;
+  today: TodayDto;
+}) {
+  const navigate = useNavigate();
+  const state = entryState(entry);
+  const tone = TYPE_META[type].tone;
+
+  if (state === "done") {
+    return (
+      <div className={`tm-done-line tm-tone-${tone}`}>
+        <wa-icon name="check"></wa-icon>
+        <span>
+          {type === "morning" ? "Intention set. See you this evening." : "That's today. Rest well."}
+        </span>
+        <wa-button
+          size="s"
+          appearance="plain"
+          variant="neutral"
+          onClick={() => navigate(paths.day(today.date))}
+        >
+          View
+        </wa-button>
+      </div>
+    );
+  }
+
+  const offDay = !today.isWorkingDay;
+  let line: string;
+  if (state === "draft") line = "Pick up where you left off.";
+  else if (offDay) line = "A day off. Write if you'd like.";
+  else if (today.firstRun && primary) line = "Your first reflection takes about two minutes.";
+  else if (type === "morning")
+    line = today.lastEvening
+      ? "A minute to set today's intention."
+      : `A quick look back at ${today.lastWorkingDayLabel}, then one thing for today.`;
+  else line = "How did today go? Three short questions.";
+
+  const appearance = offDay ? "plain" : primary ? "filled-outlined" : "outlined";
+  return (
+    <wa-card
+      appearance={appearance}
+      className={`tm-today-card tm-accent-${tone}${primary && !offDay ? " tm-primary-card" : ""}${offDay ? " tm-muted-card" : ""}`}
+    >
+      <div className="wa-stack wa-gap-m">
+        <div className="wa-stack wa-gap-2xs">
+          <TypeLabel type={type} />
+          <h2 className={primary ? "wa-heading-l" : "wa-heading-m"}>{TITLES[type]}</h2>
+          <p className={offDay ? "tm-quiet" : ""}>{line}</p>
+        </div>
+        <div>
+          <wa-button
+            variant={primary && !offDay ? "brand" : "neutral"}
+            appearance={primary && !offDay ? "accent" : "outlined"}
+            size={primary && !offDay ? "l" : "m"}
+            onClick={() => navigate(paths.write(type))}
+          >
+            {state === "draft" ? "Continue" : "Start"}
+            <wa-icon slot="end" name="arrow-right"></wa-icon>
+          </wa-button>
+        </div>
+      </div>
+    </wa-card>
+  );
+}
+
+function ReviewCard({ review }: { review: OpenReviewDto }) {
+  const navigate = useNavigate();
+  const isWeek = review.periodType === "week";
+  const title = isWeek ? formatWeekTitle(review.periodKey) : formatMonth(review.periodKey);
+  return (
+    <wa-card
+      appearance="outlined"
+      className={`tm-today-card tm-accent-${isWeek ? "weekly" : "monthly"}`}
+    >
+      <div className="wa-stack wa-gap-m">
+        <div className="wa-stack wa-gap-2xs">
+          <TypeLabel type={review.periodType} />
+          <h2 className="wa-heading-m">{title}</h2>
+          <p>
+            {review.status === "draft"
+              ? "Pick up where you left off."
+              : isWeek
+                ? "Your week is ready to review whenever you are."
+                : "A wider look at the month, when you have ten minutes."}
+          </p>
+        </div>
+        <div>
+          <wa-button
+            appearance="outlined"
+            variant="neutral"
+            onClick={() => navigate(paths.review(review.periodType, review.periodKey))}
+          >
+            {review.status === "draft"
+              ? "Continue"
+              : isWeek
+                ? "Review the week"
+                : "Review the month"}
+            <wa-icon slot="end" name="arrow-right"></wa-icon>
+          </wa-button>
+        </div>
+      </div>
+    </wa-card>
+  );
+}
+
+export function TodayPage() {
+  const { settings } = useMeData();
+  const today = useToday();
+  const hour = hourInZone(new Date(), settings.timeZone);
+
+  if (today.isPending) {
+    return (
+      <div className="wa-stack wa-gap-xl">
+        <PageHeader eyebrow=" " title={greeting(hour)} />
+        <SkeletonCards count={2} line />
+      </div>
+    );
+  }
+  if (today.isError) {
+    return (
+      <div className="wa-stack wa-gap-xl">
+        <PageHeader title={greeting(hour)} />
+        <LoadError message="Couldn't load today. Try again." onRetry={() => void today.refetch()} />
+      </div>
+    );
+  }
+
+  const t = today.data;
+  const morning = entryState(t.morning);
+  const evening = entryState(t.evening);
+  const primary = primaryEntry(hour, morning, evening);
+  const secondary: EntryType | null =
+    primary === null ? null : primary === "morning" ? "evening" : "morning";
+  // The newest open review of each kind is enough; older ones live in the Journal.
+  const reviews = (["week", "month"] as const)
+    .map((type) => t.openReviews.find((r) => r.periodType === type && r.status !== "done"))
+    .filter((r): r is OpenReviewDto => r !== undefined);
+  const weekOpen = t.openReviews.some((r) => r.periodType === "week" && r.status !== "done");
+
+  return (
+    <div className="wa-stack wa-gap-xl">
+      <PageHeader eyebrow={formatLongDate(t.date)} title={greeting(hour)} />
+      <Notices today={t} />
+      <IntentionStrip today={t} />
+      {primary === null ? (
+        <div className="tm-all-done wa-stack wa-gap-s">
+          <p className="tm-prompt tm-prompt-s">
+            {weekOpen
+              ? "That's the week's last entry. The review is open when you want it."
+              : "That's today. Rest well."}
+          </p>
+        </div>
+      ) : (
+        <div className="wa-stack wa-gap-l">
+          <EntryCardToday
+            type={primary}
+            entry={primary === "morning" ? t.morning : t.evening}
+            primary
+            today={t}
+          />
+          {secondary ? (
+            <EntryCardToday
+              type={secondary}
+              entry={secondary === "morning" ? t.morning : t.evening}
+              primary={false}
+              today={t}
+            />
+          ) : null}
+        </div>
+      )}
+      {reviews.length > 0 ? (
+        <div className="wa-stack wa-gap-l">
+          {reviews.map((r) => (
+            <ReviewCard key={`${r.periodType}-${r.periodKey}`} review={r} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

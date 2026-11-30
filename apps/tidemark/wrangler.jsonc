@@ -54,7 +54,7 @@
     "TURNSTILE_SITE_KEY": "",
     "ALLOWED_EMAIL_DOMAINS": ""
   }
-  // Secrets (created by CI if missing, see scripts/ensure-secrets.mjs):
+  // Secrets (created by CI if missing, see scripts/ensure-secrets.ts at the repo root):
   //   BETTER_AUTH_SECRET     signs Tidemark's session cookies
   //   COACH_KEY_ENCRYPTION_KEY  AES-256-GCM key wrapping users' Anthropic keys
   //   VAPID_PRIVATE_JWK      Web Push signing key (P-256 JWK)

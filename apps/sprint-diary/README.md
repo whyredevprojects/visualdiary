@@ -1,6 +1,10 @@
-# Visual Diary
+# Visual Diary (Sprint Diary)
 
-A team sprint diary that becomes your retrospective.
+A team sprint diary that becomes your retrospective. Part of the
+[work tools monorepo](../../README.md); sign-in comes from the shared account
+system in [`packages/accounts`](../../packages/accounts), so the same account
+works in every product. This app's D1 database is also the shared identity
+database: its migrations create the account tables every product uses.
 
 Each person adds **boxes** to a shared sprint calendar (Mon–Fri columns per
 week) describing what happened, tagged **good**, **neutral** or **bad**. Boxes
@@ -84,19 +88,19 @@ test/         unit/ and api/ (integration tests against the real Worker + D1)
 
 ## Local development
 
-Requires Node 22+ and pnpm.
+Requires Node 22.18+ and pnpm. From the repo root run `pnpm install`, then:
 
 ```bash
-pnpm install
+cd apps/sprint-diary
 cp .dev.vars.example .dev.vars   # then put a random secret in it
 pnpm db:migrate:local
 pnpm dev                          # http://localhost:5173
 ```
 
-Checks (also run in CI):
+Checks (also run in CI, from the repo root):
 
 ```bash
-pnpm check   # typecheck + lint + tests
+pnpm check   # typecheck + lint + tests for every package
 ```
 
 Tests run inside `workerd` with a real local D1 database, via
@@ -140,7 +144,8 @@ Session cookies are always `Secure` unless `BETTER_AUTH_URL` is an explicit
 ### Continuous deployment
 
 `.github/workflows/ci.yml` deploys `main` after the checks pass: it applies
-D1 migrations, then builds and deploys. To turn it on, open the repo's
+D1 migrations, creates `BETTER_AUTH_SECRET` if it's missing (see the root
+README), then builds and deploys. To turn it on, open the repo's
 **Settings → Environments**, create `production`, and add two secrets:
 
 - `CLOUDFLARE_ACCOUNT_ID`: shown on the right of the Workers & Pages
@@ -184,8 +189,8 @@ hand; see `migrations/0001_links_pair_unique.sql`.
   `ALLOWED_EMAIL_DOMAINS` keeps strangers out but can't stop someone claiming
   a colleague's address. Invite links are the real gate to a team. With
   Resend in place this is `emailVerification.sendVerificationEmail` plus
-  `requireEmailVerification` in `src/worker/auth/index.ts`.
-- **Google/GitHub sign-in**: add `socialProviders` in `src/worker/auth/index.ts`.
+  `requireEmailVerification` in `packages/accounts/src/server/auth.ts`.
+- **Google/GitHub sign-in**: add `socialProviders` in `packages/accounts/src/server/auth.ts`.
 - **Daily nudge** (Slack/email/Teams) to log entries, via a Cron Trigger.
 - **Live updates** with a Durable Object per sprint (the board polls every 30 s today).
 - **Cross-sprint trends** beyond the per-sprint mood split.

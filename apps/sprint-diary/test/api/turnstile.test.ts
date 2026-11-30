@@ -52,11 +52,8 @@ function post(path: string, body: unknown, token?: string) {
 const email = () => `t-${crypto.randomUUID().slice(0, 8)}@example.com`;
 const GUARDED = [
   ["/api/auth/sign-in/magic-link", () => ({ email: email(), callbackURL: "/" })],
-  ["/api/auth/request-password-reset", () => ({ email: email(), redirectTo: "/reset-password" })],
-  [
-    "/api/auth/sign-up/email",
-    () => ({ name: "T", email: email(), password: "correct horse battery" }),
-  ],
+  // The sign-up page sends the same request with a name.
+  ["/api/auth/sign-in/magic-link", () => ({ name: "T", email: email(), callbackURL: "/" })],
 ] as const;
 
 describe("Turnstile", () => {
@@ -94,12 +91,10 @@ describe("Turnstile", () => {
     expect(await res.json()).toMatchObject({ error: { code: "captcha_unavailable" } });
   });
 
-  it("does not guard password sign-in", async () => {
-    const res = await post("/api/auth/sign-in/email", {
-      email: email(),
-      password: "whatever pass",
-    });
-    expect(res.status).toBe(401);
+  it("does not guard checking a code (the code proves the email arrived)", async () => {
+    const res = await post("/api/auth/sign-in/email-otp", { email: email(), otp: "123456" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "INVALID_OTP" });
     expect(verifyCalls).toHaveLength(0);
   });
 

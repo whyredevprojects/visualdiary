@@ -1,4 +1,4 @@
-import { expect, getMe, newUser, test } from "./helpers";
+import { expect, getMe, latestEmail, newUser, signInDetails, test } from "./helpers";
 
 test("landing → sign up → onboarding → first entry → Today", async ({ page }) => {
   const user = newUser("onboard");
@@ -12,8 +12,13 @@ test("landing → sign up → onboarding → first entry → Today", async ({ pa
   await expect(page).toHaveURL(/\/sign-up$/);
   await page.getByLabel("Your name").fill(user.name);
   await page.getByLabel("Email").fill(user.email);
-  await page.getByLabel("Password", { exact: true }).fill(user.password);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(
+    page.getByText(`We sent a link and a 6-digit code to ${user.email}.`, { exact: false }),
+  ).toBeVisible();
+  // Typing the sixth digit signs in.
+  const { code } = signInDetails(await latestEmail(page.request, user.email));
+  await page.getByLabel("Code").fill(code);
 
   // Step 1: how it works.
   await expect(page).toHaveURL(/\/welcome$/);

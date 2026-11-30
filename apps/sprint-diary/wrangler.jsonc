@@ -22,8 +22,8 @@
   ],
   "ratelimits": [
     {
-      // Throttles password checks and email-sending auth requests per client
-      // IP. Sized for a team sharing one office IP (sign-up uses two).
+      // Throttles sign-in requests (sending the email, checking a code) per
+      // client IP. Sized for a team sharing one office IP.
       // Every product uses namespace 1001, so the shared account gets one
       // budget across all of them.
       "name": "AUTH_RATE_LIMITER",
@@ -35,7 +35,7 @@
     // Public origin, e.g. "https://diary.example.com". Used for links in
     // emails; recommended in production.
     "BETTER_AUTH_URL": "https://sprintdiary.yehudardevelopment.com",
-    // Sender for password-reset and sign-in emails, on a domain verified in
+    // Sender for sign-in emails (link + code), on a domain verified in
     // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
     // secret: `wrangler secret put RESEND_API_KEY`.
     "EMAIL_FROM": "Sprint Diary <noreply@email.yehudardevelopment.com>",

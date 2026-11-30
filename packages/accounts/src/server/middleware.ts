@@ -48,7 +48,7 @@ export const requireUser = createMiddleware<AccountsEnv>(async (c, next) => {
   await next();
 });
 
-/** Per-IP throttle for credential endpoints, via the Workers rate limiter. */
+/** Per-IP throttle for sign-in endpoints, via the Workers rate limiter. */
 export const authRateLimit = createMiddleware<AccountsEnv>(async (c, next) => {
   const key = c.req.header("CF-Connecting-IP") ?? "unknown";
   const { success } = await c.env.AUTH_RATE_LIMITER.limit({ key });

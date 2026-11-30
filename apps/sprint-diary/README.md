@@ -27,9 +27,9 @@ board.
   full-screen for the meeting.
 - **Teams**: invite by link, admin and member roles, sprint history with the mood
   split per sprint, and a sprint archive.
-- **Sign-in your way**: a one-time email link (no password) or email +
-  password, with password reset by email. People can fix their display
-  name from the avatar menu.
+- **No passwords**: one email carries a sign-in link and a 6-digit code;
+  click the link, or type the code into the open sign-in page. People can
+  fix their display name from the avatar menu.
 - Accessible: keyboard paths for everything (drag is a shortcut; dates are
   editable in the dialog), and colour never carries meaning alone (each mood
   has a glyph). The palette is validated for colour-vision deficiency in both
@@ -37,16 +37,16 @@ board.
 
 ## Stack
 
-| Layer     | Choice                                                                                |
-| --------- | ------------------------------------------------------------------------------------- |
-| Runtime   | Cloudflare Workers + Static Assets (single Worker serves API and SPA)                 |
-| Database  | Cloudflare D1 (SQLite) via Drizzle ORM                                                |
-| Auth      | [better-auth](https://better-auth.com): email + password, magic links, password reset |
-| Email     | [Resend](https://resend.com) HTTP API                                                 |
-| Bot check | Cloudflare Turnstile on sign-up and emailed-link requests                             |
-| API       | Hono, zod schemas shared with the client                                              |
-| Client    | React 19, React Router, TanStack Query, Tailwind CSS v4                               |
-| Tooling   | Vite + `@cloudflare/vite-plugin`, Vitest in the Workers runtime, Biome                |
+| Layer     | Choice                                                                        |
+| --------- | ----------------------------------------------------------------------------- |
+| Runtime   | Cloudflare Workers + Static Assets (single Worker serves API and SPA)         |
+| Database  | Cloudflare D1 (SQLite) via Drizzle ORM                                        |
+| Auth      | [better-auth](https://better-auth.com): passwordless, magic link + email code |
+| Email     | [Resend](https://resend.com) HTTP API                                         |
+| Bot check | Cloudflare Turnstile on sign-in email requests                                |
+| API       | Hono, zod schemas shared with the client                                      |
+| Client    | React 19, React Router, TanStack Query, Tailwind CSS v4                       |
+| Tooling   | Vite + `@cloudflare/vite-plugin`, Vitest in the Workers runtime, Biome        |
 
 ```
 src/
@@ -71,20 +71,20 @@ test/         unit/ and api/ (integration tests against the real Worker + D1)
   the caller's team membership (`src/worker/access.ts`), so an id from another
   team returns 404, the same as one that doesn't exist.
 - **Sprints in a team can't overlap**, so "the current sprint" is never ambiguous.
-- **Passwords use PBKDF2 (WebCrypto)** instead of better-auth's default scrypt,
-  which can exceed the Workers CPU budget.
+- **Passwordless sign-in.** One email holds a link and a code (both hashed at
+  rest, 15 minutes, single use, 5 guesses per code), so there are no
+  passwords to leak, reuse or reset.
 - **Invariants are enforced in the write itself.** "A team keeps at least one
   admin", "sprints don't overlap" and "entries stay inside their sprint" are
   repeated as conditions on the SQL statement (`src/worker/guarded-writes.ts`),
   so concurrent requests can't slip between a check and a write.
 - **Removing a member resets the invite link** (in the same transaction), so
   they can't rejoin with the link they already have.
-- **Auth doesn't leak who has an account.** Sign-up with a taken email gets the
-  same response as a new one (better-auth's `autoSignIn: false` mode; the
-  browser signs in right after), and reset/link emails are sent in the
-  background so response time doesn't tell either.
+- **Auth doesn't leak who has an account.** Signing in and signing up are the
+  same request, answered the same way for new and existing emails, and the
+  email is sent in the background so response time doesn't tell either.
 - **Revocation is immediate.** better-auth's session cookie cache is off, so
-  signing out elsewhere or resetting a password ends other sessions at once.
+  signing out elsewhere ends other sessions at once.
 
 ## Local development
 
@@ -184,12 +184,6 @@ hand; see `migrations/0001_links_pair_unique.sql`.
 
 ## Roadmap ideas
 
-- **Required email verification for password sign-ups.** Magic-link accounts
-  prove their address by clicking it; password accounts don't yet, so
-  `ALLOWED_EMAIL_DOMAINS` keeps strangers out but can't stop someone claiming
-  a colleague's address. Invite links are the real gate to a team. With
-  Resend in place this is `emailVerification.sendVerificationEmail` plus
-  `requireEmailVerification` in `packages/accounts/src/server/auth.ts`.
 - **Google/GitHub sign-in**: add `socialProviders` in `packages/accounts/src/server/auth.ts`.
 - **Daily nudge** (Slack/email/Teams) to log entries, via a Cron Trigger.
 - **Live updates** with a Durable Object per sprint (the board polls every 30 s today).

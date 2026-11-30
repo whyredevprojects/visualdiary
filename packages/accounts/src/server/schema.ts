@@ -44,7 +44,14 @@ export const sessions = sqliteTable(
   (t) => [index("sessions_user_idx").on(t.userId)],
 );
 
-/** One row per sign-in method (email/password, Google, GitHub…). */
+/**
+ * One row per linked sign-in provider (e.g. a future Google or GitHub link).
+ * Sign-in by emailed link or code needs no row here. `password` is
+ * vestigial: sign-in is passwordless and migration 0002_passwordless
+ * removed the old password rows, but the column stays because
+ * better-auth's adapter expects it (dropping it would mean rebuilding the
+ * table in SQLite).
+ */
 export const accounts = sqliteTable(
   "accounts",
   {
@@ -67,7 +74,7 @@ export const accounts = sqliteTable(
   (t) => [index("accounts_user_idx").on(t.userId)],
 );
 
-/** Short-lived tokens: password resets, email verification, OAuth state. */
+/** Short-lived values: sign-in link tokens and codes (hashed), OAuth state. */
 export const verifications = sqliteTable(
   "verifications",
   {

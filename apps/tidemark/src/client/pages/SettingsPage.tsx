@@ -2,7 +2,7 @@ import type WaRadioGroup from "@awesome.me/webawesome/dist/components/radio-grou
 import type WaSwitch from "@awesome.me/webawesome/dist/components/switch/switch.js";
 import type WaTextarea from "@awesome.me/webawesome/dist/components/textarea/textarea.js";
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { SettingsDto } from "../../shared/api";
 import {
@@ -43,7 +43,6 @@ import {
 } from "../lib/queries";
 import { showToast } from "../lib/toast";
 import { paths } from "../paths";
-import { newPassword } from "./AuthPages";
 
 /** Focus Cancel first in confirmation dialogs (wa-dialog honours autofocus). */
 const AUTOFOCUS = { autofocus: true } as Record<never, never>;
@@ -739,46 +738,9 @@ function AccountSection() {
     const pref = window.tidemarkGetScheme?.();
     return pref === "light" || pref === "dark" ? pref : "system";
   });
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [pwDone, setPwDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-
-  async function changePassword(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const data = new FormData(form);
-    const current = String(data.get("current") ?? "");
-    const parsed = newPassword.safeParse(String(data.get("next") ?? ""));
-    if (!current) return setPwError("Enter your current password.");
-    if (!parsed.success)
-      return setPwError(parsed.error.issues[0]?.message ?? "Check the new password.");
-    setPwError(null);
-    setBusy(true);
-    const { error } = await authClient.changePassword({
-      currentPassword: current,
-      newPassword: parsed.data,
-      revokeOtherSessions: true,
-    });
-    setBusy(false);
-    if (error)
-      return setPwError(
-        "That didn't work. Check your current password, or use a reset link below.",
-      );
-    form.reset();
-    setPwDone(true);
-  }
-
-  async function sendReset() {
-    const { error } = await authClient.requestPasswordReset({
-      email: user.email,
-      redirectTo: paths.resetPassword(),
-    });
-    if (!error) setResetSent(true);
-  }
 
   /**
    * An explicit sign-out leaves nothing of this account on the device: its
@@ -812,6 +774,9 @@ function AccountSection() {
         Your account is shared with other Yehudar Development products, such as Sprint Diary.
         Deleting your Tidemark data doesn't delete the account.
       </p>
+      <p className="wa-body-s tm-quiet">
+        You sign in with a link or code emailed to this address. There's no password to remember.
+      </p>
       <Segmented
         label="Appearance"
         hideLabel={false}
@@ -827,52 +792,6 @@ function AccountSection() {
           window.tidemarkSetScheme?.(next === "system" ? null : next);
         }}
       />
-      <form
-        className="wa-stack wa-gap-s tm-narrow"
-        onSubmit={(e) => void changePassword(e)}
-        noValidate
-      >
-        <h3 className="tm-field-label">Change password</h3>
-        <wa-input
-          label="Current password"
-          name="current"
-          type="password"
-          autocomplete="current-password"
-          password-toggle
-        ></wa-input>
-        <wa-input
-          label="New password"
-          name="next"
-          type="password"
-          autocomplete="new-password"
-          password-toggle
-          hint={
-            pwError ??
-            "At least 10 characters. You'll stay signed in here and be signed out elsewhere."
-          }
-          className={pwError ? "tm-invalid" : ""}
-        ></wa-input>
-        <div className="wa-cluster wa-gap-s">
-          <wa-button type="submit" appearance="outlined" variant="neutral" loading={busy}>
-            Change password
-          </wa-button>
-          {pwDone ? (
-            <span className="wa-caption-m" role="status">
-              Password changed.
-            </span>
-          ) : null}
-        </div>
-        <p className="wa-caption-m tm-quiet">
-          No password yet, or forgotten it?{" "}
-          {resetSent ? (
-            <span role="status">A reset link is on its way to {user.email}.</span>
-          ) : (
-            <button type="button" className="tm-link-button" onClick={() => void sendReset()}>
-              Email me a link to set one
-            </button>
-          )}
-        </p>
-      </form>
       <div className="wa-cluster wa-gap-m">
         <wa-button
           appearance="outlined"

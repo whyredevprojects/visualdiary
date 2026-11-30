@@ -1162,6 +1162,14 @@ wa-card.tm-coach {
   color: var(--wa-color-brand-on-quiet);
 }
 
+/* The 6-digit sign-in code: large, monospaced and spaced like the email's. */
+.tm-code-input::part(input) {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xl);
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
 .tm-turnstile {
   min-height: 4.0625rem;
 }

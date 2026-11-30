@@ -1,4 +1,4 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import type {
   ApiErrorBody,
   EntryDto,
@@ -7,6 +7,7 @@ import type {
   TeamDetailDto,
 } from "../src/shared/api-types";
 import type { Sentiment } from "../src/shared/domain";
+import { getAuth } from "../src/worker/auth";
 
 declare global {
   namespace Cloudflare {
@@ -79,16 +80,31 @@ export class TestClient {
 
 let userCounter = 0;
 
+/**
+ * Issues a sign-in code for `email` the way the sign-in email does, without
+ * sending anything.
+ */
+export function issueSignInCode(email: string): Promise<string> {
+  return getAuth(env).api.createVerificationOTP({ body: { email, type: "sign-in" } });
+}
+
+/** Signs `client` in as `email` with a freshly issued code. */
+export async function signInWithCode(
+  client: TestClient,
+  email: string,
+  name?: string,
+): Promise<void> {
+  const otp = await issueSignInCode(email);
+  await client.json("POST", "/api/auth/sign-in/email-otp", { email, otp, name });
+}
+
 /** Signs up a fresh user and returns a client holding their session. */
 export async function signUp(
   name = `User ${++userCounter}`,
 ): Promise<TestClient & { email: string }> {
   const client = new TestClient();
   const email = `user${userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  const password = "correct horse battery";
-  await client.json("POST", "/api/auth/sign-up/email", { name, email, password });
-  // Sign-up doesn't sign in (autoSignIn is off to avoid email enumeration).
-  await client.json("POST", "/api/auth/sign-in/email", { email, password });
+  await signInWithCode(client, email, name);
   return Object.assign(client, { email });
 }
 

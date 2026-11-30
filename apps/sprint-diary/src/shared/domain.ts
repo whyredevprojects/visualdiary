@@ -12,8 +12,6 @@ export type TeamRole = (typeof TEAM_ROLES)[number];
 export const LIMITS = {
   nameMax: 80,
   entryTextMax: 500,
-  passwordMin: 10,
-  passwordMax: 200,
   sprintWeeksMin: 1,
   sprintWeeksMax: 4,
 } as const;

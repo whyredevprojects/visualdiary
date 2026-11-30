@@ -1,16 +1,13 @@
 /**
- * Password reset and magic-link sign-in, end to end: requests go through the
- * real app, Resend calls are intercepted, and the emailed links are followed.
+ * Passwordless sign-in, end to end: requests go through the real app, Resend
+ * calls are intercepted, and the emailed link or code is used.
  */
 import { env } from "cloudflare:workers";
-import { magicLinkEmail, nameFromEmail, passwordResetEmail } from "@workspace/accounts/server";
+import { nameFromEmail, signInEmail } from "@workspace/accounts/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../../src/worker/app";
 import { BRANDING } from "../../src/worker/auth";
-import { ORIGIN } from "../helpers";
-
-const PASSWORD = "correct horse battery";
-const NEW_PASSWORD = "a brand new password";
+import { ORIGIN, signUp } from "../helpers";
 
 // getAuth() caches per env object, so one shared copy for this file.
 const mailEnv = { ...env, RESEND_API_KEY: "re_test_key", EMAIL_FROM: "Diary <diary@example.com>" };
@@ -49,9 +46,15 @@ async function nextEmail(count = 1): Promise<SentEmail> {
 }
 
 const linkIn = (email: SentEmail) => {
-  const match = /https?:\/\/\S+/.exec(email.text);
-  if (!match) throw new Error(`No link in email: ${email.text}`);
-  return match[0];
+  const match = /Link: (https?:\/\/\S+)/.exec(email.text);
+  if (!match?.[1]) throw new Error(`No link in email: ${email.text}`);
+  return match[1];
+};
+
+const codeIn = (email: SentEmail) => {
+  const match = /Code: (\d{6})/.exec(email.text);
+  if (!match?.[1]) throw new Error(`No code in email: ${email.text}`);
+  return match[1];
 };
 
 class Browser {
@@ -83,148 +86,212 @@ class Browser {
     }
     return res;
   }
+
+  requestEmail(email: string, extra: Record<string, unknown> = {}) {
+    return this.fetch("/api/auth/sign-in/magic-link", {
+      method: "POST",
+      body: { email, callbackURL: "/teams", ...extra },
+    });
+  }
+
+  enterCode(email: string, otp: string) {
+    return this.fetch("/api/auth/sign-in/email-otp", { method: "POST", body: { email, otp } });
+  }
+
+  async me(): Promise<{ user: { id: string; name: string; email: string } } | null> {
+    const res = await this.fetch("/api/me");
+    return res.status === 200 ? ((await res.json()) as never) : null;
+  }
 }
 
 const unique = (p: string) => `${p}-${crypto.randomUUID().slice(0, 8)}@example.com`;
 
-describe("password reset", () => {
-  it("emails a link that lets the user set a new password and signs out other sessions", async () => {
-    const email = unique("reset");
-    const device = new Browser();
-    expect(
-      (
-        await device.fetch("/api/auth/sign-up/email", {
-          method: "POST",
-          body: { name: "Rita", email, password: PASSWORD },
-        })
-      ).status,
-    ).toBe(200);
-    await device.fetch("/api/auth/sign-in/email", {
-      method: "POST",
-      body: { email, password: PASSWORD },
-    });
-    expect((await device.fetch("/api/me")).status).toBe(200);
-
-    const anon = new Browser();
-    const req = await anon.fetch("/api/auth/request-password-reset", {
-      method: "POST",
-      body: { email, redirectTo: "/reset-password" },
-    });
-    expect(req.status).toBe(200);
-
+describe("the sign-in email", () => {
+  it("is one email holding both a link and a code, and says either works", async () => {
+    const email = unique("both");
+    expect((await new Browser().requestEmail(email)).status).toBe(200);
     const mail = await nextEmail();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent).toHaveLength(1);
     expect(mail.to).toEqual([email]);
     expect(mail.from).toBe("Diary <diary@example.com>");
-    expect(mail.subject).toMatch(/reset/i);
-
-    // The emailed link validates the token and redirects to our page with it.
-    const landing = await anon.fetch(linkIn(mail));
-    expect(landing.status).toBe(302);
-    const location = new URL(landing.headers.get("Location") ?? "", ORIGIN);
-    expect(location.pathname).toBe("/reset-password");
-    const token = location.searchParams.get("token");
-    expect(token).toBeTruthy();
-
-    const reset = await anon.fetch("/api/auth/reset-password", {
-      method: "POST",
-      body: { newPassword: NEW_PASSWORD, token },
-    });
-    expect(reset.status).toBe(200);
-
-    // The token is single-use.
-    const again = await anon.fetch("/api/auth/reset-password", {
-      method: "POST",
-      body: { newPassword: "yet another password", token },
-    });
-    expect(again.status).toBe(400);
-
-    // Old sessions are revoked; the new password works, the old one doesn't.
-    expect((await device.fetch("/api/me")).status).toBe(401);
-    const fresh = new Browser();
-    expect(
-      (
-        await fresh.fetch("/api/auth/sign-in/email", {
-          method: "POST",
-          body: { email, password: PASSWORD },
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await fresh.fetch("/api/auth/sign-in/email", {
-          method: "POST",
-          body: { email, password: NEW_PASSWORD },
-        })
-      ).status,
-    ).toBe(200);
-  });
-
-  it("answers the same for unknown emails and sends nothing", async () => {
-    const res = await new Browser().fetch("/api/auth/request-password-reset", {
-      method: "POST",
-      body: { email: unique("nobody"), redirectTo: "/reset-password" },
-    });
-    expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(sent).toHaveLength(0);
+    expect(mail.subject).toBe("Sign in to Visual Diary");
+    expect(mail.subject).not.toContain(codeIn(mail));
+    expect(mail.text).toContain("click the link, or enter this code");
+    expect(mail.html).toContain("Click the button below, or enter this code in Visual Diary:");
+    expect(linkIn(mail)).toMatch(/\/api\/auth\/magic-link\/verify\?token=/);
+    expect(mail.html).toContain(`${codeIn(mail).slice(0, 3)} ${codeIn(mail).slice(3)}`);
   });
 });
 
-describe("magic link", () => {
-  it("signs in an existing user", async () => {
-    const email = unique("magic");
-    await new Browser().fetch("/api/auth/sign-up/email", {
-      method: "POST",
-      body: { name: "Mags", email, password: PASSWORD },
-    });
-
+describe("signing in with the code", () => {
+  it("signs in an existing user, keeping their name", async () => {
+    const existing = await signUp("Coder");
     const browser = new Browser();
-    const req = await browser.fetch("/api/auth/sign-in/magic-link", {
+    await browser.requestEmail(existing.email, { name: "Someone Else" });
+    const res = await browser.enterCode(existing.email, codeIn(await nextEmail()));
+    expect(res.status).toBe(200);
+    expect((await browser.me())?.user).toMatchObject({ email: existing.email, name: "Coder" });
+  });
+
+  it("creates an account for a new email, with the name given or one from the address", async () => {
+    const named = new Browser();
+    const a = unique("named");
+    await named.requestEmail(a, { name: "  Nadia  " });
+    await named.fetch("/api/auth/sign-in/email-otp", {
       method: "POST",
-      body: { email, callbackURL: "/teams" },
+      body: { email: a, otp: codeIn(await nextEmail()), name: "  Nadia  " },
     });
-    expect(req.status).toBe(200);
+    expect((await named.me())?.user.name).toBe("Nadia");
+
+    const unnamed = new Browser();
+    const b = `ada.lovelace-${crypto.randomUUID().slice(0, 4)}@example.com`;
+    await unnamed.requestEmail(b);
+    await unnamed.enterCode(b, codeIn(await nextEmail(2)));
+    expect((await unnamed.me())?.user).toMatchObject({ email: b, name: nameFromEmail(b) });
+  });
+
+  it("matches the address case-insensitively and stores it lower-cased", async () => {
+    const email = unique("Mixed.Case");
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    const code = codeIn(await nextEmail());
+    expect((await browser.enterCode(email.toUpperCase(), code)).status).toBe(200);
+    expect((await browser.me())?.user.email).toBe(email.toLowerCase());
+  });
+
+  it("works once", async () => {
+    const email = unique("once");
+    await new Browser().requestEmail(email);
+    const code = codeIn(await nextEmail());
+    expect((await new Browser().enterCode(email, code)).status).toBe(200);
+    const again = await new Browser().enterCode(email, code);
+    expect(again.status).toBe(400);
+  });
+
+  it("is replaced by a resend", async () => {
+    const email = unique("resend");
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    const first = codeIn(await nextEmail());
+    await browser.requestEmail(email);
+    const second = codeIn(await nextEmail(2));
+    if (first !== second) {
+      expect((await browser.enterCode(email, first)).status).toBe(400);
+    }
+    expect((await browser.enterCode(email, second)).status).toBe(200);
+    // The first email's link still works until it expires.
+    const link = await new Browser().fetch(linkIn(sent[0] as SentEmail));
+    const location = new URL(link.headers.get("Location") ?? "", ORIGIN);
+    expect(location.pathname).toBe("/teams");
+    expect(location.searchParams.get("error")).toBeNull();
+  });
+
+  it("refuses a wrong code, then locks the code after 5 wrong guesses", async () => {
+    const email = unique("guess");
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    const code = codeIn(await nextEmail());
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) {
+      const res = await browser.enterCode(email, wrong);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "INVALID_OTP" });
+    }
+    const right = await browser.enterCode(email, code);
+    expect(right.status).toBe(403);
+    expect(await right.json()).toMatchObject({ code: "TOO_MANY_ATTEMPTS" });
+    expect(await browser.me()).toBeNull();
+  });
+
+  it("refuses an expired code", async () => {
+    const email = unique("late");
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    const code = codeIn(await nextEmail());
+    await env.DB.prepare("update verifications set expires_at = ? where identifier = ?")
+      .bind(Date.now() - 1000, `sign-in-otp-${email}`)
+      .run();
+    const res = await browser.enterCode(email, code);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "OTP_EXPIRED" });
+  });
+});
+
+describe("signing in with the link", () => {
+  it("signs in, works once, and uses up the code from the same email", async () => {
+    const existing = await signUp("Mags");
+    const browser = new Browser();
+    await browser.requestEmail(existing.email);
     const mail = await nextEmail();
-    expect(mail.to).toEqual([email]);
 
     const verify = await browser.fetch(linkIn(mail));
     expect(verify.status).toBe(302);
     expect(new URL(verify.headers.get("Location") ?? "", ORIGIN).pathname).toBe("/teams");
-    const me = await browser.fetch("/api/me");
-    expect(me.status).toBe(200);
-    expect(((await me.json()) as { user: { name: string } }).user.name).toBe("Mags");
+    expect((await browser.me())?.user.name).toBe("Mags");
 
     // Single use.
     const reuse = await new Browser().fetch(linkIn(mail));
     expect(
       new URL(reuse.headers.get("Location") ?? "", ORIGIN).searchParams.get("error"),
     ).toBeTruthy();
+    // The code went with it.
+    expect((await new Browser().enterCode(existing.email, codeIn(mail))).status).toBe(400);
   });
 
   it("creates an account for a new email, naming it after the address", async () => {
     const email = `ada.lovelace-${crypto.randomUUID().slice(0, 4)}@example.com`;
     const browser = new Browser();
-    await browser.fetch("/api/auth/sign-in/magic-link", {
-      method: "POST",
-      body: { email, callbackURL: "/" },
-    });
+    await browser.requestEmail(email);
     await browser.fetch(linkIn(await nextEmail()));
-    const me = (await (await browser.fetch("/api/me")).json()) as {
-      user: { name: string; email: string };
-    };
-    expect(me.user.email).toBe(email);
-    expect(me.user.name).toMatch(/^Ada Lovelace/);
+    const me = await browser.me();
+    expect(me?.user.email).toBe(email);
+    expect(me?.user.name).toMatch(/^Ada Lovelace/);
+  });
+});
+
+describe("accounts from the password era", () => {
+  it("sign in by code: same id, now verified, password and old sessions gone", async () => {
+    const email = unique("legacy");
+    const id = `legacy-${crypto.randomUUID()}`;
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "insert into users (id, name, email, email_verified, created_at, updated_at) values (?, 'Old Timer', ?, 0, ?, ?)",
+      ).bind(id, email, now, now),
+      env.DB.prepare(
+        "insert into accounts (id, account_id, provider_id, user_id, password, created_at, updated_at) values (?, ?, 'credential', ?, 'pbkdf2-sha256$100000$x$y', ?, ?)",
+      ).bind(crypto.randomUUID(), id, id, now, now),
+      env.DB.prepare(
+        "insert into sessions (id, token, user_id, expires_at, created_at, updated_at) values (?, ?, ?, ?, ?, ?)",
+      ).bind(crypto.randomUUID(), `old-${id}`, id, now + 86_400_000, now, now),
+    ]);
+
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    expect((await browser.enterCode(email, codeIn(await nextEmail()))).status).toBe(200);
+    expect((await browser.me())?.user).toMatchObject({ id, name: "Old Timer" });
+
+    const user = await env.DB.prepare("select email_verified from users where id = ?")
+      .bind(id)
+      .first<{ email_verified: number }>();
+    expect(user?.email_verified).toBe(1);
+    const accounts = await env.DB.prepare("select count(*) as n from accounts where user_id = ?")
+      .bind(id)
+      .first<{ n: number }>();
+    expect(accounts?.n).toBe(0);
+    const old = await env.DB.prepare("select count(*) as n from sessions where token = ?")
+      .bind(`old-${id}`)
+      .first<{ n: number }>();
+    expect(old?.n).toBe(0);
   });
 });
 
 describe("email content", () => {
-  it("escapes links in HTML and keeps user-supplied names out of reset emails", () => {
-    const mail = passwordResetEmail(BRANDING, "a@b.c", 'https://x.test/?a="1"&b=2');
+  it("escapes links in HTML", () => {
+    const mail = signInEmail(BRANDING, "a@b.c", 'https://x.test/?a="1"&b=2', "123456");
     expect(mail.html).toContain("&quot;1&quot;&amp;b=2");
     expect(mail.html).not.toMatch(/Hi /);
-    expect(magicLinkEmail(BRANDING, "a@b.c", "https://x.test/l").text).toContain(
-      "https://x.test/l",
-    );
   });
 
   it.each([

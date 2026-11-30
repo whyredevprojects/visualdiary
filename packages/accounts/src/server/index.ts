@@ -4,6 +4,5 @@ export * from "./email-templates";
 export * from "./encoding";
 export * from "./errors";
 export * from "./middleware";
-export * from "./password";
 export * from "./routes";
 export * from "./turnstile";

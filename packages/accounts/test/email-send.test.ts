@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type EmailBindings, EmailNotConfiguredError, sendEmail } from "../src/server/email";
+import {
+  devMailboxEnabled,
+  type EmailBindings,
+  EmailNotConfiguredError,
+  readDevMailbox,
+  sendEmail,
+} from "../src/server/email";
 
 const env: EmailBindings = {};
 
@@ -40,5 +46,26 @@ describe("sendEmail without RESEND_API_KEY", () => {
     await expect(
       sendEmail({ ...env, RESEND_API_KEY: "re_x", EMAIL_FROM: "a@b.c" }, email),
     ).rejects.toThrow(/403.*domain not verified/);
+  });
+});
+
+describe("dev mailbox", () => {
+  const dev = { RESEND_API_KEY: "", BETTER_AUTH_URL: "http://localhost:5173", DEV_MAILBOX: "1" };
+
+  it("keeps the last email per recipient when on, in local development", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(devMailboxEnabled(dev)).toBe(true);
+    await sendEmail(dev, { ...email, to: "Box@Example.com", subject: "first" });
+    await sendEmail(dev, { ...email, to: "box@example.com", subject: "second" });
+    expect(readDevMailbox("box@example.com")?.subject).toBe("second");
+  });
+
+  it("is off without the flag, with a real origin, or with an email provider", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(devMailboxEnabled({ ...dev, DEV_MAILBOX: "" })).toBe(false);
+    expect(devMailboxEnabled({ ...dev, BETTER_AUTH_URL: "https://t.example" })).toBe(false);
+    expect(devMailboxEnabled({ ...dev, RESEND_API_KEY: "re_x" })).toBe(false);
+    await sendEmail({ ...dev, DEV_MAILBOX: "" }, { ...email, to: "quiet@example.com" });
+    expect(readDevMailbox("quiet@example.com")).toBeUndefined();
   });
 });

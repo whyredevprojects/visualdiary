@@ -8,12 +8,14 @@ import {
   getDay,
   getMe,
   getToday,
+  latestEmail,
   newUser,
   putEntry,
+  requestCodeThroughUi,
   saveStatus,
   setupUser,
   signIn,
-  signInThroughUi,
+  signInDetails,
   test,
 } from "./helpers";
 
@@ -27,17 +29,48 @@ test("sign out, then sign in again", async ({ page }) => {
   // Signed out: a signed-in page sends you to sign-in and back afterwards.
   await page.goto("/journal");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fjournal$/);
-  await signInThroughUi(page, { email: user.email, password: "not-the-password" });
-  await expect(
-    page.getByText("That email and password don't match. Try again, or use a sign-in link."),
-  ).toBeVisible();
+  const email = await requestCodeThroughUi(page, user);
+  const { code } = signInDetails(email);
+  expect(email.subject).toBe("Sign in to Tidemark");
+  expect(email.text).toContain("click the link, or enter this code");
 
-  await signInThroughUi(page, user);
+  // A wrong code is refused in place; six digits submit on their own.
+  await page.getByLabel("Code").fill(code === "000000" ? "111111" : "000000");
+  await expect(page.getByText("That code isn't right. Check it and try again.")).toBeVisible();
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fjournal$/);
+
+  await page.getByLabel("Code").fill(code);
   await expect(page).toHaveURL(/\/journal$/);
   await expect(page.getByRole("heading", { name: "Journal" })).toBeVisible();
 });
 
-test("signing up with an existing email keeps the original account", async ({
+test("signing in with the emailed link creates the account and starts onboarding", async ({
+  page,
+}) => {
+  const user = newUser("link");
+  await page.goto("/sign-in");
+  const email = await requestCodeThroughUi(page, user);
+  const { link, code } = signInDetails(email);
+
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/welcome$/);
+  expect((await getMe(page.request)).user.email).toBe(user.email);
+
+  // Using the link used up the code from the same email.
+  const res = await page.request.post("/api/auth/sign-in/email-otp", {
+    headers: { Origin: baseURL() },
+    data: { email: user.email, otp: code },
+  });
+  expect(res.status()).toBe(400);
+
+  // And the link itself works once.
+  await page.context().clearCookies();
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/sign-in\?/);
+  await expect(page.getByText("That link is invalid or has already been used.")).toBeVisible();
+});
+
+test("signing up with an existing email signs into the original account and keeps its name", async ({
   page,
   playwright,
   clientIp,
@@ -52,23 +85,17 @@ test("signing up with an existing email keeps the original account", async ({
   const { user: account } = await getMe(elsewhere);
   await elsewhere.dispose();
 
-  // Signing up again with a different password looks like it worked (sign-up
-  // never reveals who has an account), but the follow-up sign-in can't use
-  // the new password: the original account is unchanged.
+  // "Signing up" again is the same email-a-link-and-code flow; it signs in to
+  // the existing account rather than creating another or renaming it.
+  const earlier = await latestEmail(page.request, original.email);
   await page.goto("/sign-up");
   await page.getByLabel("Your name").fill("Someone Else");
   await page.getByLabel("Email").fill(original.email);
-  await page.getByLabel("Password", { exact: true }).fill("a-different-password-123");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(
-    page.getByText(
-      "Couldn't sign you in. If you already have an account with this email, sign in instead or reset your password.",
-    ),
-  ).toBeVisible();
-  await expect(page).toHaveURL(/\/sign-up$/);
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(page.getByText("We sent a link and a 6-digit code to")).toBeVisible();
+  const { code } = signInDetails(await latestEmail(page.request, original.email, earlier));
+  await page.getByLabel("Code").fill(code);
 
-  await page.getByRole("link", { name: "Sign in" }).click();
-  await signInThroughUi(page, original);
   await expect(page).toHaveURL(/\/today$/);
   const me = await getMe(page.request);
   expect(me.user).toEqual(account);

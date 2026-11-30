@@ -1,6 +1,16 @@
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MeDto } from "../../src/shared/api";
-import { ORIGIN, rawFetch, resetNow, saveEntry, setNow, signUp, TestClient } from "../helpers";
+import {
+  ORIGIN,
+  rawFetch,
+  resetNow,
+  saveEntry,
+  setNow,
+  signInWithCode,
+  signUp,
+  TestClient,
+} from "../helpers";
 
 const PROTECTED: [string, string][] = [
   ["GET", "/api/me"],
@@ -129,5 +139,34 @@ describe("authorization isolation", () => {
     // Bob's data delete leaves Alice alone.
     expect((await bob.request("DELETE", "/api/data")).status).toBe(204);
     expect(await alice.json<unknown[]>("GET", "/api/entries/search?q=secret")).toHaveLength(1);
+  });
+});
+
+describe("one account across products", () => {
+  it("signs a Sprint Diary user into Tidemark by code, as the same account", async () => {
+    // An account created in Sprint Diary: a row in the shared identity DB.
+    const id = `sd-${crypto.randomUUID()}`;
+    const email = `shared-${crypto.randomUUID().slice(0, 8)}@example.com`;
+    const now = Date.now();
+    await env.ACCOUNTS_DB.prepare(
+      "insert into users (id, name, email, email_verified, created_at, updated_at) values (?, 'From Diary', ?, 1, ?, ?)",
+    )
+      .bind(id, email, now, now)
+      .run();
+
+    const client = new TestClient();
+    await signInWithCode(client, email, "Someone Else");
+    const me = await client.json<MeDto>("GET", "/api/me");
+    expect(me.user).toMatchObject({ id, email, name: "From Diary" });
+  });
+
+  it("has no password endpoints", async () => {
+    for (const path of ["/api/auth/sign-up/email", "/api/auth/sign-in/email"]) {
+      const res = await new TestClient().request("POST", path, {
+        email: "x@example.com",
+        password: "correct horse battery",
+      });
+      expect(res.status).toBe(404);
+    }
   });
 });

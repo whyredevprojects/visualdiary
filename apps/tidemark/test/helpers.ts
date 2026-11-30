@@ -5,6 +5,7 @@ import type { ApiErrorBody, EntryDto, SettingsDto } from "../src/shared/api";
 import type { EntryType } from "../src/shared/domain";
 import type { SaveEntryInput } from "../src/shared/schemas";
 import { app } from "../src/worker/app";
+import { getAuth } from "../src/worker/auth";
 
 declare global {
   namespace Cloudflare {
@@ -88,11 +89,22 @@ export async function signUp(
 ): Promise<TestClient & { email: string }> {
   const client = new TestClient();
   const email = `user${userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  const password = "correct horse battery";
-  await client.json("POST", "/api/auth/sign-up/email", { name, email, password });
-  await client.json("POST", "/api/auth/sign-in/email", { email, password });
+  await signInWithCode(client, email, name);
   await client.json<SettingsDto>("PATCH", "/api/settings", { timeZone: "UTC" });
   return Object.assign(client, { email });
+}
+
+/**
+ * Signs `client` in as `email` (creating the account if new) with a code
+ * issued the way the sign-in email does, without sending anything.
+ */
+export async function signInWithCode(
+  client: TestClient,
+  email: string,
+  name?: string,
+): Promise<void> {
+  const otp = await getAuth(env).api.createVerificationOTP({ body: { email, type: "sign-in" } });
+  await client.json("POST", "/api/auth/sign-in/email-otp", { email, otp, name });
 }
 
 /** Freezes `Date` (only) at an instant; timers keep running. */

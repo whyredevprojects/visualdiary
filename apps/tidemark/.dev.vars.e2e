@@ -9,3 +9,7 @@ COACH_KEY_ENCRYPTION_KEY=mbDXSaBUYevuYyobwe7sKFUwzzl//OMGuFrW1P0EQ2M=
 VAPID_PRIVATE_JWK={"kty":"EC","crv":"P-256","x":"WB-J5LEcy4ulvD5elkotpd-HiBIjaPJlSP-Wv8rGdjc","y":"B5iR7FwopJaZPsfZinMS7RSUeEVB2PKgjSCr1-_pl_A","d":"V63zhu326JiILtFtheloiQcsdPjz8po8j4JU3E9eG1A"}
 RESEND_API_KEY=
 TURNSTILE_SECRET_KEY=
+# Sign-in emails (link + code) are kept in memory for the tests to read at
+# /api/auth/dev-mailbox (only honoured on a plain-http origin with no
+# RESEND_API_KEY).
+DEV_MAILBOX=1

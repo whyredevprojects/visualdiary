@@ -1,4 +1,4 @@
-import { accountsRoutes, HttpError } from "@workspace/accounts/server";
+import { accountsRoutes, describeError, HttpError } from "@workspace/accounts/server";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody } from "../shared/api";
@@ -54,7 +54,7 @@ app.onError((err, c) => {
     }
     return c.json(body, err.status);
   }
-  console.error("Unhandled error", err instanceof Error ? err.message : err);
+  console.error("Unhandled error", describeError(err));
   return c.json<ApiErrorBody>(
     { error: { code: "internal", message: "Something went wrong" } },
     500,

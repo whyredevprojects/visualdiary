@@ -35,8 +35,10 @@
   "ratelimits": [
     {
       // Throttles password checks and email-sending auth requests per IP.
+      // Same namespace as Sprint Diary's on purpose: the account is shared,
+      // so guessing its password gets one budget across every product.
       "name": "AUTH_RATE_LIMITER",
-      "namespace_id": "1002",
+      "namespace_id": "1001",
       "simple": { "limit": 20, "period": 60 }
     },
     {

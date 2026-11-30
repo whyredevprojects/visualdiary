@@ -124,7 +124,25 @@ function sendInBackground(env: AccountsBindings, email: Email): void {
   );
 }
 
+/** better-auth signs session cookies with this; it must be long and random. */
+export const MIN_SECRET_LENGTH = 32;
+
+export class MissingAuthSecretError extends Error {
+  constructor() {
+    super(`BETTER_AUTH_SECRET must be set to at least ${MIN_SECRET_LENGTH} random characters`);
+    this.name = "MissingAuthSecretError";
+  }
+}
+
 export function createAccountsAuth(env: AccountsBindings, options: AccountsOptions) {
+  // Without a secret, better-auth silently falls back to a public default
+  // (it only refuses when NODE_ENV is "production", which Workers don't
+  // set). Fail closed instead: e.g. a first deploy that ran before CI
+  // created the secret answers 500 rather than signing cookies with a
+  // well-known key.
+  if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < MIN_SECRET_LENGTH) {
+    throw new MissingAuthSecretError();
+  }
   const domains = allowedDomains(env);
   const { branding } = options;
   return betterAuth({
@@ -230,8 +248,13 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
           }
           return { context: { body: { ...body, name: normalizeName(body.name) } } };
         }
-        // Don't email links to addresses that could never sign up.
-        if (ctx.path === "/sign-in/magic-link" && body) assertDomainAllowed(body.email, domains);
+        // Don't email links to addresses that could never sign up. Password
+        // sign-in is checked too: accounts are shared across products, so an
+        // account created on a product with an open sign-up must not get
+        // into one restricted to certain domains.
+        if ((ctx.path === "/sign-in/magic-link" || ctx.path === "/sign-in/email") && body) {
+          assertDomainAllowed(body.email, domains);
+        }
         return undefined;
       }),
     },

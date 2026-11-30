@@ -1,3 +1,4 @@
+import { describeError } from "@workspace/accounts/server";
 import { app } from "./app";
 import type { Env } from "./env";
 import { runScheduler } from "./nudges/scheduler";
@@ -12,7 +13,7 @@ export default {
   scheduled(controller, env, ctx) {
     ctx.waitUntil(
       runScheduler(env, Math.max(Date.now(), controller.scheduledTime)).catch((error: unknown) => {
-        console.error("Nudge run failed", error instanceof Error ? error.message : error);
+        console.error("Nudge run failed", describeError(error));
       }),
     );
   },

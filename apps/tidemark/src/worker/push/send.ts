@@ -4,6 +4,7 @@
  * after repeated failures.
  */
 
+import { describeError } from "@workspace/accounts/server";
 import { and, eq, sql } from "drizzle-orm";
 import type { PushPayload } from "../../shared/push";
 import type { Database } from "../db/client";
@@ -53,7 +54,7 @@ export async function sendOne(
     if (res.status === 404 || res.status === 410) return "gone";
     return res.ok ? "sent" : "failed";
   } catch (error) {
-    console.error("Push send failed", { error: error instanceof Error ? error.message : error });
+    console.error("Push send failed", describeError(error));
     return "failed";
   }
 }

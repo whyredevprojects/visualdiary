@@ -5,6 +5,7 @@
  * send it to all of the user's devices.
  */
 
+import { describeError } from "@workspace/accounts/server";
 import { and, desc, eq, gte, inArray, max } from "drizzle-orm";
 import {
   addDays,
@@ -195,9 +196,7 @@ export async function runScheduler(
       sent += await processUser(db, push, row, now);
     } catch (error) {
       // One user's failure must not stop the others.
-      console.error("Nudge run failed for a user", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      console.error("Nudge run failed for a user", describeError(error));
     }
   });
   return { users: rows.length, sent };

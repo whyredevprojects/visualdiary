@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token: deploys authenticate to Cloudflare with their own secret.
+permissions:
+  contents: read
+
 # Superseded pull-request runs are cancelled. Pushes to main never are:
 # they queue, so every commit is checked and a deploy always runs to the end.
 concurrency:

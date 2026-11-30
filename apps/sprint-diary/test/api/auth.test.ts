@@ -168,6 +168,26 @@ describe("ALLOWED_EMAIL_DOMAINS", () => {
       (await signUpRestricted(uniqueEmail("no").replace("example.com", "sub.acme.com"))).status,
     ).toBe(400);
   });
+
+  it("refuses password sign-in from other domains (accounts are shared across products)", async () => {
+    // Created where sign-up is open (another product, say)…
+    const open = await signUp("Elsewhere");
+    // …it still can't get into a product restricted to acme.com.
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": `10.250.1.${++ip}`,
+        },
+        body: JSON.stringify({ email: open.email, password: "correct horse battery" }),
+      }),
+      restricted,
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
 });
 
 describe("CSRF protection", () => {

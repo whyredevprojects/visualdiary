@@ -24,6 +24,8 @@
     {
       // Throttles password checks and email-sending auth requests per client
       // IP. Sized for a team sharing one office IP (sign-up uses two).
+      // Every product uses namespace 1001, so the shared account gets one
+      // budget across all of them.
       "name": "AUTH_RATE_LIMITER",
       "namespace_id": "1001",
       "simple": { "limit": 20, "period": 60 }

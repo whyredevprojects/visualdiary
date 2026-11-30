@@ -1,0 +1,15 @@
+// Apply the Awesome theme with bright palette
+// Add to html element: class="wa-theme-awesome wa-palette-bright"
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--wa-color-surface-lowered);
+  color: var(--wa-color-neutral-on-quiet);
+  -webkit-font-smoothing: antialiased;
+}

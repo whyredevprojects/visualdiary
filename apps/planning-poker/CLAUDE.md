@@ -4,15 +4,36 @@
 
 Real-time planning poker app built with Angular 21 + PartyServer on Cloudflare Workers (WebSocket) + Yjs (CRDT sync).
 
+## Monorepo
+
+This app lives in `apps/planning-poker` of the work tools pnpm monorepo (see the root
+`README.md`). It is self-contained: it doesn't use the shared account system, D1 or
+`tsconfig.base.json`.
+
+- Package manager is **pnpm** (workspace root); run `pnpm install` at the repo root, never `npm`.
+- It keeps its own toolchain: TypeScript 5.9 (Angular 21 needs it; the rest of the repo is on
+  TS 7) and Prettier. Biome skips this directory; the root `pnpm run lint` runs this app's
+  `lint` script (`prettier --check`).
+- Run the commands below from `apps/planning-poker`, or from the root with
+  `pnpm --filter planning-poker run <script>`.
+
 ## Key Commands
 
 ```bash
-npm run dev          # Run Angular dev server + local Worker (`wrangler dev`, port 8787) concurrently
-npm run build        # Production build
-npm test             # Angular unit tests (Vitest + jsdom) + party/ server tests
-npm run preview      # Production build served by `wrangler dev` on :8787 (app + Durable Object)
-npm run deploy       # Test, build, `wrangler deploy` (normally done by Workers Builds on push to main)
+pnpm run dev         # Run Angular dev server + local Worker (`wrangler dev`, port 8787) concurrently
+pnpm run build       # Production build
+pnpm test            # Angular unit tests (Vitest + jsdom) + party/ server tests
+pnpm run typecheck   # tsc for the app, its specs and party/
+pnpm run lint        # Prettier check (`pnpm run format` to fix)
+pnpm run preview     # Production build served by `wrangler dev` on :8787 (app + Durable Object)
+pnpm run deploy      # Build + `wrangler deploy` (normally done by CI, see below)
 ```
+
+## Deployment
+
+The monorepo's GitHub Actions workflow (`.github/workflows/ci.yml`) deploys this Worker on
+every push to `main`, after typecheck, lint, tests and build pass for the whole repo
+(`deploy` job, matrix entry `planning-poker`; no D1 migrations or secrets).
 
 ## Architecture
 
@@ -22,15 +43,15 @@ npm run deploy       # Test, build, `wrangler deploy` (normally done by Workers 
 
 ## Key Files
 
-| File | Purpose |
-|------|---------|
-| `src/app/app.routes.ts` | Routes: `/` → Landing, `/room/:code` → Room |
-| `src/app/landing/landing.ts` | Home screen (create/join session) |
-| `src/app/room/room.ts` | Room view + name prompt for direct link visitors |
-| `src/app/services/room.service.ts` | Core state: Yjs doc, y-partyserver provider, signals |
-| `party/server.ts` | Worker + `PlanningPoker` Durable Object (`YServer` from y-partyserver) |
-| `wrangler.jsonc` | Single Worker: serves the Angular build as static assets + `/parties/*` → Durable Object |
-| `src/environments/` | Party host: `localhost:8787` in dev, same origin (`location.host`) in prod |
+| File                               | Purpose                                                                                  |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| `src/app/app.routes.ts`            | Routes: `/` → Landing, `/room/:code` → Room                                              |
+| `src/app/landing/landing.ts`       | Home screen (create/join session)                                                        |
+| `src/app/room/room.ts`             | Room view + name prompt for direct link visitors                                         |
+| `src/app/services/room.service.ts` | Core state: Yjs doc, y-partyserver provider, signals                                     |
+| `party/server.ts`                  | Worker + `PlanningPoker` Durable Object (`YServer` from y-partyserver)                   |
+| `wrangler.jsonc`                   | Single Worker: serves the Angular build as static assets + `/parties/*` → Durable Object |
+| `src/environments/`                | Party host: `localhost:8787` in dev, same origin (`location.host`) in prod               |
 
 ## Room Code Format
 
@@ -39,6 +60,7 @@ npm run deploy       # Test, build, `wrangler deploy` (normally done by Workers 
 ## State Management
 
 All room state lives in `RoomService` via Yjs maps:
+
 - `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`
 - `votes` map: `peerId → vote value`
 - `history` array: past rounds
@@ -59,4 +81,4 @@ the server to hide them.
 - `@if` / `@for` control flow syntax (Angular 17+), not `*ngIf` / `*ngFor`
 - Prettier: `printWidth: 100`, `singleQuote: true`
 - Specs live next to the code (`*.spec.ts`); party tests run via `party/vitest.config.ts`
-- Run `npm run format` (Prettier) before committing
+- Run `pnpm run format` (Prettier) before committing

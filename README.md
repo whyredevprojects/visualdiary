@@ -1,17 +1,20 @@
 # Yehudar Development work tools
 
-A pnpm monorepo of small work-productivity products that share one account
-system. Each product is its own Cloudflare Worker on its own domain.
+A pnpm monorepo of small work-productivity products. Most share one account
+system; Planning Poker needs no sign-in. Each product is its own Cloudflare
+Worker.
 
-| Product                           | What it is                                                 | Domain                               |
-| --------------------------------- | ---------------------------------------------------------- | ------------------------------------ |
-| [Sprint Diary](apps/sprint-diary) | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
-| [Tidemark](apps/tidemark)         | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
+| Product                               | What it is                                                 | Domain                               |
+| ------------------------------------- | ---------------------------------------------------------- | ------------------------------------ |
+| [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
+| [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
+| [Planning Poker](apps/planning-poker) | Real-time planning poker rooms (no account needed)         | Worker `planning-poker`              |
 
 ```
 apps/
   sprint-diary/     Team sprint diary + retro (Worker + React SPA)
   tidemark/         Daily/weekly/monthly reflection with push nudges and an optional AI coach
+  planning-poker/   Real-time planning poker (Angular SPA + Durable Object with Yjs)
 packages/
   accounts/         The shared account system (better-auth config, identity schema,
                     auth middleware, email, Turnstile, password hashing)
@@ -66,6 +69,13 @@ pnpm check        # typecheck + lint + all tests, every package
 Per-app instructions (local dev server, migrations, configuration) are in
 each app's README.
 
+**Planning Poker is the odd one out:** it's an Angular 21 app with its own
+toolchain (TypeScript 5.9, which Angular 21 requires, and Prettier instead of
+Biome). Biome skips `apps/planning-poker`; the root `pnpm run lint` runs Biome
+and then each package's own `lint` script, which for Planning Poker is
+`prettier --check`. It doesn't use `tsconfig.base.json`, the account system
+or D1.
+
 ## Agent skills
 
 Web Awesome's official agent skills (`webawesome` component reference,
@@ -79,7 +89,8 @@ docs describe; `skills-lock.json` records their source. After upgrading
 `.github/workflows/ci.yml` runs typecheck, lint, unit + API tests (inside
 workerd with local D1), builds, and Tidemark's Playwright end-to-end tests.
 On `main` it then deploys each product as its own job: apply D1 migrations,
-create any missing generated secrets, deploy.
+create any missing generated secrets, deploy. Planning Poker has no D1
+database or generated secrets, so its job only builds and deploys.
 
 **Generated secrets** (`scripts/ensure-secrets.ts`): session-signing secrets,
 Tidemark's AI-key encryption key and its Web Push (VAPID) key are created on

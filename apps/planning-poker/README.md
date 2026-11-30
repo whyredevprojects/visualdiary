@@ -1,59 +1,38 @@
-# PlanningPoker
+# Planning Poker
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.1.4.
+Real-time planning poker for estimating stories as a team. Create a room, share
+its six-character code or link, vote, reveal, and keep a history of past rounds.
 
-## Development server
+Part of the [work tools monorepo](../../README.md), but self-contained: no
+sign-in, no database. Anyone with a room link can join.
 
-To start a local development server, run:
+## How it works
 
-```bash
-ng serve
-```
+| Piece     | Where                              | Notes                                                                      |
+| --------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| Client    | `src/app/`                         | Angular 21 (standalone components, signals, zoneless), Web Awesome 3       |
+| Room sync | `src/app/services/room.service.ts` | Yjs document + awareness over a y-partyserver WebSocket                    |
+| Server    | `party/server.ts`                  | Worker + `PlanningPoker` Durable Object (one per room) storing the Yjs doc |
+| Config    | `wrangler.jsonc`                   | Serves the Angular build as static assets; `/parties/*` goes to the DO     |
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+More detail for contributors (state model, conventions) is in [CLAUDE.md](CLAUDE.md).
 
-## Code scaffolding
+## Development
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
+From the repo root run `pnpm install` once, then in this directory:
 
 ```bash
-ng build
+pnpm run dev        # ng serve (:4200) + wrangler dev (:8787) together
+pnpm test           # Angular unit tests (Vitest + jsdom) + Durable Object tests
+pnpm run typecheck
+pnpm run lint       # Prettier check; `pnpm run format` fixes
+pnpm run preview    # production build served by wrangler dev on :8787
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+This app keeps its own toolchain (TypeScript 5.9 for Angular 21, Prettier) and
+is excluded from the repo's Biome config.
 
-## Running unit tests
+## Deployment
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+CI deploys the `planning-poker` Worker on every push to `main` (see the root
+README). `pnpm run deploy` builds and runs `wrangler deploy` by hand.

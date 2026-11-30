@@ -1,4 +1,10 @@
-import { Component, computed, inject, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  CUSTOM_ELEMENTS_SCHEMA,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { RoomService } from '../../services/room.service';
 
 @Component({
@@ -19,6 +25,7 @@ import { RoomService } from '../../services/room.service';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .card-grid {
       display: grid;

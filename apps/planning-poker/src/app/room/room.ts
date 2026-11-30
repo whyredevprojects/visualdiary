@@ -7,6 +7,7 @@ import {
   signal,
   computed,
   effect,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -138,6 +139,7 @@ import { ConfidenceCheckComponent } from './confidence-check/confidence-check';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .name-prompt-overlay {
       display: flex;

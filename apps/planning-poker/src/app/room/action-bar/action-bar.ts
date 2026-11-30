@@ -1,4 +1,10 @@
-import { Component, computed, inject, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  CUSTOM_ELEMENTS_SCHEMA,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { RoomService } from '../../services/room.service';
 
 @Component({
@@ -128,6 +134,7 @@ import { RoomService } from '../../services/room.service';
       </div>
     </wa-card>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     wa-card {
       --spacing: var(--wa-space-m) var(--wa-space-l);

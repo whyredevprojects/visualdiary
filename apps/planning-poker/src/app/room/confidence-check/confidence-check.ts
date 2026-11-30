@@ -1,4 +1,10 @@
-import { Component, computed, inject, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  CUSTOM_ELEMENTS_SCHEMA,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { CHECK_DURATION_MS, RoomService } from '../../services/room.service';
 import { TimerComponent } from '../timer/timer';
 import { parseTicketUrl } from './ticket-url';
@@ -187,6 +193,7 @@ import { parseTicketUrl } from './ticket-url';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .item-inputs {
       display: grid;

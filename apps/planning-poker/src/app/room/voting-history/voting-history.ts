@@ -1,4 +1,10 @@
-import { Component, inject, signal, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import {
+  Component,
+  inject,
+  signal,
+  CUSTOM_ELEMENTS_SCHEMA,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { DatePipe, KeyValuePipe } from '@angular/common';
 import { HistoryEntry, RoomService } from '../../services/room.service';
 import { parseTicketUrl } from '../confidence-check/ticket-url';
@@ -99,6 +105,7 @@ import { parseTicketUrl } from '../confidence-check/ticket-url';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     h2 {
       font-size: 0.85rem;

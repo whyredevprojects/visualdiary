@@ -8,6 +8,7 @@ import {
   OnInit,
   signal,
   untracked,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { RoomService } from '../../services/room.service';
 
@@ -146,6 +147,7 @@ import { RoomService } from '../../services/room.service';
       </div>
     </wa-card>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     wa-card {
       --spacing: var(--wa-space-m) var(--wa-space-l);

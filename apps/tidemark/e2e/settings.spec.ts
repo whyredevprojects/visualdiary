@@ -31,9 +31,9 @@ test("changing a nudge time saves and persists", async ({ page }) => {
   await weekly.click({ force: true }); // wa-switch hides its own input
   await expect(weekly).not.toBeChecked();
   await expect(nudges.getByRole("combobox", { name: "Weekly review time" })).toBeDisabled();
-  await expect.poll(async () => (await getMe(page.request)).settings.nudges.weekly.enabled).toBe(
-    false,
-  );
+  await expect
+    .poll(async () => (await getMe(page.request)).settings.nudges.weekly.enabled)
+    .toBe(false);
 
   await page.reload();
   await expect(nudges.getByRole("combobox", { name: "Evening time" })).toHaveValue("18:15");
@@ -84,7 +84,9 @@ test("delete all data clears the journal, and the account still signs in", async
   // shadow <dialog> element: look for it on the page.
   await expect(page.getByRole("dialog", { name: "Delete all Tidemark data?" })).toBeVisible();
   await expect(
-    page.getByText("This removes every Tidemark entry and review, permanently. Your account stays."),
+    page.getByText(
+      "This removes every Tidemark entry and review, permanently. Your account stays.",
+    ),
   ).toBeVisible();
   await page.getByRole("button", { name: "Delete everything" }).click();
   await expect(page.getByText("All Tidemark data deleted.")).toBeVisible();

@@ -39,7 +39,7 @@ export default defineConfig({
     command: "pnpm run e2e:server",
     url: `${baseURL}/api/config`,
     // A stale server would carry data from an earlier run.
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     timeout: 120_000,
     stdout: "ignore",
     stderr: "pipe",

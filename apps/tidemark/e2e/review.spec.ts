@@ -28,7 +28,7 @@ test("weekly review: pre-read of the week, four answers, saved", async ({ page }
   const detail = await getReview(page.request, key);
   expect(detail.window.state).toBe("open");
   // The week's last day still within the 7-day edit window (or today).
-  const day = detail.to < today.date ? detail.to : today.date;
+  const [day = today.date] = [detail.to, today.date].sort();
   await putEntry(page.request, day, "evening", {
     wentWell: "Demoed the importer to the team.",
     didntGo: "Lost the afternoon to a flaky test.",

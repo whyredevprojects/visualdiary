@@ -24,7 +24,8 @@ import path from "node:path";
 const appDir = path.resolve(import.meta.dirname, "..");
 const stateDir = process.env.TIDEMARK_PERSIST_TO ?? "e2e/.state";
 const port = process.env.E2E_PORT ?? "5199";
-const env = { ...process.env, CLOUDFLARE_ENV: "e2e", TIDEMARK_PERSIST_TO: stateDir };
+const { CLOUDFLARE_ENV: _unused, ...inherited } = process.env;
+const env = { ...inherited, CLOUDFLARE_ENV: "e2e", TIDEMARK_PERSIST_TO: stateDir };
 
 if (!path.resolve(appDir, stateDir).startsWith(path.join(appDir, "e2e"))) {
   throw new Error(`Refusing to delete ${stateDir}: the e2e state must live under e2e/`);
@@ -36,7 +37,7 @@ for (const binding of ["DB", "ACCOUNTS_DB"]) {
     "pnpm",
     ["exec", "wrangler", "d1", "migrations", "apply", binding, "--local", "--persist-to", stateDir],
     // Migrations need no secrets, so no CLOUDFLARE_ENV (it only adds a warning).
-    { cwd: appDir, env: { ...process.env, CLOUDFLARE_ENV: "" }, stdio: ["ignore", "ignore", "inherit"] },
+    { cwd: appDir, env: inherited, stdio: ["ignore", "ignore", "inherit"] },
   );
   if (result.status !== 0) {
     console.error(`Applying ${binding} migrations failed`);

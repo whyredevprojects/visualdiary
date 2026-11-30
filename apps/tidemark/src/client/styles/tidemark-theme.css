@@ -1,0 +1,452 @@
+/* =============================================================================
+   Tidemark theme for Web Awesome 3.15
+   -----------------------------------------------------------------------------
+   Import order (in src/main.tsx, before any app CSS):
+
+     import '@fontsource-variable/source-sans-3';            // UI sans, 200-900
+     import '@fontsource-variable/newsreader/opsz.css';      // prompt serif, wght+opsz
+     import '@fontsource-variable/newsreader/opsz-italic.css'; // quoted intentions
+     import '@awesome.me/webawesome/dist/styles/webawesome.css'; // layers + native + utilities + default theme + default palette
+     import './styles/tidemark-theme.css';                   // this file
+
+   <html> classes:  class="wa-theme-default wa-light"   (theme-init.js swaps
+   wa-light <-> wa-dark before first paint; see design-system.md, "Colour scheme").
+   Do NOT add a wa-palette-* or wa-brand-* class: this file supplies the palette
+   and the role mapping itself.
+
+   Everything below sits in Web Awesome's last cascade layer,
+   `wa-theme-overrides`, so it beats the base theme and palette regardless of
+   selector specificity, while unlayered app CSS can still override it.
+   Selector scoping mirrors Web Awesome's own theme files:
+     light  = :where(:root), .wa-light, .wa-dark .wa-invert
+     dark   = .wa-dark, .wa-invert
+   ============================================================================= */
+
+@layer wa-theme-overrides {
+  /* ---------------------------------------------------------------------------
+     1. Palette + scheme-independent tokens
+     Hues are re-tuned in place: green = sage, cyan = sea glass, blue = slate,
+     yellow = sand, red = clay, purple = heather, gray = driftwood.
+     Tint 50 is the key tint of each chromatic hue and carries white text at AA.
+     --------------------------------------------------------------------------- */
+  :where(:root),
+  .wa-light,
+  .wa-dark,
+  .wa-invert {
+    /* Sage (brand) */
+    --wa-color-green-95: #eaf6ee;
+    --wa-color-green-90: #d7ebdc;
+    --wa-color-green-80: #b2d2bc;
+    --wa-color-green-70: #8fba9d;
+    --wa-color-green-60: #6d9e7e;
+    --wa-color-green-50: #487a5a;
+    --wa-color-green-40: #356246;
+    --wa-color-green-30: #274f36;
+    --wa-color-green-20: #1b3a27;
+    --wa-color-green-10: #112719;
+    --wa-color-green-05: #0a1b11;
+    --wa-color-green: var(--wa-color-green-50);
+    --wa-color-green-key: 50;
+
+    /* Sea glass (success, weekly) */
+    --wa-color-cyan-95: #e7f6f5;
+    --wa-color-cyan-90: #d2ebe8;
+    --wa-color-cyan-80: #a9d2cf;
+    --wa-color-cyan-70: #83bab6;
+    --wa-color-cyan-60: #5e9e9a;
+    --wa-color-cyan-50: #357a76;
+    --wa-color-cyan-40: #22625f;
+    --wa-color-cyan-30: #174f4c;
+    --wa-color-cyan-20: #0e3b38;
+    --wa-color-cyan-10: #082725;
+    --wa-color-cyan-05: #051b1a;
+    --wa-color-cyan: var(--wa-color-cyan-50);
+    --wa-color-cyan-key: 50;
+
+    /* Slate blue (secondary, evening, focus) */
+    --wa-color-blue-95: #ebf4fd;
+    --wa-color-blue-90: #d7e7f6;
+    --wa-color-blue-80: #b3cce4;
+    --wa-color-blue-70: #92b2d1;
+    --wa-color-blue-60: #7095b8;
+    --wa-color-blue-50: #4c7194;
+    --wa-color-blue-40: #395a79;
+    --wa-color-blue-30: #2b4862;
+    --wa-color-blue-20: #1e354a;
+    --wa-color-blue-10: #132332;
+    --wa-color-blue-05: #0c1824;
+    --wa-color-blue: var(--wa-color-blue-50);
+    --wa-color-blue-key: 50;
+
+    /* Sand (warning, morning) */
+    --wa-color-yellow-95: #faf1e5;
+    --wa-color-yellow-90: #f1e2cd;
+    --wa-color-yellow-80: #dcc5a3;
+    --wa-color-yellow-70: #c7a97c;
+    --wa-color-yellow-60: #ac8b56;
+    --wa-color-yellow-50: #88672f;
+    --wa-color-yellow-40: #6e511d;
+    --wa-color-yellow-30: #594012;
+    --wa-color-yellow-20: #432f0b;
+    --wa-color-yellow-10: #2d1f06;
+    --wa-color-yellow-05: #201503;
+    --wa-color-yellow: var(--wa-color-yellow-50);
+    --wa-color-yellow-key: 50;
+
+    /* Clay (danger: destructive actions only; deliberately not alarm red) */
+    --wa-color-red-95: #ffeeeb;
+    --wa-color-red-90: #fcdcd6;
+    --wa-color-red-80: #edbcb1;
+    --wa-color-red-70: #db9c8f;
+    --wa-color-red-60: #c17c6e;
+    --wa-color-red-50: #9d574a;
+    --wa-color-red-40: #804337;
+    --wa-color-red-30: #68342a;
+    --wa-color-red-20: #4f251d;
+    --wa-color-red-10: #361812;
+    --wa-color-red-05: #27100b;
+    --wa-color-red: var(--wa-color-red-50);
+    --wa-color-red-key: 50;
+
+    /* Heather (Coach · AI) */
+    --wa-color-purple-95: #f4f1fa;
+    --wa-color-purple-90: #e7e1f2;
+    --wa-color-purple-80: #ccc4de;
+    --wa-color-purple-70: #b2a7c9;
+    --wa-color-purple-60: #9689af;
+    --wa-color-purple-50: #72658b;
+    --wa-color-purple-40: #5b5071;
+    --wa-color-purple-30: #493f5c;
+    --wa-color-purple-20: #362e45;
+    --wa-color-purple-10: #241e2e;
+    --wa-color-purple-05: #191521;
+    --wa-color-purple: var(--wa-color-purple-50);
+    --wa-color-purple-key: 50;
+
+    /* Driftwood (neutral in the light scheme): warm grey */
+    --wa-color-gray-95: #f5f2ea;
+    --wa-color-gray-90: #e8e4dc;
+    --wa-color-gray-80: #ccc8c1;
+    --wa-color-gray-70: #b1ada6;
+    --wa-color-gray-60: #949089;
+    --wa-color-gray-50: #716d66;
+    --wa-color-gray-40: #5a5650;
+    --wa-color-gray-30: #49443f;
+    --wa-color-gray-20: #36322d;
+    --wa-color-gray-10: #25211c;
+    --wa-color-gray-05: #1a1612;
+    --wa-color-gray: var(--wa-color-gray-40);
+    --wa-color-gray-key: 40;
+
+    /* Night water (neutral in the dark scheme): deep blue-green. App-level
+       scale because Web Awesome has one gray; .wa-dark maps neutral onto it. */
+    --tm-night-95: #e5f7f6;
+    --tm-night-90: #d7e9e9;
+    --tm-night-80: #bacdce;
+    --tm-night-70: #9fb2b4;
+    --tm-night-60: #819597;
+    --tm-night-50: #5e7175;
+    --tm-night-40: #475b5f;
+    --tm-night-30: #35494e;
+    --tm-night-20: #22363c;
+    --tm-night-10: #10252b;
+    --tm-night-05: #051a21;
+
+    /* Semantic roles (same in both schemes; neutral is mapped per scheme below) */
+    --wa-color-brand-95: var(--wa-color-green-95);
+    --wa-color-brand-90: var(--wa-color-green-90);
+    --wa-color-brand-80: var(--wa-color-green-80);
+    --wa-color-brand-70: var(--wa-color-green-70);
+    --wa-color-brand-60: var(--wa-color-green-60);
+    --wa-color-brand-50: var(--wa-color-green-50);
+    --wa-color-brand-40: var(--wa-color-green-40);
+    --wa-color-brand-30: var(--wa-color-green-30);
+    --wa-color-brand-20: var(--wa-color-green-20);
+    --wa-color-brand-10: var(--wa-color-green-10);
+    --wa-color-brand-05: var(--wa-color-green-05);
+    --wa-color-brand: var(--wa-color-green);
+    --wa-color-brand-on: var(--wa-color-green-on);
+
+    --wa-color-success-95: var(--wa-color-cyan-95);
+    --wa-color-success-90: var(--wa-color-cyan-90);
+    --wa-color-success-80: var(--wa-color-cyan-80);
+    --wa-color-success-70: var(--wa-color-cyan-70);
+    --wa-color-success-60: var(--wa-color-cyan-60);
+    --wa-color-success-50: var(--wa-color-cyan-50);
+    --wa-color-success-40: var(--wa-color-cyan-40);
+    --wa-color-success-30: var(--wa-color-cyan-30);
+    --wa-color-success-20: var(--wa-color-cyan-20);
+    --wa-color-success-10: var(--wa-color-cyan-10);
+    --wa-color-success-05: var(--wa-color-cyan-05);
+    --wa-color-success: var(--wa-color-cyan);
+    --wa-color-success-on: var(--wa-color-cyan-on);
+
+    --wa-color-warning-95: var(--wa-color-yellow-95);
+    --wa-color-warning-90: var(--wa-color-yellow-90);
+    --wa-color-warning-80: var(--wa-color-yellow-80);
+    --wa-color-warning-70: var(--wa-color-yellow-70);
+    --wa-color-warning-60: var(--wa-color-yellow-60);
+    --wa-color-warning-50: var(--wa-color-yellow-50);
+    --wa-color-warning-40: var(--wa-color-yellow-40);
+    --wa-color-warning-30: var(--wa-color-yellow-30);
+    --wa-color-warning-20: var(--wa-color-yellow-20);
+    --wa-color-warning-10: var(--wa-color-yellow-10);
+    --wa-color-warning-05: var(--wa-color-yellow-05);
+    --wa-color-warning: var(--wa-color-yellow);
+    --wa-color-warning-on: var(--wa-color-yellow-on);
+
+    --wa-color-danger-95: var(--wa-color-red-95);
+    --wa-color-danger-90: var(--wa-color-red-90);
+    --wa-color-danger-80: var(--wa-color-red-80);
+    --wa-color-danger-70: var(--wa-color-red-70);
+    --wa-color-danger-60: var(--wa-color-red-60);
+    --wa-color-danger-50: var(--wa-color-red-50);
+    --wa-color-danger-40: var(--wa-color-red-40);
+    --wa-color-danger-30: var(--wa-color-red-30);
+    --wa-color-danger-20: var(--wa-color-red-20);
+    --wa-color-danger-10: var(--wa-color-red-10);
+    --wa-color-danger-05: var(--wa-color-red-05);
+    --wa-color-danger: var(--wa-color-red);
+    --wa-color-danger-on: var(--wa-color-red-on);
+
+    /* Typography */
+    --wa-font-family-body:
+      "Source Sans 3 Variable", "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+    --wa-font-family-heading: var(--wa-font-family-body);
+    --wa-font-family-longform: "Newsreader Variable", "Newsreader", ui-serif, Georgia, serif;
+    --wa-font-family-code: ui-monospace, "SF Mono", Menlo, monospace;
+    --wa-font-size-scale: 1.0625; /* 17px body: comfortable reading for reflection */
+    --wa-font-weight-heading: 600;
+    --wa-font-weight-action: 600;
+    --wa-line-height-normal: 1.6;
+    --wa-line-height-expanded: 1.8;
+
+    /* Space: a touch more air everywhere */
+    --wa-space-scale: 1.125;
+    --wa-content-spacing: var(--wa-space-xl);
+
+    /* Rounding: soft, pebble-like */
+    --wa-border-radius-scale: 1.5; /* s 4.5px, m 9px, l 18px */
+    --wa-panel-border-radius: var(--wa-border-radius-l);
+    --wa-form-control-border-radius: var(--wa-border-radius-m);
+
+    /* Focus: slate ring, offset so it reads against sage fills */
+    --wa-focus-ring-width: 0.1875rem; /* 3px */
+    --wa-focus-ring-offset: 0.125rem; /* 2px */
+
+    /* Elevation: long, faint, low-offset shadows (mist, not drop shadow) */
+    --wa-shadow-offset-y-scale: 1.5;
+    --wa-shadow-blur-scale: 4;
+    --wa-shadow-spread-scale: -1;
+
+    /* Motion: slow, settling, no overshoot */
+    --wa-transition-easing: cubic-bezier(0.33, 0, 0.2, 1);
+    --wa-transition-fast: 120ms;
+    --wa-transition-normal: 220ms;
+    --wa-transition-slow: 300ms;
+    --wa-button-transform-active: scale(0.99);
+
+    /* Form controls */
+    --wa-form-control-border-color: var(--wa-color-neutral-50); /* >= 3:1 on surfaces */
+    --wa-form-control-padding-block: 0.8em;
+    --wa-form-control-label-font-weight: var(--wa-font-weight-semibold);
+
+    /* ---- App-level tokens (things Web Awesome has no word for) ---- */
+    --tm-font-prompt: var(--wa-font-family-longform);
+    --tm-prompt-size: clamp(1.5rem, 1.25rem + 1.2vw, 2.125rem); /* write-screen question */
+    --tm-prompt-weight: 420;
+    --tm-prompt-line-height: 1.3;
+    --tm-answer-size: 1.1875rem; /* text typed into reflection answers */
+
+    --tm-content-max: 40rem; /* 640px single column */
+    --tm-write-max: 36rem; /* write screens, ~65ch */
+    --tm-rail-width: 15rem; /* desktop side rail >= 960px */
+    --tm-tabbar-height: 4rem; /* mobile bottom tab bar, plus env(safe-area-inset-bottom) */
+
+    --tm-ease: var(--wa-transition-easing);
+    --tm-fade: 280ms; /* screen and step cross-fades */
+    --tm-rise: 0.375rem; /* distance a step drifts up while fading in */
+    --tm-stone-size: 2.75rem; /* mood stones: >= 44px touch target */
+  }
+
+  /* ---------------------------------------------------------------------------
+     2. Light scheme: off-white paper, morning mist
+     --------------------------------------------------------------------------- */
+  :where(:root),
+  .wa-light,
+  .wa-dark .wa-invert {
+    --wa-color-neutral-95: var(--wa-color-gray-95);
+    --wa-color-neutral-90: var(--wa-color-gray-90);
+    --wa-color-neutral-80: var(--wa-color-gray-80);
+    --wa-color-neutral-70: var(--wa-color-gray-70);
+    --wa-color-neutral-60: var(--wa-color-gray-60);
+    --wa-color-neutral-50: var(--wa-color-gray-50);
+    --wa-color-neutral-40: var(--wa-color-gray-40);
+    --wa-color-neutral-30: var(--wa-color-gray-30);
+    --wa-color-neutral-20: var(--wa-color-gray-20);
+    --wa-color-neutral-10: var(--wa-color-gray-10);
+    --wa-color-neutral-05: var(--wa-color-gray-05);
+    --wa-color-neutral: var(--wa-color-gray);
+    --wa-color-neutral-on: var(--wa-color-gray-on);
+
+    --wa-color-surface-default: #f8f7f2;
+    --wa-color-surface-raised: #fdfcf9;
+    --wa-color-surface-lowered: var(--wa-color-neutral-95);
+    --wa-color-surface-border: var(--wa-color-neutral-90);
+
+    --wa-color-text-normal: var(--wa-color-neutral-10);
+    --wa-color-text-quiet: var(--wa-color-neutral-40);
+    --wa-color-text-link: var(--wa-color-brand-40);
+
+    --wa-color-focus: var(--wa-color-blue-50);
+    --wa-color-shadow: color-mix(in oklab, var(--wa-color-blue-10) 9%, transparent);
+    --wa-color-overlay-modal: color-mix(in oklab, var(--wa-color-blue-10) 35%, transparent);
+    --wa-form-control-placeholder-color: var(--wa-color-neutral-50);
+
+    --tm-page-bg: linear-gradient(180deg, #eef3ef 0%, #f8f6f0 22rem, #f8f6f0 100%);
+    --tm-page-bg-solid: #f8f6f0; /* PWA background_color */
+    --tm-theme-color: #eef3ef; /* <meta name="theme-color"> / manifest theme_color */
+
+    /* Mood stones, 1 = "Rough" (pale) ... 5 = "Good" (deep) */
+    --tm-mood-1: #c7e6dd;
+    --tm-mood-2: #a1c8b8;
+    --tm-mood-3: #7aa791;
+    --tm-mood-4: #568769;
+    --tm-mood-5: #346842;
+    --tm-mood-outline: var(--wa-color-neutral-50);
+
+    /* Entry-type accents: fill (tinted background), border, on (text + icons) */
+    --tm-morning-fill: var(--wa-color-yellow-95);
+    --tm-morning-border: var(--wa-color-yellow-80);
+    --tm-morning-on: var(--wa-color-yellow-40);
+    --tm-evening-fill: var(--wa-color-blue-95);
+    --tm-evening-border: var(--wa-color-blue-80);
+    --tm-evening-on: var(--wa-color-blue-40);
+    --tm-weekly-fill: var(--wa-color-cyan-95);
+    --tm-weekly-border: var(--wa-color-cyan-80);
+    --tm-weekly-on: var(--wa-color-cyan-40);
+    --tm-monthly-fill: var(--wa-color-green-95);
+    --tm-monthly-border: var(--wa-color-green-80);
+    --tm-monthly-on: var(--wa-color-green-40);
+
+    /* Coach · AI margin note */
+    --tm-coach-fill: var(--wa-color-purple-95);
+    --tm-coach-border: var(--wa-color-purple-80);
+    --tm-coach-on: var(--wa-color-purple-30);
+  }
+
+  /* ---------------------------------------------------------------------------
+     3. Dark scheme: dusk / night water (never pure black)
+     Loud fills are lifted to tint 70 with dark text: softer than white-on-mid
+     at night, and higher contrast.
+     --------------------------------------------------------------------------- */
+  .wa-dark,
+  /* biome-ignore lint/style/noDescendingSpecificity: scheme order mirrors Web Awesome's own theme files */
+  .wa-invert {
+    --wa-color-neutral-95: var(--tm-night-95);
+    --wa-color-neutral-90: var(--tm-night-90);
+    --wa-color-neutral-80: var(--tm-night-80);
+    --wa-color-neutral-70: var(--tm-night-70);
+    --wa-color-neutral-60: var(--tm-night-60);
+    --wa-color-neutral-50: var(--tm-night-50);
+    --wa-color-neutral-40: var(--tm-night-40);
+    --wa-color-neutral-30: var(--tm-night-30);
+    --wa-color-neutral-20: var(--tm-night-20);
+    --wa-color-neutral-10: var(--tm-night-10);
+    --wa-color-neutral-05: var(--tm-night-05);
+    --wa-color-neutral: var(--tm-night-40);
+    --wa-color-neutral-on: white;
+
+    --wa-color-surface-default: var(--wa-color-neutral-05);
+    --wa-color-surface-raised: var(--wa-color-neutral-10);
+    --wa-color-surface-lowered: #031217;
+    --wa-color-surface-border: var(--wa-color-neutral-20);
+
+    --wa-color-text-normal: var(--wa-color-neutral-95);
+    --wa-color-text-quiet: var(--wa-color-neutral-70);
+    --wa-color-text-link: var(--wa-color-brand-70);
+
+    --wa-color-focus: var(--wa-color-blue-70);
+    --wa-color-shadow: color-mix(in oklab, #000 45%, transparent);
+    --wa-color-overlay-modal: color-mix(in oklab, #000 55%, transparent);
+    --wa-form-control-placeholder-color: var(--wa-color-neutral-60);
+
+    --wa-color-brand-fill-loud: var(--wa-color-brand-70);
+    --wa-color-brand-on-loud: var(--wa-color-brand-05);
+    --wa-color-success-fill-loud: var(--wa-color-success-70);
+    --wa-color-success-on-loud: var(--wa-color-success-05);
+    --wa-color-warning-fill-loud: var(--wa-color-warning-70);
+    --wa-color-warning-on-loud: var(--wa-color-warning-05);
+    --wa-color-danger-fill-loud: var(--wa-color-danger-70);
+    --wa-color-danger-on-loud: var(--wa-color-danger-05);
+    --wa-color-brand-border-loud: var(--wa-color-brand-60);
+    --wa-color-brand-on-normal: var(--wa-color-brand-80);
+    --wa-color-brand-on-quiet: var(--wa-color-brand-70);
+    --wa-color-success-on-normal: var(--wa-color-success-80);
+    --wa-color-success-on-quiet: var(--wa-color-success-70);
+    --wa-color-warning-on-normal: var(--wa-color-warning-80);
+    --wa-color-warning-on-quiet: var(--wa-color-warning-70);
+    --wa-color-danger-on-normal: var(--wa-color-danger-80);
+    --wa-color-danger-on-quiet: var(--wa-color-danger-70);
+    --wa-color-neutral-on-normal: var(--wa-color-neutral-80);
+    --wa-color-neutral-on-quiet: var(--wa-color-neutral-70);
+
+    --tm-page-bg: linear-gradient(180deg, #0d2729 0%, #061921 26rem, #061921 100%);
+    --tm-page-bg-solid: #061921;
+    --tm-theme-color: #0d2729;
+
+    /* Mood stones in the dark: faint -> luminous (presence grows toward "Good") */
+    --tm-mood-1: #29433c;
+    --tm-mood-2: #406456;
+    --tm-mood-3: #598670;
+    --tm-mood-4: #76a98a;
+    --tm-mood-5: #96cda3;
+    --tm-mood-outline: var(--wa-color-neutral-50);
+
+    --tm-morning-fill: var(--wa-color-yellow-10);
+    --tm-morning-border: var(--wa-color-yellow-30);
+    --tm-morning-on: var(--wa-color-yellow-80);
+    --tm-evening-fill: var(--wa-color-blue-10);
+    --tm-evening-border: var(--wa-color-blue-30);
+    --tm-evening-on: var(--wa-color-blue-80);
+    --tm-weekly-fill: var(--wa-color-cyan-10);
+    --tm-weekly-border: var(--wa-color-cyan-30);
+    --tm-weekly-on: var(--wa-color-cyan-80);
+    --tm-monthly-fill: var(--wa-color-green-10);
+    --tm-monthly-border: var(--wa-color-green-30);
+    --tm-monthly-on: var(--wa-color-green-80);
+
+    --tm-coach-fill: var(--wa-color-purple-10);
+    --tm-coach-border: var(--wa-color-purple-30);
+    --tm-coach-on: var(--wa-color-purple-80);
+  }
+
+  /* ---------------------------------------------------------------------------
+     4. Reduced motion: no movement, no scaling; opacity fades stay but shorten.
+     --------------------------------------------------------------------------- */
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root),
+    .wa-light,
+    .wa-dark,
+    .wa-invert {
+      --wa-transition-fast: 0ms;
+      --wa-transition-normal: 0ms;
+      --wa-transition-slow: 0ms;
+      --wa-button-transform-active: none;
+      --tm-fade: 120ms;
+      --tm-rise: 0rem;
+    }
+  }
+
+  /* ---------------------------------------------------------------------------
+     5. Page canvas (the only element-level rules in this file)
+     --------------------------------------------------------------------------- */
+  html {
+    background: var(--tm-page-bg-solid);
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--tm-page-bg);
+  }
+}

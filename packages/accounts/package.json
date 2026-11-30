@@ -1,0 +1,28 @@
+{
+  "name": "@workspace/accounts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The shared account system: better-auth config, identity schema, auth middleware and email.",
+  "exports": {
+    "./server": "./src/server/index.ts",
+    "./schema": "./src/server/schema.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "better-auth": "1.7.15",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.16"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.12",
+    "@cloudflare/workers-types": "^5.20261102.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "wrangler": "^4.156.2"
+  }
+}

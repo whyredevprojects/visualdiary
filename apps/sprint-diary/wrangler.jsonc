@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "visualdiary",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    // The React SPA. Unknown paths fall back to index.html so client-side
+    // routing works; /api/* always reaches the Worker first.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      // The code reads this database as `env.DB`.
+      "binding": "DB",
+      "database_name": "visualdiary",
+      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      // Throttles password checks and email-sending auth requests per client
+      // IP. Sized for a team sharing one office IP (sign-up uses two).
+      // Every product uses namespace 1001, so the shared account gets one
+      // budget across all of them.
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
+  "vars": {
+    // Public origin, e.g. "https://diary.example.com". Used for links in
+    // emails; recommended in production.
+    "BETTER_AUTH_URL": "https://sprintdiary.yehudardevelopment.com",
+    // Sender for password-reset and sign-in emails, on a domain verified in
+    // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
+    // secret: `wrangler secret put RESEND_API_KEY`.
+    "EMAIL_FROM": "Sprint Diary <noreply@email.yehudardevelopment.com>",
+    // Turnstile widget site key (public). The check is enabled by the
+    // secret: `wrangler secret put TURNSTILE_SECRET_KEY`.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFw-N10SYlcMKbpl",
+    // Comma-separated list of email domains allowed to sign up, e.g.
+    // "acme.com,acme.io". Empty means anyone can create an account.
+    "ALLOWED_EMAIL_DOMAINS": ""
+  }
+}

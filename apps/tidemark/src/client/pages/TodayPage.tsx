@@ -1,3 +1,4 @@
+import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { EntryDto, NudgeSettingDto, OpenReviewDto, TodayDto } from "../../shared/api";
@@ -152,15 +153,26 @@ const REVIEW_NUDGE = { week: "weekly", month: "monthly" } as const;
 
 function ReviewCard({
   review,
+  focusHide,
   onHidden,
 }: {
   review: OpenReviewDto;
+  /** Moves focus to the Hide button, e.g. after Undo brought the card back. */
+  focusHide: boolean;
   /** Called once hiding has saved, with the nudge as it was before. */
   onHidden: (previousNudge: NudgeSettingDto) => void;
 }) {
   const navigate = useNavigate();
   const { settings } = useMeData();
   const update = useUpdateSettings();
+  const hideButton = useRef<WaButton>(null);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    const el = hideButton.current;
+    // wa-button forwards focus to its inner <button>, which exists only once rendered.
+    if (focusHide && el) void el.updateComplete.then(() => el.focus());
+  }, [focusHide]);
   const type = review.periodType;
   const isWeek = type === "week";
   const title = isWeek ? formatWeekTitle(review.periodKey) : formatMonth(review.periodKey);
@@ -168,6 +180,8 @@ function ReviewCard({
   // Hiding the card also turns its nudge off, in one save; not optimistic,
   // so the card stays put if the save fails.
   const hide = async () => {
+    if (busy.current) return; // a double click sends one PATCH
+    busy.current = true;
     const kind = REVIEW_NUDGE[type];
     const previous = settings.nudges[kind];
     try {
@@ -178,6 +192,8 @@ function ReviewCard({
       onHidden(previous);
     } catch {
       showToast("Couldn't hide that just now.");
+    } finally {
+      busy.current = false;
     }
   };
 
@@ -191,6 +207,9 @@ function ReviewCard({
           <div className="wa-split wa-align-items-center">
             <TypeLabel type={type} />
             <wa-button
+              ref={(el: WaButton | null) => {
+                hideButton.current = el;
+              }}
               size="s"
               appearance="plain"
               variant="neutral"
@@ -242,6 +261,7 @@ function ReviewHiddenLine({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const update = useUpdateSettings();
+  const busy = useRef(false);
   const label = type === "week" ? "Weekly" : "Monthly";
 
   useEffect(() => {
@@ -249,6 +269,8 @@ function ReviewHiddenLine({
   }, []);
 
   const undo = async () => {
+    if (busy.current) return; // a double click sends one PATCH
+    busy.current = true;
     try {
       await update.mutateAsync({
         reviewsOnToday: { [type]: true },
@@ -257,11 +279,14 @@ function ReviewHiddenLine({
       onRestored();
     } catch {
       showToast("Couldn't undo that just now.");
+    } finally {
+      busy.current = false;
     }
   };
 
   return (
-    <div ref={ref} className="tm-done-line" role="status" tabIndex={-1}>
+    // Focused when it appears, which announces it: no live region as well.
+    <div ref={ref} className="tm-done-line" tabIndex={-1}>
       <wa-icon name="eye-slash" variant="regular"></wa-icon>
       <span>
         {label} reviews are hidden, and their nudge is off. Turn them back on in{" "}
@@ -286,6 +311,20 @@ export function TodayPage() {
   // Reviews hidden during this visit, with the nudge each had before, so the
   // card's place shows an Undo line instead (not persisted).
   const [hiddenHere, setHiddenHere] = useState<Partial<Record<PeriodType, NudgeSettingDto>>>({});
+  // The kind whose card Undo just brought back, to put focus on its Hide button.
+  const [restored, setRestored] = useState<PeriodType | null>(null);
+  const { week, month } = settings.reviewsOnToday;
+
+  // Turned back on elsewhere (Undo, Settings in another tab): drop the line.
+  useEffect(() => {
+    setHiddenHere((h) => {
+      const shownAgain = (["week", "month"] as const).filter((k) => (k === "week" ? week : month));
+      if (!shownAgain.some((k) => h[k])) return h;
+      const next = { ...h };
+      for (const k of shownAgain) delete next[k];
+      return next;
+    });
+  }, [week, month]);
   const hour = hourInZone(new Date(), settings.timeZone);
 
   if (today.isPending) {
@@ -359,18 +398,25 @@ export function TodayPage() {
           {reviews.map((r) => {
             const type = r.periodType;
             const previousNudge = hiddenHere[type];
-            return previousNudge ? (
+            return previousNudge && !settings.reviewsOnToday[type] ? (
               <ReviewHiddenLine
                 key={`${type}-hidden`}
                 type={type}
                 previousNudge={previousNudge}
-                onRestored={() => setHiddenHere(({ [type]: _, ...rest }) => rest)}
+                onRestored={() => {
+                  setHiddenHere(({ [type]: _, ...rest }) => rest);
+                  setRestored(type);
+                }}
               />
             ) : (
               <ReviewCard
                 key={`${type}-${r.periodKey}`}
                 review={r}
-                onHidden={(previous) => setHiddenHere((h) => ({ ...h, [type]: previous }))}
+                focusHide={restored === type}
+                onHidden={(previous) => {
+                  setRestored(null);
+                  setHiddenHere((h) => ({ ...h, [type]: previous }));
+                }}
               />
             );
           })}

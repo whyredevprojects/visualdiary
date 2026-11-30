@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { MeDto, SettingsDto } from "../../shared/api";
 import { updateSettingsSchema } from "../../shared/schemas";
 import { coachState } from "../coach/state";
-import { settings } from "../db/schema";
+import { type SettingsRow, settings } from "../db/schema";
 import type { AppEnv } from "../env";
 import { parseBody } from "../lib/validation";
 import { requireUser } from "../middleware";
@@ -28,8 +28,10 @@ export const settingsRoutes = new Hono<AppEnv>()
     const row = await ensureSettings(db, user.id, c.req.raw);
     const n = input.nudges ?? {};
     const r = input.reviewsOnToday ?? {};
-    const next = {
-      ...row,
+    // Only the columns this request names (plus updatedAt): writing back the
+    // whole row would let two quick PATCHes to different fields undo each
+    // other, and would revert activity and pause state written elsewhere.
+    const changes: Partial<SettingsRow> = {
       ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
       ...(input.workingDays !== undefined
         ? { workingDays: JSON.stringify([...new Set(input.workingDays)].sort((a, b) => a - b)) }
@@ -47,20 +49,14 @@ export const settingsRoutes = new Hono<AppEnv>()
       ...(r.month !== undefined ? { showMonthlyReview: r.month } : {}),
       updatedAt: Date.now(),
     };
-    // Only the columns this endpoint owns; activity and pause state are
-    // written elsewhere and must not be reverted by a concurrent PATCH.
-    const {
-      userId: _userId,
-      createdAt: _createdAt,
-      lastActiveAt: _lastActiveAt,
-      autoPaused: _autoPaused,
-      quietResetAt: _quietResetAt,
-      lastPushTestAt: _lastPushTestAt,
-      onboardedAt: _onboardedAt,
-      ...changes
-    } = next;
-    await db.update(settings).set(changes).where(eq(settings.userId, user.id));
-    return c.json<SettingsDto>(toSettingsDto(next));
+    // RETURNING gives the row as stored, including concurrent writes to other columns.
+    const updated = await db
+      .update(settings)
+      .set(changes)
+      .where(eq(settings.userId, user.id))
+      .returning()
+      .get();
+    return c.json<SettingsDto>(toSettingsDto(updated ?? { ...row, ...changes }));
   })
 
   .post("/onboarded", async (c) => {

@@ -54,6 +54,31 @@ describe("settings", () => {
     const again = await c.json<SettingsDto>("POST", "/api/settings/onboarded");
     expect(again.onboardedAt).toBe(Date.parse(NOW));
   });
+
+  it("shows both review cards on Today by default, and hides each on its own", async () => {
+    const c = await signUp();
+    const before = await c.json<MeDto>("GET", "/api/me");
+    expect(before.settings.reviewsOnToday).toEqual({ week: true, month: true });
+
+    const s = await c.json<SettingsDto>("PATCH", "/api/settings", {
+      reviewsOnToday: { week: false },
+    });
+    expect(s.reviewsOnToday).toEqual({ week: false, month: true });
+    // Nothing else moves, the review nudges included.
+    expect({ ...s, reviewsOnToday: before.settings.reviewsOnToday }).toEqual(before.settings);
+    const after = await c.json<MeDto>("GET", "/api/me");
+    expect(after.settings.reviewsOnToday).toEqual({ week: false, month: true });
+
+    await c.error("PATCH", "/api/settings", { reviewsOnToday: { week: "no" } }, 400);
+
+    // Today filters on the client: the open week is still listed.
+    const today = await c.json<TodayDto>("GET", "/api/today");
+    expect(today.openReviews).toContainEqual({
+      periodType: "week",
+      periodKey: "2026-W48",
+      status: "missing",
+    });
+  });
 });
 
 describe("entries: saving", () => {

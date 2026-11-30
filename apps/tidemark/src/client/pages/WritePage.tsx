@@ -480,7 +480,9 @@ function Completion({
   const lastWorkingDay = Math.max(...workingDays, 0);
   const line = completionLine(type, {
     weekReviewOpen:
-      today.data?.openReviews.some((r) => r.periodType === "week" && r.status !== "done") ?? false,
+      me.settings.reviewsOnToday.week &&
+      (today.data?.openReviews.some((r) => r.periodType === "week" && r.status !== "done") ??
+        false),
     isLastWorkingDayOfWeek: isoWeekday(day.date) === lastWorkingDay,
   });
   return (

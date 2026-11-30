@@ -60,6 +60,8 @@ export function defaultSettingsRow(userId: string, timeZone: string, now: number
     quietResetAt: null,
     lastPushTestAt: null,
     onboardedAt: null,
+    showWeeklyReview: true,
+    showMonthlyReview: true,
     createdAt: now,
     updatedAt: now,
   };
@@ -113,5 +115,6 @@ export function toSettingsDto(row: SettingsRow): SettingsDto {
     pausedUntil: row.pausedUntil,
     autoPaused: row.autoPaused,
     onboardedAt: row.onboardedAt,
+    reviewsOnToday: { week: row.showWeeklyReview, month: row.showMonthlyReview },
   };
 }

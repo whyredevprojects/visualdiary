@@ -27,6 +27,7 @@ export const settingsRoutes = new Hono<AppEnv>()
     const input = await parseBody(c, updateSettingsSchema);
     const row = await ensureSettings(db, user.id, c.req.raw);
     const n = input.nudges ?? {};
+    const r = input.reviewsOnToday ?? {};
     const next = {
       ...row,
       ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
@@ -42,6 +43,8 @@ export const settingsRoutes = new Hono<AppEnv>()
         ? { quietStart: input.quietHours.start, quietEnd: input.quietHours.end }
         : {}),
       ...(input.pausedUntil !== undefined ? { pausedUntil: input.pausedUntil } : {}),
+      ...(r.week !== undefined ? { showWeeklyReview: r.week } : {}),
+      ...(r.month !== undefined ? { showMonthlyReview: r.month } : {}),
       updatedAt: Date.now(),
     };
     // Only the columns this endpoint owns; activity and pause state are

@@ -19,6 +19,7 @@ const ICONS = {
     "bell-slash",
     "envelope",
     "eye",
+    "eye-slash",
     "trash-can",
     "life-ring",
   ],

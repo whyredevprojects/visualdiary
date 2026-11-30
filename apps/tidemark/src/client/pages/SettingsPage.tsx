@@ -48,7 +48,7 @@ import { newPassword } from "./AuthPages";
 /** Focus Cancel first in confirmation dialogs (wa-dialog honours autofocus). */
 const AUTOFOCUS = { autofocus: true } as Record<never, never>;
 
-type SectionId = "nudges" | "time" | "coach" | "data" | "account";
+type SectionId = "nudges" | "reviews" | "time" | "coach" | "data" | "account";
 
 function Section({
   id,
@@ -138,6 +138,30 @@ export function SettingsPage() {
         save={(p) => save("nudges", p)}
         status={statusFor("nudges")}
       />
+      <wa-divider></wa-divider>
+      <Section id="reviews" title="Reviews" status={statusFor("reviews")}>
+        <p className="wa-caption-m tm-quiet">
+          The longer look back at a week or month. Past reviews stay in your Journal either way.
+        </p>
+        <wa-switch
+          checked={me.settings.reviewsOnToday.week}
+          hint="Shows the open weekly review on Today. Its nudge is under Nudges."
+          onChange={(e) =>
+            save("reviews", { reviewsOnToday: { week: (e.target as WaSwitch).checked } })
+          }
+        >
+          Show the weekly review on Today
+        </wa-switch>
+        <wa-switch
+          checked={me.settings.reviewsOnToday.month}
+          hint="Shows the open monthly review on Today. Its nudge is under Nudges."
+          onChange={(e) =>
+            save("reviews", { reviewsOnToday: { month: (e.target as WaSwitch).checked } })
+          }
+        >
+          Show the monthly review on Today
+        </wa-switch>
+      </Section>
       <wa-divider></wa-divider>
       <Section id="time" title="Time and working days" status={statusFor("time")}>
         <WorkingDaysField

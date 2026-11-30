@@ -69,6 +69,7 @@ describe("authentication", () => {
       pausedUntil: null,
       autoPaused: false,
       onboardedAt: null,
+      reviewsOnToday: { week: true, month: true },
     });
     expect(me.coach).toMatchObject({
       configured: false,

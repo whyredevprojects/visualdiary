@@ -68,6 +68,9 @@ export const settings = sqliteTable("settings", {
   /** The last POST /push/test, to throttle test notifications. */
   lastPushTestAt: integer("last_push_test_at"),
   onboardedAt: integer("onboarded_at"),
+  /** Whether Today shows the open weekly/monthly review card. */
+  showWeeklyReview: integer("show_weekly_review", { mode: "boolean" }).notNull().default(true),
+  showMonthlyReview: integer("show_monthly_review", { mode: "boolean" }).notNull().default(true),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
 });

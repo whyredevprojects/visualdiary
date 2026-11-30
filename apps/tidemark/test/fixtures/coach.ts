@@ -153,3 +153,31 @@ export const MONTHLY_SAMPLE: MonthlySynthesis = {
   safety: { level: "none", note: null },
   memory: "November: the focus hour became routine; review waits persisted.",
 };
+
+/**
+ * Fixture 6 (§9): an evening with jottings, where the gap is the point. The
+ * morning jotting dreaded the 1:1; by mid-afternoon it had gone fine; the
+ * evening entry doesn't mention it. The note notices the shift without
+ * listing the jottings, quoting more than a few words, or giving times.
+ */
+export const FIXTURE_6_ENTRY = {
+  wentWell: "Got the deadline moved, so the release plan is realistic again.",
+  didntGo: "Still behind on code review for the platform team.",
+  doDifferently: "Block an hour for reviews first thing.",
+};
+
+export const FIXTURE_6_JOTTINGS = [
+  { time: "10:40", text: "dreading the 1:1, chest tight" },
+  { time: "15:10", text: "1:1 was fine actually, Sam agreed to move the deadline" },
+] as const;
+
+export const FIXTURE_6_EVENING: EveningNote = {
+  reflection:
+    "The deadline you got moved tonight came out of the conversation you were dreading earlier. In the entry it reads as a plan change; during the day it sat in your chest. It went better than you expected.",
+  pattern: null,
+  question: "What did you do going into that 1:1 that you could repeat before the next hard one?",
+  experimentCheckins: [],
+  experiment: null,
+  talkTo: null,
+  safety: { level: "none", note: null },
+};

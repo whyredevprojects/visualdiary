@@ -4,7 +4,7 @@
   "main": "party/server.ts",
   "compatibility_date": "2026-10-01",
   "assets": {
-    // Angular's build output. `npm run build` must run before `wrangler deploy`.
+    // Angular's build output. `pnpm run build` must run before `wrangler deploy`.
     "directory": "./dist/planning-poker/browser",
     // Deep links like /room/ABC123 get index.html so Angular's router handles them.
     "not_found_handling": "single-page-application",

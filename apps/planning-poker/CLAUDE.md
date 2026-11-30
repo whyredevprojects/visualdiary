@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Real-time planning poker app built with Angular 21 + PartyServer on Cloudflare Workers (WebSocket) + Yjs (CRDT sync).
+Real-time planning poker app built with Angular 22 + PartyServer on Cloudflare Workers (WebSocket) + Yjs (CRDT sync).
 
 ## Monorepo
 
@@ -11,8 +11,8 @@ This app lives in `apps/planning-poker` of the work tools pnpm monorepo (see the
 `tsconfig.base.json`.
 
 - Package manager is **pnpm** (workspace root); run `pnpm install` at the repo root, never `npm`.
-- It keeps its own toolchain: TypeScript 5.9 (Angular 21 needs it; the rest of the repo is on
-  TS 7) and Prettier. Biome skips this directory; the root `pnpm run lint` runs this app's
+- It keeps its own toolchain: TypeScript 6.0 (Angular 22 supports only `>=6.0 <6.1`; the rest of
+  the repo is on TS 7) and Prettier. Biome skips this directory; the root `pnpm run lint` runs this app's
   `lint` script (`prettier --check`).
 - Run the commands below from `apps/planning-poker`, or from the root with
   `pnpm --filter planning-poker run <script>`.
@@ -37,7 +37,7 @@ every push to `main`, after typecheck, lint, tests and build pass for the whole 
 
 ## Architecture
 
-- **Frontend**: Angular 21, standalone components, signals, zoneless change detection
+- **Frontend**: Angular 22, standalone components, signals, zoneless change detection
 - **Real-time**: PartyServer/Durable Objects (WebSocket) + Yjs (conflict-free data sync)
 - **Persistence**: localStorage for user name (`pp-name`), Yjs snapshot in each room's Durable Object storage
 
@@ -79,6 +79,11 @@ the server to hide them.
 - Angular standalone components with inline templates and styles
 - Signals for reactive state (`signal()`, `computed()`)
 - `@if` / `@for` control flow syntax (Angular 17+), not `*ngIf` / `*ngFor`
+- Components set `changeDetection: ChangeDetectionStrategy.Eager` (added by the Angular 22
+  migration to keep the pre-22 default; Angular 22 defaults to OnPush)
+- Web Awesome elements are registered by side-effect imports: ones the landing page uses in
+  `src/main.ts`, room-only ones in `src/app/room/web-awesome.ts` (loaded by the room route), so
+  the initial bundle stays under the 500 kB budget
 - Prettier: `printWidth: 100`, `singleQuote: true`
 - Specs live next to the code (`*.spec.ts`); party tests run via `party/vitest.config.ts`
 - Run `pnpm run format` (Prettier) before committing

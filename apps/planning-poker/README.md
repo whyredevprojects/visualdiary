@@ -10,7 +10,7 @@ sign-in, no database. Anyone with a room link can join.
 
 | Piece     | Where                              | Notes                                                                      |
 | --------- | ---------------------------------- | -------------------------------------------------------------------------- |
-| Client    | `src/app/`                         | Angular 21 (standalone components, signals, zoneless), Web Awesome 3       |
+| Client    | `src/app/`                         | Angular 22 (standalone components, signals, zoneless), Web Awesome 3       |
 | Room sync | `src/app/services/room.service.ts` | Yjs document + awareness over a y-partyserver WebSocket                    |
 | Server    | `party/server.ts`                  | Worker + `PlanningPoker` Durable Object (one per room) storing the Yjs doc |
 | Config    | `wrangler.jsonc`                   | Serves the Angular build as static assets; `/parties/*` goes to the DO     |
@@ -29,7 +29,7 @@ pnpm run lint       # Prettier check; `pnpm run format` fixes
 pnpm run preview    # production build served by wrangler dev on :8787
 ```
 
-This app keeps its own toolchain (TypeScript 5.9 for Angular 21, Prettier) and
+This app keeps its own toolchain (TypeScript 6.0 for Angular 22, Prettier) and
 is excluded from the repo's Biome config.
 
 ## Deployment

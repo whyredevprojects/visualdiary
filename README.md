@@ -59,7 +59,7 @@ possible later; neither is needed for "same account everywhere".
 
 ## Development
 
-Requires Node 22.18+ and pnpm 10.
+Requires Node 22.22.3+ (Planning Poker's Angular 22 needs it) and pnpm 10.
 
 ```bash
 pnpm install
@@ -69,8 +69,8 @@ pnpm check        # typecheck + lint + all tests, every package
 Per-app instructions (local dev server, migrations, configuration) are in
 each app's README.
 
-**Planning Poker is the odd one out:** it's an Angular 21 app with its own
-toolchain (TypeScript 5.9, which Angular 21 requires, and Prettier instead of
+**Planning Poker is the odd one out:** it's an Angular 22 app with its own
+toolchain (TypeScript 6.0, which Angular 22 requires, and Prettier instead of
 Biome). Biome skips `apps/planning-poker`; the root `pnpm run lint` runs Biome
 and then each package's own `lint` script, which for Planning Poker is
 `prettier --check`. It doesn't use `tsconfig.base.json`, the account system

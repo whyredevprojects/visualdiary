@@ -5,6 +5,7 @@ import {
   createUser,
   expect,
   getDay,
+  getMe,
   getToday,
   isoWeekday,
   putEntry,
@@ -154,6 +155,7 @@ test("writing offline is kept on the device and syncs when back online", async (
 }) => {
   await createUser(page);
   const { date } = await getToday(page.request);
+  const { user } = await getMe(page.request);
 
   await page.goto("/write/evening");
   const field = answerField(page, "What went well today?");
@@ -167,7 +169,8 @@ test("writing offline is kept on the device and syncs when back online", async (
   const kept = await page.evaluate(() =>
     Object.keys(localStorage).filter((k) => k.startsWith("tm-draft:")),
   );
-  expect(kept).toEqual([`tm-draft:entry:${date}:evening`]);
+  // Kept under the account that wrote it (local-drafts.ts).
+  expect(kept).toEqual([`tm-draft:u:${encodeURIComponent(user.id)}:entry:${date}:evening`]);
 
   await context.setOffline(false);
   await expect(saveStatus(page)).toHaveText("Saved");

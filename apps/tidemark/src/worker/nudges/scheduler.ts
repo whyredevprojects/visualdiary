@@ -46,6 +46,7 @@ export function toNudgeSettings(row: SettingsRow): NudgeSettings {
     pausedUntil: row.pausedUntil,
     autoPaused: row.autoPaused,
     lastActiveAt: row.lastActiveAt,
+    quietResetAt: row.quietResetAt,
     createdAt: row.createdAt,
   };
 }

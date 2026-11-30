@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COACH_ERROR_KINDS } from "../../shared/coach";
-import { coachFailureCopy, coachPausedCopy, formatCents } from "./coach-copy";
+import { automaticPausedCopy, coachFailureCopy, coachPausedCopy, formatCents } from "./coach-copy";
 
 describe("coachFailureCopy", () => {
   it("stays silent when the coach is off or the entry is excluded", () => {
@@ -45,6 +45,14 @@ describe("helpers", () => {
   it("describes a paused coach", () => {
     expect(coachPausedCopy(null)).toBeNull();
     expect(coachPausedCopy("no_credit")).toContain("out of credit");
+  });
+
+  it("pauses automatic notes only for credit and spend caps (§7.5)", () => {
+    expect(automaticPausedCopy("no_credit")).toContain("out of credit");
+    expect(automaticPausedCopy("spend_cap")).toContain("spend limit");
+    for (const kind of [null, "invalid_key", "no_access", "rate_limited"] as const) {
+      expect(automaticPausedCopy(kind)).toBeNull();
+    }
   });
 
   it("formats cents", () => {

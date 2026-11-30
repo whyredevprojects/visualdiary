@@ -44,7 +44,18 @@ export const settingsRoutes = new Hono<AppEnv>()
       ...(input.pausedUntil !== undefined ? { pausedUntil: input.pausedUntil } : {}),
       updatedAt: Date.now(),
     };
-    const { userId: _userId, createdAt: _createdAt, ...changes } = next;
+    // Only the columns this endpoint owns; activity and pause state are
+    // written elsewhere and must not be reverted by a concurrent PATCH.
+    const {
+      userId: _userId,
+      createdAt: _createdAt,
+      lastActiveAt: _lastActiveAt,
+      autoPaused: _autoPaused,
+      quietResetAt: _quietResetAt,
+      lastPushTestAt: _lastPushTestAt,
+      onboardedAt: _onboardedAt,
+      ...changes
+    } = next;
     await db.update(settings).set(changes).where(eq(settings.userId, user.id));
     return c.json<SettingsDto>(toSettingsDto(next));
   })

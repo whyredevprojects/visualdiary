@@ -3,6 +3,13 @@
  * first; a successful server save clears it. If the network is down the text
  * survives a reload and is synced when the connection comes back.
  *
+ * Drafts belong to the account that wrote them: the key carries the user id
+ * (`tm-draft:u:<userId>:entry:<date>:<type>`) and so does the value. Another
+ * account signed in on the same browser never sees, pre-fills or syncs them.
+ * Keys from before this scoping (`tm-draft:entry:…`, `tm-draft:review:…`)
+ * can't be attributed to anyone, so they are dropped at start-up
+ * (dropLegacy) rather than handed to whoever is signed in.
+ *
  * The store takes a Storage-like object so it can be unit-tested without a
  * browser (local-drafts.test.ts).
  */
@@ -19,9 +26,17 @@ export interface KeyValueStore {
 }
 
 export type LocalDraft =
-  | { kind: "entry"; date: string; type: EntryType; input: SaveEntryInput; savedAt: number }
+  | {
+      kind: "entry";
+      userId: string;
+      date: string;
+      type: EntryType;
+      input: SaveEntryInput;
+      savedAt: number;
+    }
   | {
       kind: "review";
+      userId: string;
       periodType: PeriodType;
       periodKey: string;
       input: SaveReviewInput;
@@ -29,22 +44,36 @@ export type LocalDraft =
     };
 
 const PREFIX = "tm-draft:";
+/** Every draft key of one user starts with this. */
+export const userDraftPrefix = (userId: string) => `${PREFIX}u:${encodeURIComponent(userId)}:`;
+const isLegacyKey = (key: string) =>
+  key.startsWith(`${PREFIX}entry:`) || key.startsWith(`${PREFIX}review:`);
 
-export const entryDraftKey = (date: string, type: EntryType) => `${PREFIX}entry:${date}:${type}`;
-export const reviewDraftKey = (periodType: PeriodType, periodKey: string) =>
-  `${PREFIX}review:${periodType}:${periodKey}`;
+export const entryDraftKey = (userId: string, date: string, type: EntryType) =>
+  `${userDraftPrefix(userId)}entry:${date}:${type}`;
+export const reviewDraftKey = (userId: string, periodType: PeriodType, periodKey: string) =>
+  `${userDraftPrefix(userId)}review:${periodType}:${periodKey}`;
 
 export function draftKey(draft: LocalDraft): string {
   return draft.kind === "entry"
-    ? entryDraftKey(draft.date, draft.type)
-    : reviewDraftKey(draft.periodType, draft.periodKey);
+    ? entryDraftKey(draft.userId, draft.date, draft.type)
+    : reviewDraftKey(draft.userId, draft.periodType, draft.periodKey);
 }
 
-function parse(raw: string | null): LocalDraft | null {
+/** The draft stored under `key`, only if it is well-formed and its owner matches the key. */
+function parse(key: string, raw: string | null): LocalDraft | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as LocalDraft;
-    if (value && (value.kind === "entry" || value.kind === "review") && value.input) return value;
+    if (
+      value &&
+      (value.kind === "entry" || value.kind === "review") &&
+      value.input &&
+      typeof value.userId === "string" &&
+      draftKey(value) === key
+    ) {
+      return value;
+    }
   } catch {
     // Corrupt entry: ignore it.
   }
@@ -60,12 +89,22 @@ export function createDraftStore(storage: KeyValueStore | null) {
       return fallback;
     }
   };
+  /** Matching keys, collected first so removing while iterating is safe. */
+  function keysWith(prefix: string): string[] {
+    const out: string[] = [];
+    if (!storage) return out;
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) out.push(key);
+    }
+    return out;
+  }
   return {
     put(draft: LocalDraft): void {
       safe(() => storage?.setItem(draftKey(draft), JSON.stringify(draft)), undefined);
     },
     get(key: string): LocalDraft | null {
-      return safe(() => parse(storage?.getItem(key) ?? null), null);
+      return safe(() => parse(key, storage?.getItem(key) ?? null), null);
     },
     remove(key: string): void {
       safe(() => storage?.removeItem(key), undefined);
@@ -75,19 +114,28 @@ export function createDraftStore(storage: KeyValueStore | null) {
       const current = this.get(key);
       if (current && current.savedAt <= savedAt) this.remove(key);
     },
-    all(): LocalDraft[] {
+    /** One user's drafts; nobody else's. */
+    all(userId: string): LocalDraft[] {
       return safe(() => {
         const out: LocalDraft[] = [];
-        if (!storage) return out;
-        for (let i = 0; i < storage.length; i++) {
-          const key = storage.key(i);
-          if (key?.startsWith(PREFIX)) {
-            const draft = parse(storage.getItem(key));
-            if (draft) out.push(draft);
-          }
+        for (const key of keysWith(userDraftPrefix(userId))) {
+          const draft = parse(key, storage?.getItem(key) ?? null);
+          if (draft?.userId === userId) out.push(draft);
         }
         return out;
       }, []);
+    },
+    /** Removes every draft key of one user (explicit sign-out). */
+    removeAll(userId: string): void {
+      safe(() => {
+        for (const key of keysWith(userDraftPrefix(userId))) storage?.removeItem(key);
+      }, undefined);
+    },
+    /** Removes un-scoped drafts from before drafts carried their owner. */
+    dropLegacy(): void {
+      safe(() => {
+        for (const key of keysWith(PREFIX)) if (isLegacyKey(key)) storage?.removeItem(key);
+      }, undefined);
     },
   };
 }

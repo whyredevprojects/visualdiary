@@ -121,16 +121,22 @@ export function anthropicModel(apiKey: string, options: AnthropicOptions = {}): 
         throw mapAnthropicError(error);
       }
 
-      // Check why it stopped before reading anything.
-      if (message.stop_reason === "refusal") throw new CoachProviderError("refused");
-      if (message.stop_reason === "max_tokens") throw new CoachProviderError("truncated");
+      // Check why it stopped before reading anything. These replies are
+      // billed, so their usage travels with the error.
+      const usage = usageOf(message.usage);
+      if (message.stop_reason === "refusal") {
+        throw new CoachProviderError("refused", undefined, usage);
+      }
+      if (message.stop_reason === "max_tokens") {
+        throw new CoachProviderError("truncated", undefined, usage);
+      }
 
       const text = message.content
         .map((block) => (block.type === "text" ? block.text : ""))
         .join("");
       const parsed = req.schema.safeParse(safeJson(text));
-      if (!parsed.success) throw new CoachProviderError("malformed");
-      return { data: parsed.data, usage: usageOf(message.usage), model: message.model };
+      if (!parsed.success) throw new CoachProviderError("malformed", undefined, usage);
+      return { data: parsed.data, usage, model: message.model };
     },
 
     async checkKey(): Promise<Usage> {

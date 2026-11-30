@@ -23,9 +23,12 @@ import {
 } from "../components/settings-fields";
 import { Dialog, PageHeader, Segmented, TimeSelect } from "../components/ui";
 import { useLocalFlag } from "../hooks/useLocalFlag";
+import { ApiError } from "../lib/api";
 import { authClient } from "../lib/auth-client";
 import { coachPausedCopy, formatCents, TIER_COPY, TOUCHPOINT_COPY } from "../lib/coach-copy";
 import { addDays, formatLongDate } from "../lib/dates";
+import { drafts } from "../lib/local-drafts";
+import { forgetThisDeviceOnSignOut } from "../lib/push";
 import {
   useDeleteAllData,
   useDeleteCoachData,
@@ -80,8 +83,14 @@ function Section({
 const NUDGE_LABELS: Record<NudgeKind, { label: string; hint: string }> = {
   morning: { label: "Morning", hint: "On working days." },
   evening: { label: "Evening", hint: "On working days." },
-  weekly: { label: "Weekly review", hint: "On the last working day of the week." },
-  monthly: { label: "Monthly review", hint: "On the last working day of the month." },
+  weekly: {
+    label: "Weekly review",
+    hint: "On the last working day of the week. Review nudges go out at noon at the earliest.",
+  },
+  monthly: {
+    label: "Monthly review",
+    hint: "On the last working day of the month. Review nudges go out at noon at the earliest.",
+  },
 };
 
 export function SettingsPage() {
@@ -259,7 +268,13 @@ function NudgesSection({
                           : `Test nudge sent to ${sent} devices.`,
                         "bell",
                       ),
-                    onError: () => showToast("Couldn't send a test nudge just now."),
+                    onError: (error) =>
+                      showToast(
+                        // 429: one test a minute; the server's line says so.
+                        error instanceof ApiError && error.status === 429
+                          ? error.message
+                          : "Couldn't send a test nudge just now.",
+                      ),
                   })
                 }
               >
@@ -515,7 +530,8 @@ function CoachSection() {
           </form>
 
           <p className="wa-body-s">
-            This month: {coach.usage.calls === 1 ? "1 note" : `${coach.usage.calls} notes`}, about{" "}
+            This month:{" "}
+            {coach.usage.calls === 1 ? "1 coach call" : `${coach.usage.calls} coach calls`}, about{" "}
             {formatCents(coach.usage.estimatedCents)} of your{" "}
             {formatCents(coach.usage.ceilingCents)} monthly limit, at Anthropic's list prices.
           </p>
@@ -704,6 +720,8 @@ function AccountSection() {
   const [busy, setBusy] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   async function changePassword(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -738,9 +756,21 @@ function AccountSection() {
     if (!error) setResetSent(true);
   }
 
-  async function signOut() {
+  /**
+   * An explicit sign-out leaves nothing of this account on the device: its
+   * unsynced drafts (after a warning), this browser's push subscription,
+   * and the query cache. A session that merely expires keeps the drafts.
+   */
+  async function signOut(confirmed: boolean) {
+    if (!confirmed && drafts.all(user.id).length > 0) return setSignOutOpen(true);
+    setSigningOut(true);
+    setSignOutError(null);
+    await forgetThisDeviceOnSignOut();
     const { error } = await authClient.signOut();
+    setSigningOut(false);
     if (error) return setSignOutError("Couldn't sign you out. Try again.");
+    setSignOutOpen(false);
+    drafts.removeAll(user.id);
     qc.clear();
     navigate(paths.signIn(), { replace: true });
   }
@@ -820,11 +850,39 @@ function AccountSection() {
         </p>
       </form>
       <div className="wa-cluster wa-gap-m">
-        <wa-button appearance="outlined" variant="neutral" onClick={() => void signOut()}>
+        <wa-button
+          appearance="outlined"
+          variant="neutral"
+          loading={signingOut && !signOutOpen}
+          onClick={() => void signOut(false)}
+        >
           Sign out
         </wa-button>
         {signOutError ? <span role="alert">{signOutError}</span> : null}
       </div>
+      <Dialog
+        open={signOutOpen}
+        label="Sign out?"
+        onClose={() => setSignOutOpen(false)}
+        footer={
+          <>
+            <wa-button
+              appearance="plain"
+              variant="neutral"
+              {...AUTOFOCUS}
+              onClick={() => setSignOutOpen(false)}
+            >
+              Cancel
+            </wa-button>
+            <wa-button variant="brand" loading={signingOut} onClick={() => void signOut(true)}>
+              Sign out anyway
+            </wa-button>
+          </>
+        }
+      >
+        <p>You have writing that hasn't synced yet. Signing out removes it from this device.</p>
+        {signOutError ? <p role="alert">{signOutError}</p> : null}
+      </Dialog>
       <p className="wa-caption-m">
         <Link to={paths.support()}>Need to talk to someone?</Link>
       </p>

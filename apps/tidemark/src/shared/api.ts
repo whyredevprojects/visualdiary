@@ -36,7 +36,9 @@
  * DELETE /coach/key                      CoachStateDto
  * PATCH  /coach/settings                 CoachStateDto ← UpdateCoachSettingsInput
  * POST   /coach/notes                    CoachNoteDto  ← RequestCoachNoteInput (generate or return existing;
- *                                         204 when the input is too thin to call the model, §2.1)
+ *                                         204 when the input is too thin to call the model, §2.1;
+ *                                         `trigger: "auto"` is refused with the pause kind, without a
+ *                                         provider call, while paused for no_credit/spend_cap, §7.5)
  * GET    /coach/notes?date=|period=      CoachNoteDto[] (for a day, or "week:2026-W49" / "month:2026-11")
  * DELETE /coach/notes/:id                204
  * GET    /coach/notes/:id/sent           CoachSentDto  ("What was sent")

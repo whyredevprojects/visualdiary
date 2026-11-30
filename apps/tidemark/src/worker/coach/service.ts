@@ -8,7 +8,7 @@
  */
 
 import { conflict, notFound } from "@workspace/accounts/server";
-import { and, asc, between, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, between, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { CoachNoteDto, CoachTarget } from "../../shared/api";
 import type { CoachErrorKind, CoachOutput, SafetyLevel } from "../../shared/coach";
@@ -29,7 +29,9 @@ import type { Database } from "../db/client";
 import {
   type CoachCredentialRow,
   type CoachNoteRow,
+  coachCalls,
   coachCredentials,
+  coachNoteSources,
   coachNotes,
   coachUsage,
   type EntryRow,
@@ -85,8 +87,9 @@ export const WEEKLY_MIN_ENTRIES = 3;
 export const MONTHLY_MIN_MEMORIES = 2;
 /** One automatic note per target plus two refreshes (§2.1). */
 export const MAX_NOTES_PER_TARGET = 3;
-/** Rolling 24-hour cap on provider calls per user (§2.1). */
+/** Rolling 24-hour cap on provider calls per user (§2.1): every attempt counts, failed or not. */
 export const DAILY_CALL_LIMIT = 8;
+const CALL_LEDGER_KEEP_MS = 2 * 86_400_000;
 const PENDING_STALE_MS = 2 * 60_000;
 const RETRY_DELAY_MS = 2000;
 const MAX_RETRY_AFTER_MS = 5000;
@@ -109,6 +112,8 @@ const PAUSING: ReadonlySet<CoachErrorKind> = new Set([
   "no_credit",
   "spend_cap",
 ]);
+/** While paused for these, automatic requests stop; a tap tries again (§7.5). */
+const PAUSES_AUTOMATIC: ReadonlySet<CoachErrorKind> = new Set(["no_credit", "spend_cap"]);
 
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -178,6 +183,8 @@ interface Prepared {
   thin: boolean;
   /** The person's own text, for the safety backstop. */
   ownText: string[];
+  /** The entries and reviews whose text is in `user` (coach_note_sources). */
+  sources: { entries: string[]; reviews: string[] };
 }
 
 const textOf = (e: EntryRow): EntryText => ({
@@ -224,6 +231,8 @@ async function prepare(
   let thin = false;
   const dates = new Set<string>([today]);
   const ownText: string[] = [];
+  const sourceEntries = new Set<string>();
+  const sourceReviews = new Set<string>();
   const common = (): CommonContext => ({
     today,
     feedbackStyle: "balanced",
@@ -250,6 +259,7 @@ async function prepare(
     touchpoint = entry.type;
     targetDate = entry.date;
     dates.add(entry.date);
+    sourceEntries.add(entry.id);
     ownText.push(entry.wentWell, entry.didntGo, entry.doDifferently);
     experiments = await experimentContext(db, userId, tz);
 
@@ -260,7 +270,10 @@ async function prepare(
         freshMemories(db, userId, "weekly", { limit: 1 }),
       ]);
       const yesterday = yesterdayRows.find((e) => e.type === "evening") ?? null;
-      if (yesterday) dates.add(yesterday.date);
+      if (yesterday) {
+        dates.add(yesterday.date);
+        sourceEntries.add(yesterday.id);
+      }
       thin = entry.doDifferently.trim() === "";
       const memory = weekly[0];
       user = renderMorning(common(), {
@@ -274,8 +287,12 @@ async function prepare(
         loadEntries(entry.date, entry.date),
         freshMemories(db, userId, "weekly", { limit: 2 }),
       ]);
-      for (const e of recent) dates.add(e.date);
+      for (const e of recent) {
+        dates.add(e.date);
+        sourceEntries.add(e.id);
+      }
       const morning = sameDay.find((e) => e.type === "morning") ?? null;
+      if (morning) sourceEntries.add(morning.id);
       thin =
         (entry.wentWell + entry.didntGo + entry.doDifferently).replace(/\s+/g, " ").trim().length <
         EVENING_MIN_CHARS;
@@ -307,6 +324,7 @@ async function prepare(
       ? { wentRight: answers[0], wentWrong: answers[1], doDifferently: answers[3] }
       : null;
     if (answers) ownText.push(...answers);
+    if (ownReview) sourceReviews.add(ownReview.id);
 
     if (periodType === "week") {
       touchpoint = "weekly";
@@ -323,6 +341,7 @@ async function prepare(
       experiments = await experimentContext(db, userId, tz);
       for (const e of weekEntries) {
         dates.add(e.date);
+        sourceEntries.add(e.id);
         ownText.push(e.wentWell, e.didntGo, e.doDifferently);
       }
       thin = !regenerate && weekEntries.length < WEEKLY_MIN_ENTRIES;
@@ -378,6 +397,7 @@ async function prepare(
         weeks: weekKeys.map((weekKey) => {
           const memory = weekMemories.find((m) => m.periodKey === weekKey);
           const review = weekReviews.find((r) => r.periodKey === weekKey && !r.private);
+          if (review) sourceReviews.add(review.id);
           return {
             weekKey,
             headline: memory?.headline ?? null,
@@ -403,6 +423,7 @@ async function prepare(
     user,
     thin,
     ownText,
+    sources: { entries: [...sourceEntries], reviews: [...sourceReviews] },
     aliases: Object.fromEntries(experiments.map((e) => [e.alias, e.id])),
     normalise: {
       aliases: new Set(experiments.map((e) => e.alias)),
@@ -424,12 +445,16 @@ interface CallResult {
   sentText: string;
 }
 
+/** Reported after every provider attempt; usage is null when nothing was billed. */
+export type AttemptReport = (attempt: { model: string; usage: Usage | null }) => Promise<void>;
+
 export async function callWithPolicy(
   model: CoachModel,
   touchpoint: CoachTouchpoint,
   initialModel: string,
   user: string,
   ctx: NormaliseContext,
+  onAttempt: AttemptReport = async () => undefined,
 ): Promise<CallResult> {
   const budget = TOUCHPOINTS[touchpoint];
   let modelId = initialModel;
@@ -437,16 +462,25 @@ export async function callWithPolicy(
   let sentText = user;
   for (let attempt = 0; ; attempt++) {
     try {
-      const result = await model.generate({
-        system: PERSONA_AND_TASK[touchpoint],
-        user: sentText,
-        schema: LOOSE[touchpoint] as z.ZodType<unknown>,
-        wireSchema: STRICT[touchpoint],
-        maxTokens,
-        effort: budget.effort,
-        model: modelId,
-        timeoutMs: budget.timeoutMs,
-      });
+      let result: Awaited<ReturnType<typeof model.generate>>;
+      try {
+        result = await model.generate({
+          system: PERSONA_AND_TASK[touchpoint],
+          user: sentText,
+          schema: LOOSE[touchpoint] as z.ZodType<unknown>,
+          wireSchema: STRICT[touchpoint],
+          maxTokens,
+          effort: budget.effort,
+          model: modelId,
+          timeoutMs: budget.timeoutMs,
+        });
+      } catch (error) {
+        const usage = error instanceof CoachProviderError ? (error.usage ?? null) : null;
+        await onAttempt({ model: modelId, usage });
+        throw error;
+      }
+      // Billed even if normalisation rejects it below.
+      await onAttempt({ model: result.model, usage: result.usage });
       const output = normalise({ touchpoint, data: result.data } as RawOutput, ctx);
       return { output, usage: result.usage, model: result.model, sentText };
     } catch (error) {
@@ -522,6 +556,10 @@ export async function requestNote(
   if (prepared.thin && !backstop) return null;
 
   if (cred.pausedReason === "invalid_key") throw new CoachError("invalid_key", backstop);
+  // Out of credit or at the spend cap: automatic touchpoints wait for a tap (§7.5).
+  if (input.trigger === "auto" && cred.pausedReason && PAUSES_AUTOMATIC.has(cred.pausedReason)) {
+    throw new CoachError(cred.pausedReason, backstop);
+  }
 
   const modelId = TIER_MODELS[cred.tier][prepared.touchpoint];
   const inputHash = await sha256Hex(
@@ -538,10 +576,11 @@ export async function requestNote(
   if (centsOf(usage.costMicros) >= COACH_MONTHLY_CEILING_CENTS) {
     throw new CoachError("ceiling_reached", backstop);
   }
+  // Counted from the call ledger, not from notes: deleted and failed notes were still calls.
   const today = await db
     .select({ n: count() })
-    .from(coachNotes)
-    .where(and(eq(coachNotes.userId, userId), gte(coachNotes.createdAt, now - 86_400_000)))
+    .from(coachCalls)
+    .where(and(eq(coachCalls.userId, userId), gte(coachCalls.createdAt, now - 86_400_000)))
     .get();
   if ((today?.n ?? 0) >= DAILY_CALL_LIMIT) throw new CoachError("rate_limited", backstop);
   const { success } = await rc.env.COACH_RATE_LIMITER.limit({ key: userId });
@@ -579,6 +618,15 @@ export async function requestNote(
     if (other) await db.delete(coachNotes).where(eq(coachNotes.id, other.id));
     if (!(await claim())) throw conflict("The coach is still writing this note.");
   }
+  // Record what the prompt was built from, so hiding or deleting any of it
+  // deletes this note too, even while it is still pending (§7.2).
+  const sourceRows = [
+    ...prepared.sources.entries.map((id) => ({ sourceKind: "entry" as const, sourceId: id })),
+    ...prepared.sources.reviews.map((id) => ({ sourceKind: "review" as const, sourceId: id })),
+  ].map((r) => ({ noteId, userId, ...r }));
+  if (sourceRows.length > 0) {
+    await db.insert(coachNoteSources).values(sourceRows).onConflictDoNothing();
+  }
 
   let apiKey: string;
   try {
@@ -609,8 +657,96 @@ export async function requestNote(
     if (error instanceof CoachProviderError) {
       throw new CoachError(coachKindOf(error.kind), backstop);
     }
+    if (error instanceof SourcesChanged) throw new CoachError("excluded", backstop);
     throw error;
   }
+}
+
+/** An entry or review the prompt used was deleted or hidden while the call ran. */
+class SourcesChanged extends Error {}
+
+/**
+ * Adds one provider call to the ledgers: the monthly spend meter
+ * (coach_usage) and the rolling daily cap (coach_calls).
+ */
+async function recordCall(
+  db: Database,
+  userId: string,
+  month: string,
+  model: string,
+  usage: Usage | null,
+  now = Date.now(),
+): Promise<void> {
+  const inputTokens = usage ? usage.inputTokens + usage.cachedInputTokens : 0;
+  const outputTokens = usage?.outputTokens ?? 0;
+  const cost = usage ? estimateCostMicros(model, usage) : 0;
+  await db.batch([
+    db.insert(coachCalls).values({ id: newId(), userId, createdAt: now }),
+    db
+      .delete(coachCalls)
+      .where(
+        and(eq(coachCalls.userId, userId), lt(coachCalls.createdAt, now - CALL_LEDGER_KEEP_MS)),
+      ),
+    db
+      .insert(coachUsage)
+      .values({ userId, month, calls: 1, inputTokens, outputTokens, costMicros: cost })
+      .onConflictDoUpdate({
+        target: [coachUsage.userId, coachUsage.month],
+        set: {
+          calls: sql`${coachUsage.calls} + 1`,
+          inputTokens: sql`${coachUsage.inputTokens} + ${inputTokens}`,
+          outputTokens: sql`${coachUsage.outputTokens} + ${outputTokens}`,
+          costMicros: sql`${coachUsage.costMicros} + ${cost}`,
+        },
+      }),
+  ]);
+}
+
+/** True while the note still exists and every source is still there and not private. */
+async function sourcesStillVisible(
+  db: Database,
+  userId: string,
+  noteId: string,
+  sources: Prepared["sources"],
+): Promise<boolean> {
+  const [note, entryCount, reviewCount] = await Promise.all([
+    db
+      .select({ id: coachNotes.id })
+      .from(coachNotes)
+      .where(and(eq(coachNotes.id, noteId), eq(coachNotes.userId, userId)))
+      .get(),
+    sources.entries.length === 0
+      ? Promise.resolve({ n: 0 })
+      : db
+          .select({ n: count() })
+          .from(entries)
+          .where(
+            and(
+              eq(entries.userId, userId),
+              inArray(entries.id, sources.entries),
+              eq(entries.private, false),
+            ),
+          )
+          .get(),
+    sources.reviews.length === 0
+      ? Promise.resolve({ n: 0 })
+      : db
+          .select({ n: count() })
+          .from(reviews)
+          .where(
+            and(
+              eq(reviews.userId, userId),
+              inArray(reviews.id, sources.reviews),
+              eq(reviews.private, false),
+            ),
+          )
+          .get(),
+  ]);
+  return (
+    note !== undefined &&
+    (entryCount?.n ?? 0) === sources.entries.length &&
+    (reviewCount?.n ?? 0) === sources.reviews.length
+  );
 }
 
 async function generateAndStore(
@@ -634,6 +770,9 @@ async function generateAndStore(
       job.modelId,
       prepared.user,
       prepared.normalise,
+      // Every attempt is a call, and billed ones cost money, whether or not
+      // a note comes out of it (§2.1, §8).
+      ({ model, usage }) => recordCall(db, userId, job.month, model, usage),
     );
   } catch (error) {
     await db.delete(coachNotes).where(eq(coachNotes.id, job.noteId));
@@ -649,7 +788,6 @@ async function generateAndStore(
     throw error;
   }
 
-  const cost = estimateCostMicros(result.model, result.usage);
   const now = Date.now();
   await db.batch([
     db
@@ -664,29 +802,18 @@ async function generateAndStore(
       })
       .where(eq(coachNotes.id, job.noteId)),
     db
-      .insert(coachUsage)
-      .values({
-        userId,
-        month: job.month,
-        calls: 1,
-        inputTokens: result.usage.inputTokens + result.usage.cachedInputTokens,
-        outputTokens: result.usage.outputTokens,
-        costMicros: cost,
-      })
-      .onConflictDoUpdate({
-        target: [coachUsage.userId, coachUsage.month],
-        set: {
-          calls: sql`${coachUsage.calls} + 1`,
-          inputTokens: sql`${coachUsage.inputTokens} + ${result.usage.inputTokens + result.usage.cachedInputTokens}`,
-          outputTokens: sql`${coachUsage.outputTokens} + ${result.usage.outputTokens}`,
-          costMicros: sql`${coachUsage.costMicros} + ${cost}`,
-        },
-      }),
-    db
       .update(coachCredentials)
       .set({ pausedReason: null })
       .where(eq(coachCredentials.userId, userId)),
   ]);
+
+  // An entry or review this prompt used may have been deleted or hidden
+  // while the provider worked (the note itself is then already gone). Don't
+  // let its text live on in memory, themes or a note (§7.2).
+  if (!(await sourcesStillVisible(db, userId, job.noteId, prepared.sources))) {
+    await db.delete(coachNotes).where(eq(coachNotes.id, job.noteId));
+    throw new SourcesChanged();
+  }
 
   await applySideEffects(rc, job.noteId, prepared, result.output, now);
 

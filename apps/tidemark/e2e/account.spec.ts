@@ -1,4 +1,6 @@
+import type { Page } from "@playwright/test";
 import {
+  answerField,
   api,
   baseURL,
   createUser,
@@ -8,7 +10,9 @@ import {
   getToday,
   newUser,
   putEntry,
+  saveStatus,
   setupUser,
+  signIn,
   signInThroughUi,
   test,
 } from "./helpers";
@@ -97,4 +101,77 @@ test("another user can't see your days", async ({ page, playwright, clientIp }) 
   await page.context().clearCookies();
   const res = await page.request.get(`/api/days/${date}`);
   expect(res.status()).toBe(401);
+});
+
+/** Makes saving an evening entry fail as if offline, so the text stays on the device. */
+async function blockEntrySaves(page: Page) {
+  await page.route(/\/api\/days\/[^/]+\/evening$/, (route) =>
+    route.request().method() === "PUT" ? route.abort("internetdisconnected") : route.continue(),
+  );
+}
+
+const draftKeys = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tm-draft:")));
+
+async function writeUnsyncedEvening(page: Page, text: string) {
+  await blockEntrySaves(page);
+  await page.goto("/write/evening");
+  await answerField(page, "What went well today?").fill(text);
+  await expect(saveStatus(page)).toHaveText(
+    "Saved on this device. It will sync when you're back online.",
+  );
+}
+
+test("signing out warns about unsynced writing, then leaves none of it behind", async ({
+  page,
+}) => {
+  await createUser(page);
+  await writeUnsyncedEvening(page, "Not synced yet.");
+  expect(await draftKeys(page)).toHaveLength(1);
+
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sign out?" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    page.getByText(
+      "You have writing that hasn't synced yet. Signing out removes it from this device.",
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/settings$/);
+  expect(await draftKeys(page)).toHaveLength(1);
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out anyway" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(await draftKeys(page)).toEqual([]);
+});
+
+test("a draft left on a shared browser never reaches the next account", async ({ page }) => {
+  const first = await createUser(page);
+  const { date } = await getToday(page.request);
+  await writeUnsyncedEvening(page, "First account's private words.");
+  await page.unroute(/\/api\/days\/[^/]+\/evening$/);
+
+  // The session ends without an explicit sign-out; someone else signs in here.
+  await page.context().clearCookies();
+  await setupUser(page.request);
+  await page.goto("/write/evening");
+  await expect(answerField(page, "What went well today?")).toHaveValue("");
+  await page.goto("/today");
+  await page.waitForLoadState("networkidle");
+  expect((await getDay(page.request, date)).evening).toBeNull();
+  // Still on the device, for the account that wrote it.
+  expect(await draftKeys(page)).toHaveLength(1);
+
+  // The first account signs back in: their own draft syncs.
+  await page.context().clearCookies();
+  await signIn(page.request, first);
+  await page.goto("/today");
+  await expect
+    .poll(async () => (await getDay(page.request, date)).evening?.wentWell ?? null)
+    .toBe("First account's private words.");
+  await expect.poll(() => draftKeys(page)).toEqual([]);
 });

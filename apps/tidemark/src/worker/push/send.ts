@@ -1,7 +1,13 @@
 /**
  * Sending Web Push messages to a user's devices, and keeping the device
- * list healthy: gone subscriptions (404/410) are removed at once, others
- * after repeated failures.
+ * list healthy (RFC 8030 §5, §6):
+ * - 404/410: the subscription is gone; removed at once.
+ * - 413: our payload is too big. That's our bug, not the device's: logged,
+ *   and not counted against the device.
+ * - 429 and 5xx: the push service is busy or down. Not counted either; a
+ *   Retry-After skips that device until then (capped at a day).
+ * - Other 4xx and network errors: counted; removed after MAX_PUSH_FAILURES
+ *   in a row.
  */
 
 import { describeError } from "@workspace/accounts/server";
@@ -24,7 +30,32 @@ export interface PushContext {
   fetch?: typeof fetch;
 }
 
-export type PushOutcome = "sent" | "gone" | "failed";
+/** The longest Retry-After we honour. */
+export const MAX_PUSH_BACKOFF_MS = 24 * 60 * 60_000;
+
+export type PushOutcome =
+  | { kind: "sent" }
+  | { kind: "gone" }
+  /** The push service is throttling or down: not the device's fault. */
+  | { kind: "busy"; retryAfterMs: number | null }
+  /** We sent something the service won't take (413): our bug. */
+  | { kind: "rejected_payload" }
+  | { kind: "failed" };
+
+/** Retry-After as delay-seconds or an HTTP date, in ms from `now` (null if absent/invalid). */
+export function parseRetryAfter(value: string | null, now: number): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  let ms: number;
+  if (/^\d+$/.test(trimmed)) ms = Number(trimmed) * 1000;
+  else {
+    const at = Date.parse(trimmed);
+    if (Number.isNaN(at)) return null;
+    ms = at - now;
+  }
+  if (ms <= 0) return null;
+  return Math.min(ms, MAX_PUSH_BACKOFF_MS);
+}
 
 export async function sendOne(
   ctx: PushContext,
@@ -51,45 +82,77 @@ export async function sendOne(
       body,
     });
     await res.body?.cancel();
-    if (res.status === 404 || res.status === 410) return "gone";
-    return res.ok ? "sent" : "failed";
+    if (res.ok) return { kind: "sent" };
+    if (res.status === 404 || res.status === 410) return { kind: "gone" };
+    if (res.status === 413) {
+      console.error("Push payload rejected as too large", { tag: payload.tag });
+      return { kind: "rejected_payload" };
+    }
+    if (res.status === 429 || res.status >= 500) {
+      return {
+        kind: "busy",
+        retryAfterMs: parseRetryAfter(res.headers.get("Retry-After"), Date.now()),
+      };
+    }
+    return { kind: "failed" };
   } catch (error) {
     console.error("Push send failed", describeError(error));
-    return "failed";
+    return { kind: "failed" };
   }
 }
 
-/** Sends to every device; returns how many accepted the message. */
+/**
+ * Sends to every device that isn't backing off; returns how many accepted
+ * the message.
+ */
 export async function sendToDevices(
   db: Database,
   ctx: PushContext,
   subs: readonly PushSubscriptionRow[],
   payload: PushPayload,
 ): Promise<number> {
-  const outcomes = await Promise.all(subs.map((s) => sendOne(ctx, s, payload)));
   const now = Date.now();
-  const writes = subs.map((s, i) => {
+  const ready = subs.filter((s) => s.backoffUntil === null || s.backoffUntil <= now);
+  const outcomes = await Promise.all(ready.map((s) => sendOne(ctx, s, payload)));
+  const writes = ready.flatMap((s, i) => {
     const where = and(eq(pushSubscriptions.id, s.id), eq(pushSubscriptions.userId, s.userId));
-    switch (outcomes[i]) {
+    const outcome = outcomes[i] ?? { kind: "failed" };
+    switch (outcome.kind) {
       case "sent":
-        return db
-          .update(pushSubscriptions)
-          .set({ lastSuccessAt: now, failureCount: 0 })
-          .where(where);
+        return [
+          db
+            .update(pushSubscriptions)
+            .set({ lastSuccessAt: now, failureCount: 0, backoffUntil: null })
+            .where(where),
+        ];
       case "gone":
-        return db.delete(pushSubscriptions).where(where);
+        return [db.delete(pushSubscriptions).where(where)];
+      case "rejected_payload":
+        return [];
+      case "busy":
+        return outcome.retryAfterMs === null
+          ? []
+          : [
+              db
+                .update(pushSubscriptions)
+                .set({ backoffUntil: now + outcome.retryAfterMs })
+                .where(where),
+            ];
       default:
-        return s.failureCount + 1 >= MAX_PUSH_FAILURES
-          ? db.delete(pushSubscriptions).where(where)
-          : db
-              .update(pushSubscriptions)
-              .set({ failureCount: sql`${pushSubscriptions.failureCount} + 1` })
-              .where(where);
+        // "failed": an error that is the device's (other 4xx, network).
+        return [
+          s.failureCount + 1 >= MAX_PUSH_FAILURES
+            ? db.delete(pushSubscriptions).where(where)
+            : db
+                .update(pushSubscriptions)
+                .set({ failureCount: sql`${pushSubscriptions.failureCount} + 1` })
+                .where(where),
+        ];
     }
   });
   const [first, ...rest] = writes;
   if (first) await db.batch([first, ...rest]);
-  return outcomes.filter((o) => o === "sent").length;
+  return outcomes.filter((o) => o.kind === "sent").length;
 }
 
 export function userSubscriptions(db: Database, userId: string) {

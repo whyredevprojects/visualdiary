@@ -321,7 +321,7 @@ function ReviewForm({ detail, onDone }: { detail: ReviewDetailDto; onDone: () =>
   const existing = detail.review;
   const status = existing?.status === "done" ? "done" : "draft";
   const [initial] = useState(() => {
-    const local = drafts.get(reviewDraftKey(detail.periodType, detail.periodKey));
+    const local = drafts.get(reviewDraftKey(me.user.id, detail.periodType, detail.periodKey));
     if (local?.kind === "review" && localWins(local, existing?.updatedAt ?? null)) {
       return { answers: [...local.input.answers] as Answers, private: local.input.private };
     }
@@ -339,6 +339,7 @@ function ReviewForm({ detail, onDone }: { detail: ReviewDetailDto; onDone: () =>
       savedAt,
     ) => ({
       kind: "review" as const,
+      userId: me.user.id,
       periodType: detail.periodType,
       periodKey: detail.periodKey,
       input,

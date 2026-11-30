@@ -1,4 +1,4 @@
-import { badRequest } from "@workspace/accounts/server";
+import { badRequest, notFound } from "@workspace/accounts/server";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ReviewDetailDto, ReviewDto, ReviewSummaryDto } from "../../shared/api";
@@ -22,7 +22,7 @@ import {
   entriesBetween,
   factsOf,
   findEntry,
-  forgetReviewForCoach,
+  forgetReviewStatements,
   hasText,
   readOnly,
 } from "../journal";
@@ -162,7 +162,7 @@ export const reviewRoutes = new Hono<AppEnv>()
       updatedAt: now,
       completedAt: input.status === "done" ? (existing?.completedAt ?? now) : null,
     };
-    const saved = await db
+    const upsert = db
       .insert(reviews)
       .values({
         id: existing?.id ?? newId(),
@@ -176,8 +176,13 @@ export const reviewRoutes = new Hono<AppEnv>()
         target: [reviews.userId, reviews.periodType, reviews.periodKey],
         set: fields,
       })
-      .returning()
-      .get();
-    if (saved.private && !existing?.private) await forgetReviewForCoach(db, user.id, type, key);
+      .returning();
+    // Hiding an existing review from the coach: save and cleanup commit together.
+    const [savedRows] =
+      existing && input.private && !existing.private
+        ? await db.batch([upsert, ...forgetReviewStatements(db, user.id, existing)])
+        : [await upsert];
+    const saved = savedRows[0];
+    if (!saved) throw notFound("Review");
     return c.json<ReviewDto>(toReviewDto(saved));
   });

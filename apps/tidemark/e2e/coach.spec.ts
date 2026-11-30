@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+import type { CoachStateDto, MeDto } from "../src/shared/api";
 import {
   answerStep,
   baseURL,
@@ -79,4 +81,64 @@ test("an obviously invalid key shows the inline error and isn't saved", async ({
 
   await page.reload();
   await expect(page.getByRole("button", { name: "Save key" })).toBeVisible();
+});
+
+/*
+ * A coach paused for credit (§7.5), faked at the network layer: /api/me
+ * reports a configured, switched-on coach and /api/coach/notes is answered
+ * here, so nothing reaches the Worker's coach or Anthropic.
+ */
+async function fakeCoach(page: Page, pausedReason: CoachStateDto["pausedReason"]) {
+  const posts: Record<string, unknown>[] = [];
+  await page.route("**/api/me", async (route) => {
+    const res = await route.fetch();
+    const me = (await res.json()) as MeDto;
+    await route.fulfill({
+      response: res,
+      json: { ...me, coach: { ...me.coach, configured: true, enabled: true, pausedReason } },
+    });
+  });
+  await page.route("**/api/coach/notes**", async (route) => {
+    if (route.request().method() === "POST") {
+      posts.push(route.request().postDataJSON() as Record<string, unknown>);
+      // Too thin to call the model: the slot stays quiet.
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: [] });
+  });
+  return posts;
+}
+
+async function finishMorning(page: Page) {
+  await page.goto("/write/morning");
+  await answerStep(page, "What went well yesterday?", "Got the review done.");
+  await answerStep(page, "What didn't go as you'd hoped?", "Slow start.");
+  await page
+    .getByRole("textbox", { name: "What's one thing you'll do differently today?" })
+    .fill("Write the test plan first.");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("status").first()).toHaveText("Intention set. See you this evening.");
+}
+
+test("after saving, the coach asks by itself, marked as automatic", async ({ page }) => {
+  await createUser(page);
+  const posts = await fakeCoach(page, null);
+  await finishMorning(page);
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ trigger: "auto", target: { kind: "entry", type: "morning" } });
+});
+
+test("out of credit: no automatic note, a paused line, and Try now asks explicitly", async ({
+  page,
+}) => {
+  await createUser(page);
+  const posts = await fakeCoach(page, "no_credit");
+  await finishMorning(page);
+  await expect(
+    page.getByText("Your Anthropic account is out of credit. Coaching is paused until you top up."),
+  ).toBeVisible();
+  expect(posts).toEqual([]);
+  await page.getByRole("button", { name: "Try now" }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ trigger: "manual" });
 });

@@ -12,6 +12,7 @@ import {
   MORNING_FORMS,
   PERIOD_TYPES,
 } from "./domain";
+import { isAllowedPushEndpoint } from "./push";
 
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
 /** "HH:MM" in 15-minute steps. */
@@ -91,7 +92,11 @@ export const saveReviewSchema = z.object({
 export type SaveReviewInput = z.infer<typeof saveReviewSchema>;
 
 export const pushSubscribeSchema = z.object({
-  endpoint: z.url().max(2048).startsWith("https://"),
+  endpoint: z
+    .url()
+    .max(2048)
+    .startsWith("https://")
+    .refine(isAllowedPushEndpoint, "Not a supported push service"),
   keys: z.object({
     p256dh: z.string().min(20).max(200),
     auth: z.string().min(8).max(64),
@@ -136,6 +141,13 @@ export const requestCoachNoteSchema = z.object({
   ]),
   /** Generate a fresh note even if one exists for the same input. */
   regenerate: z.boolean().default(false),
+  /**
+   * "auto": the app asked by itself (after a save, on opening a review);
+   * skipped without calling the provider while the coach is paused for
+   * no_credit or spend_cap (§7.5). "manual": the person tapped; always
+   * tried, and a success lifts the pause.
+   */
+  trigger: z.enum(["auto", "manual"]).default("manual"),
 });
 export type RequestCoachNoteInput = z.infer<typeof requestCoachNoteSchema>;
 

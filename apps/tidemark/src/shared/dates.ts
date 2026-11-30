@@ -43,6 +43,21 @@ const MONTH_NAMES = [
 ] as const;
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
+/** Years are always four digits: "0999", never "999" (which no regex here accepts). */
+const pad4 = (n: number) => String(n).padStart(4, "0");
+
+/**
+ * The years Tidemark accepts from clients. JavaScript's Date maps years
+ * 0–99 onto 1900–1999, and nothing sensible is journalled outside this.
+ */
+export const MIN_YEAR = 1900;
+export const MAX_YEAR = 2999;
+
+/** True when a "YYYY…" date or period key's year is in MIN_YEAR–MAX_YEAR. */
+export function isSupportedYear(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  return Number.isInteger(year) && year >= MIN_YEAR && year <= MAX_YEAR;
+}
 
 /* ------------------------------------------------------------------------ */
 /* Plain calendar dates                                                      */
@@ -65,7 +80,7 @@ function utcMidnight(date: LocalDate): number {
 
 function fromUtcMidnight(ms: number): LocalDate {
   const d = new Date(ms);
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  return `${pad4(d.getUTCFullYear())}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 }
 
 export function addDays(date: LocalDate, days: number): LocalDate {
@@ -250,20 +265,20 @@ export function mondayOf(date: LocalDate): LocalDate {
 export function weekKeyOf(date: LocalDate): string {
   const thursday = addDays(mondayOf(date), 3);
   const year = Number(thursday.slice(0, 4));
-  const week = Math.floor(diffDays(`${year}-01-01`, thursday) / 7) + 1;
-  return `${year}-W${pad2(week)}`;
+  const week = Math.floor(diffDays(`${pad4(year)}-01-01`, thursday) / 7) + 1;
+  return `${pad4(year)}-W${pad2(week)}`;
 }
 
 export function isValidWeekKey(key: string): boolean {
   const m = WEEK_RE.exec(key);
-  if (!m) return false;
+  if (!m || !isSupportedYear(key)) return false;
   const week = Number(m[2]);
   return week >= 1 && week <= weeksInYear(Number(m[1]));
 }
 
 function weeksInYear(year: number): number {
   // A year has 53 ISO weeks when 28 December falls in week 53.
-  return Number(weekKeyOf(`${year}-12-28`).slice(6));
+  return Number(weekKeyOf(`${pad4(year)}-12-28`).slice(6));
 }
 
 /** Monday–Sunday of an ISO week. */
@@ -271,7 +286,7 @@ export function weekRange(key: string): { from: LocalDate; to: LocalDate } {
   const m = WEEK_RE.exec(key);
   if (!m) throw new RangeError(`Invalid week key: ${key}`);
   const year = Number(m[1]);
-  const week1Monday = mondayOf(`${year}-01-04`);
+  const week1Monday = mondayOf(`${pad4(year)}-01-04`);
   const from = addDays(week1Monday, (Number(m[2]) - 1) * 7);
   return { from, to: addDays(from, 6) };
 }
@@ -286,7 +301,7 @@ export function monthKeyOf(date: LocalDate): string {
 
 export function isValidMonthKey(key: string): boolean {
   const m = MONTH_RE.exec(key);
-  return !!m && Number(m[2]) >= 1 && Number(m[2]) <= 12;
+  return !!m && isSupportedYear(key) && Number(m[2]) >= 1 && Number(m[2]) <= 12;
 }
 
 export function monthRange(key: string): { from: LocalDate; to: LocalDate } {
@@ -303,7 +318,7 @@ export function shiftMonth(key: string, months: number): string {
   const m = MONTH_RE.exec(key);
   if (!m) throw new RangeError(`Invalid month key: ${key}`);
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + months, 1));
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`;
+  return `${pad4(d.getUTCFullYear())}-${pad2(d.getUTCMonth() + 1)}`;
 }
 
 /** The last working day of a month (its last day if no working days are set). */

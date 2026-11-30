@@ -257,6 +257,30 @@ describe("today and day views", () => {
     await env.DB.prepare("update settings set auto_paused = 1").run();
     await c.json("GET", "/api/today");
     expect((await c.json<MeDto>("GET", "/api/me")).settings.autoPaused).toBe(false);
+    // Lifting the pause restarts the going-quiet count; an ordinary visit doesn't.
+    const reset = await env.DB.prepare("select quiet_reset_at from settings where user_id = ?")
+      .bind(me.user.id)
+      .first<{ quiet_reset_at: number | null }>();
+    expect(reset?.quiet_reset_at).toBe(Date.parse(NOW));
+  });
+
+  it("rejects years outside 1900–2999 with 400, not 500", async () => {
+    const c = await signUp();
+    for (const date of ["0100-01-01", "0999-06-15", "1899-12-31", "3000-01-01"]) {
+      const err = await c.error("GET", `/api/days/${date}`, undefined, 400);
+      expect(err.error.code).toBe("bad_request");
+      await c.error("PUT", `/api/days/${date}/evening`, { wentWell: "x", status: "draft" }, 400);
+      await c.error("GET", `/api/entries?from=${date}&to=2026-11-30`, undefined, 400);
+    }
+    await c.error("GET", "/api/reviews/week/0999-W10", undefined, 400);
+    await c.error("GET", "/api/reviews/month/0500-01", undefined, 400);
+    await c.error(
+      "POST",
+      "/api/coach/notes",
+      { target: { kind: "entry", date: "0999-01-01", type: "evening" } },
+      400,
+    );
+    expect((await c.request("GET", "/api/days/1900-01-01")).status).toBe(200);
   });
 });
 

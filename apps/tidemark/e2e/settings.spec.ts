@@ -89,7 +89,10 @@ test("delete all data clears the journal, and the account still signs in", async
     ),
   ).toBeVisible();
   await page.getByRole("button", { name: "Delete everything" }).click();
-  await expect(page.getByText("All Tidemark data deleted.")).toBeVisible();
+  // The toast; Web Awesome briefly mirrors its text into a live region too.
+  await expect(
+    page.locator("wa-toast-item", { hasText: "All Tidemark data deleted." }),
+  ).toBeVisible();
 
   expect(await api(page.request, "GET", `/entries?from=${date}&to=${date}`)).toEqual([]);
   expect(await api(page.request, "GET", `/entries/search?q=deleting`)).toEqual([]);

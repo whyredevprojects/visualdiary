@@ -1,5 +1,5 @@
 import { badRequest, conflict, HttpError, notFound } from "@workspace/accounts/server";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, lt, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import type {
   CoachMemoryDto,
@@ -28,7 +28,14 @@ import { sealKey } from "../coach/key-vault";
 import { activeExperimentCount, activeThemes, experimentDtos, toMemoryDto } from "../coach/ledger";
 import { CoachProviderError } from "../coach/provider";
 import { modelFor, requestNote, toNoteDto } from "../coach/service";
-import { coachState, loadCredential, saveCredential } from "../coach/state";
+import {
+  coachState,
+  loadCredential,
+  removeKey,
+  storeKey,
+  updateCredentialSettings,
+  usageMonth,
+} from "../coach/state";
 import type { Database } from "../db/client";
 import {
   coachNotes,
@@ -124,37 +131,14 @@ export const coachRoutes = new Hono<AppEnv>()
       if (error instanceof CoachProviderError) throw new CoachError(coachKindOf(error.kind));
       throw error;
     }
-    const sealed = await sealKey(c.env.COACH_KEY_ENCRYPTION_KEY, user.id, apiKey);
-    const now = Date.now();
-    const row = await loadCredential(db, user.id);
-    await saveCredential(db, {
-      ...row,
-      ciphertext: sealed.ciphertext,
-      iv: sealed.iv,
-      keyVersion: sealed.keyVersion,
-      keyHint: sealed.hint,
-      enabled: true,
-      pausedReason: null,
-      lastValidatedAt: now,
-      updatedAt: now,
-    });
+    await storeKey(db, user.id, await sealKey(c.env.COACH_KEY_ENCRYPTION_KEY, user.id, apiKey));
     const s = await ensureSettings(db, user.id, c.req.raw);
     return c.json<CoachStateDto>(await coachState(db, user.id, s.timeZone));
   })
 
   .delete("/key", async (c) => {
     const { db, user } = c.var;
-    const row = await loadCredential(db, user.id);
-    await saveCredential(db, {
-      ...row,
-      ciphertext: null,
-      iv: null,
-      keyVersion: null,
-      keyHint: null,
-      enabled: false,
-      pausedReason: null,
-      updatedAt: Date.now(),
-    });
+    await removeKey(db, user.id);
     const s = await ensureSettings(db, user.id, c.req.raw);
     return c.json<CoachStateDto>(await coachState(db, user.id, s.timeZone));
   })
@@ -165,21 +149,27 @@ export const coachRoutes = new Hono<AppEnv>()
     const row = await loadCredential(db, user.id);
     if (input.enabled && row.ciphertext === null) throw new CoachError("not_configured");
     const t = input.touchpoints ?? {};
-    await saveCredential(db, {
-      ...row,
-      ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-      ...(input.tier !== undefined ? { tier: input.tier } : {}),
-      ...(input.profile !== undefined ? { profile: input.profile } : {}),
-      ...(t.morning !== undefined ? { morning: t.morning } : {}),
-      ...(t.evening !== undefined ? { evening: t.evening } : {}),
-      ...(t.weekly !== undefined ? { weekly: t.weekly } : {}),
-      ...(t.monthly !== undefined ? { monthly: t.monthly } : {}),
-      // Switching tier is the offered fix for a model this key can't use.
-      ...(input.tier !== undefined && row.pausedReason === "no_access"
-        ? { pausedReason: null }
-        : {}),
-      updatedAt: Date.now(),
-    });
+    // Column-level update: never rewrites the key columns read above (§7.2).
+    const updated = await updateCredentialSettings(
+      db,
+      user.id,
+      {
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.tier !== undefined ? { tier: input.tier } : {}),
+        ...(input.profile !== undefined ? { profile: input.profile } : {}),
+        ...(t.morning !== undefined ? { morning: t.morning } : {}),
+        ...(t.evening !== undefined ? { evening: t.evening } : {}),
+        ...(t.weekly !== undefined ? { weekly: t.weekly } : {}),
+        ...(t.monthly !== undefined ? { monthly: t.monthly } : {}),
+        // Switching tier is the offered fix for a model this key can't use.
+        ...(input.tier !== undefined && row.pausedReason === "no_access"
+          ? { pausedReason: null }
+          : {}),
+      },
+      // Enabling needs a key, checked again at write time in case it was just removed.
+      { requireKey: input.enabled === true },
+    );
+    if (!updated) throw new CoachError("not_configured");
     const s = await ensureSettings(db, user.id, c.req.raw);
     return c.json<CoachStateDto>(await coachState(db, user.id, s.timeZone));
   })
@@ -456,17 +446,34 @@ export const coachRoutes = new Hono<AppEnv>()
   // All AI data; keeps entries, the key, and experiments the person accepted (§7.2).
   .delete("/data", async (c) => {
     const { db, user } = c.var;
-    await deleteCoachData(db, user.id);
+    const s = await ensureSettings(db, user.id, c.req.raw);
+    await deleteCoachData(db, user.id, usageMonth(s.timeZone));
     return c.body(null, 204);
   });
 
-export async function deleteCoachData(db: Database, userId: string): Promise<void> {
+/**
+ * The coach's spend ledger: older months go with "Delete all AI data", the
+ * current month's row and the 48-hour call ledger stay. They hold counts
+ * and estimated cost only, no personal content, and keeping them is what
+ * stops a delete from resetting the monthly ceiling and the daily cap.
+ */
+export function pastUsage(db: Database, userId: string, currentMonth: string) {
+  return db
+    .delete(coachUsage)
+    .where(and(eq(coachUsage.userId, userId), lt(coachUsage.month, currentMonth)));
+}
+
+export async function deleteCoachData(
+  db: Database,
+  userId: string,
+  currentMonth: string,
+): Promise<void> {
   await db.batch([
     db.delete(coachNotes).where(eq(coachNotes.userId, userId)),
     db.delete(memories).where(eq(memories.userId, userId)),
     db.delete(themes).where(eq(themes.userId, userId)),
     db.delete(talkToSuggestions).where(eq(talkToSuggestions.userId, userId)),
-    db.delete(coachUsage).where(eq(coachUsage.userId, userId)),
+    pastUsage(db, userId, currentMonth),
     db.delete(safetyEvents).where(eq(safetyEvents.userId, userId)),
     db.update(experiments).set({ sourceNoteId: null }).where(eq(experiments.userId, userId)),
   ]);

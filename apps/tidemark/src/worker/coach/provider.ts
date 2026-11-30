@@ -26,6 +26,8 @@ export class CoachProviderError extends Error {
   constructor(
     readonly kind: ProviderErrorKind,
     readonly retryAfterMs?: number,
+    /** Set when the provider answered (and billed) but the reply was unusable. */
+    readonly usage?: Usage,
   ) {
     super(`Coach provider error: ${kind}`);
     this.name = "CoachProviderError";

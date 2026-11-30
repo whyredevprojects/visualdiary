@@ -5,6 +5,7 @@ import {
   diffDays,
   isBackfilled,
   isEntryEditable,
+  isSupportedYear,
   isValidDate,
   isValidMonthKey,
   isValidWeekKey,
@@ -45,6 +46,20 @@ describe("calendar dates", () => {
     expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
     expect(diffDays("2026-11-23", "2026-11-30")).toBe(7);
     expect(diffDays("2026-11-30", "2026-11-23")).toBe(-7);
+  });
+
+  it("always formats four-digit years, and supports 1900–2999 only", () => {
+    expect(addDays("0999-12-31", -1)).toBe("0999-12-30");
+    expect(addDays("0100-01-01", 1)).toBe("0100-01-02");
+    expect(weekKeyOf("0500-06-15")).toMatch(/^0500-W\d{2}$/);
+    expect(shiftMonth("0999-12", -1)).toBe("0999-11");
+    expect(isSupportedYear("1900-01-01")).toBe(true);
+    expect(isSupportedYear("2999-12")).toBe(true);
+    expect(isSupportedYear("1899-12-31")).toBe(false);
+    expect(isSupportedYear("0999-W01")).toBe(false);
+    expect(isSupportedYear("3000-01-01")).toBe(false);
+    expect(isValidWeekKey("0999-W10")).toBe(false);
+    expect(isValidMonthKey("0100-01")).toBe(false);
   });
 
   it("knows ISO weekdays", () => {

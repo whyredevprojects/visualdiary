@@ -97,3 +97,22 @@ export async function unsubscribeThisDevice(): Promise<void> {
   await sub.unsubscribe().catch(() => false);
   await unregisterPushDevice(endpoint);
 }
+
+/**
+ * Signing out: this browser stops getting the account's nudges. Removes
+ * the server row (needs the session, so call it before signing out) and the
+ * browser subscription. Never registers a service worker; never throws.
+ */
+export async function forgetThisDeviceOnSignOut(): Promise<void> {
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    const endpoint = sub.endpoint;
+    await unregisterPushDevice(endpoint).catch(() => undefined);
+    await sub.unsubscribe().catch(() => false);
+  } catch {
+    // Best effort: a device we couldn't reach is dropped after failed sends.
+  }
+}

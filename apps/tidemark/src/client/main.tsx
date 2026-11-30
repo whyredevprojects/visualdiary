@@ -11,8 +11,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router/dom";
 import { ApiError } from "./lib/api";
+import { drafts } from "./lib/local-drafts";
 import { keys } from "./lib/queries";
-import { syncLocalDrafts } from "./lib/sync";
 import { router } from "./router";
 
 /**
@@ -51,10 +51,11 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-// Writing kept on this device (offline or after a failed save) goes up as
-// soon as we can: now, and whenever the connection comes back.
-void syncLocalDrafts(queryClient);
-window.addEventListener("online", () => void syncLocalDrafts(queryClient));
+// Drafts saved before they carried their owner can't be attributed to an
+// account, so they are never synced or shown to whoever signs in next.
+drafts.dropLegacy();
+// Writing kept on this device goes up once we know who is signed in, and
+// whenever the connection comes back (useDraftSync, under RequireAuth).
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

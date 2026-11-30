@@ -1,6 +1,6 @@
 /** The coach's per-user state: credential row, settings and usage meter. */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import type { CoachStateDto } from "../../shared/api";
 import { localDate, monthKeyOf } from "../../shared/dates";
 import { COACH_MONTHLY_CEILING_CENTS, DEFAULT_COACH_TIER } from "../../shared/domain";
@@ -37,12 +37,79 @@ export async function loadCredential(db: Database, userId: string): Promise<Coac
   return row ?? defaultCredentialRow(userId, Date.now());
 }
 
-export async function saveCredential(db: Database, row: CoachCredentialRow): Promise<void> {
-  const { userId: _u, createdAt: _c, ...set } = row;
+/** The non-secret columns PATCH /coach/settings (and the service) may change. */
+export type CredentialSettings = Partial<
+  Pick<
+    CoachCredentialRow,
+    "enabled" | "tier" | "morning" | "evening" | "weekly" | "monthly" | "profile" | "pausedReason"
+  >
+>;
+
+/**
+ * Writes only the given settings columns, never the key columns, so a
+ * request racing DELETE /coach/key can't bring a removed key back. With
+ * `requireKey`, nothing is written unless a key is stored; returns whether
+ * a row was updated.
+ */
+export async function updateCredentialSettings(
+  db: Database,
+  userId: string,
+  changes: CredentialSettings,
+  options: { requireKey?: boolean } = {},
+): Promise<boolean> {
+  const now = Date.now();
+  await db.insert(coachCredentials).values(defaultCredentialRow(userId, now)).onConflictDoNothing();
+  const updated = await db
+    .update(coachCredentials)
+    .set({ ...changes, updatedAt: now })
+    .where(
+      and(
+        eq(coachCredentials.userId, userId),
+        options.requireKey ? isNotNull(coachCredentials.ciphertext) : undefined,
+      ),
+    )
+    .returning({ userId: coachCredentials.userId })
+    .get();
+  return updated !== undefined;
+}
+
+/** Stores a validated, sealed key and switches the coach on (the only writer of the key). */
+export async function storeKey(
+  db: Database,
+  userId: string,
+  sealed: { ciphertext: string; iv: string; keyVersion: number; hint: string },
+): Promise<void> {
+  const now = Date.now();
+  const key = {
+    ciphertext: sealed.ciphertext,
+    iv: sealed.iv,
+    keyVersion: sealed.keyVersion,
+    keyHint: sealed.hint,
+    enabled: true,
+    pausedReason: null,
+    lastValidatedAt: now,
+    updatedAt: now,
+  };
   await db
     .insert(coachCredentials)
-    .values(row)
-    .onConflictDoUpdate({ target: coachCredentials.userId, set });
+    .values({ ...defaultCredentialRow(userId, now), ...key })
+    .onConflictDoUpdate({ target: coachCredentials.userId, set: key });
+}
+
+/** Deletes the ciphertext and turns the coach off (§7.2 "Remove key"). */
+export async function removeKey(db: Database, userId: string): Promise<void> {
+  await db
+    .update(coachCredentials)
+    .set({
+      ciphertext: null,
+      iv: null,
+      keyVersion: null,
+      keyHint: null,
+      enabled: false,
+      pausedReason: null,
+      updatedAt: Date.now(),
+    })
+    .where(eq(coachCredentials.userId, userId));
 }
 
 export function usageMonth(timeZone: string, now = Date.now()): string {

@@ -849,16 +849,16 @@ Requests go from the Worker straight to the provider using the user's own key, s
 
 ### 7.2 Controls (**UI contract**)
 
-| Control                                        | Behaviour                                                                                                                                                                            |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| AI master switch                               | Off until a key is added. Turning it off stops all calls; existing notes stay until deleted.                                                                                         |
-| Per-touchpoint toggles                         | Morning, evening, weekly, monthly, each independent.                                                                                                                                 |
-| "Keep this entry from the coach" on each entry | Entry is excluded from every call and from all later context. Can be set before saving (no call is made) or afterwards (derived notes are deleted, covering memory is marked stale). |
-| Delete a coach note                            | Removes the note, its stored request text, and any unaccepted proposal.                                                                                                              |
-| Delete entry                                   | Cascades to its notes; marks covering memory stale.                                                                                                                                  |
-| Edit or delete memory                          | From "What the coach remembers".                                                                                                                                                     |
-| Delete all AI data                             | Removes notes, memories, themes, suggestion history and usage log; keeps entries and experiments the user accepted (those are theirs).                                               |
-| Remove key                                     | Deletes the ciphertext immediately and turns AI off.                                                                                                                                 |
+| Control                                        | Behaviour                                                                                                                                                                                                                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI master switch                               | Off until a key is added. Turning it off stops all calls; existing notes stay until deleted.                                                                                                                                 |
+| Per-touchpoint toggles                         | Morning, evening, weekly, monthly, each independent.                                                                                                                                                                         |
+| "Keep this entry from the coach" on each entry | Entry is excluded from every call and from all later context. Can be set before saving (no call is made) or afterwards (derived notes are deleted, covering memory is marked stale).                                         |
+| Delete a coach note                            | Removes the note, its stored request text, and any unaccepted proposal.                                                                                                                                                      |
+| Delete entry                                   | Cascades to its notes; marks covering memory stale.                                                                                                                                                                          |
+| Edit or delete memory                          | From "What the coach remembers".                                                                                                                                                                                             |
+| Delete all AI data                             | Removes notes, memories, themes, suggestion history and older months' usage; keeps entries, accepted experiments (those are theirs) and the current month's spend ledger, so the monthly ceiling can't be reset by deleting. |
+| Remove key                                     | Deletes the ciphertext immediately and turns AI off.                                                                                                                                                                         |
 
 ### 7.3 Transparency (**UI contract**)
 

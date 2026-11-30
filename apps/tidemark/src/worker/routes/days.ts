@@ -19,7 +19,7 @@ import {
   entriesBetween,
   entryOrNull,
   findEntry,
-  forgetEntryForCoach,
+  forgetEntryStatements,
   hasText,
   intentionFor,
   openReviewsFor,
@@ -142,14 +142,19 @@ export const dayRoutes = new Hono<AppEnv>()
       backfilled: existing?.backfilled ?? isBackfilled(date, now, s.timeZone),
       createdAt: existing?.createdAt ?? now,
     };
-    const saved = await db
+    const upsert = db
       .insert(entries)
       .values(row)
       .onConflictDoUpdate({ target: [entries.userId, entries.date, entries.type], set: fields })
-      .returning()
-      .get();
-
-    if (saved.private && !existing?.private) await forgetEntryForCoach(db, user.id, date, type);
+      .returning();
+    // Hiding an existing entry from the coach: the save and the coach
+    // cleanup commit together (a new entry has no notes yet).
+    const [savedRows] =
+      existing && input.private && !existing.private
+        ? await db.batch([upsert, ...forgetEntryStatements(db, user.id, existing)])
+        : [await upsert];
+    const saved = savedRows[0];
+    if (!saved) throw notFound("Entry");
     return c.json<EntryDto>(toEntryDto(saved));
   })
 
@@ -159,12 +164,17 @@ export const dayRoutes = new Hono<AppEnv>()
     const type = parseValue(entryType, c.req.param("type"));
     const s = await ensureSettings(db, user.id, c.req.raw);
     assertWritable(date, localDate(Date.now(), s.timeZone));
-    const deleted = await db
-      .delete(entries)
-      .where(and(eq(entries.userId, user.id), eq(entries.date, date), eq(entries.type, type)))
-      .returning({ id: entries.id })
+    const where = and(eq(entries.userId, user.id), eq(entries.date, date), eq(entries.type, type));
+    const existing = await db
+      .select({ id: entries.id, date: entries.date, type: entries.type })
+      .from(entries)
+      .where(where)
       .get();
-    if (!deleted) throw notFound("Entry");
-    await forgetEntryForCoach(db, user.id, date, type);
+    if (!existing) throw notFound("Entry");
+    // The entry and everything the coach derived from it go in one batch.
+    await db.batch([
+      db.delete(entries).where(and(where, eq(entries.id, existing.id))),
+      ...forgetEntryStatements(db, user.id, existing),
+    ]);
     return c.body(null, 204);
   });

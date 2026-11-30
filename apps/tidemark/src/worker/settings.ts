@@ -57,6 +57,8 @@ export function defaultSettingsRow(userId: string, timeZone: string, now: number
     pausedUntil: null,
     autoPaused: false,
     lastActiveAt: null,
+    quietResetAt: null,
+    lastPushTestAt: null,
     onboardedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -76,14 +78,20 @@ export async function ensureSettings(
   return (await db.select().from(settings).where(eq(settings.userId, userId)).get()) ?? row;
 }
 
-/** Records that the user opened the app, which also lifts an automatic pause. */
+/**
+ * Records that the user opened the app, which also lifts an automatic pause.
+ * Lifting it restarts the going-quiet count (quietResetAt), so the next
+ * nudge isn't another "We'll go quiet" (concept.md §4).
+ */
 export async function touchActive(db: Database, row: SettingsRow): Promise<SettingsRow> {
   const now = Date.now();
-  await db
-    .update(settings)
-    .set({ lastActiveAt: now, autoPaused: false })
-    .where(eq(settings.userId, row.userId));
-  return { ...row, lastActiveAt: now, autoPaused: false };
+  const changes = {
+    lastActiveAt: now,
+    autoPaused: false,
+    ...(row.autoPaused ? { quietResetAt: now } : {}),
+  };
+  await db.update(settings).set(changes).where(eq(settings.userId, row.userId));
+  return { ...row, ...changes };
 }
 
 export function nudgeSettings(row: SettingsRow): Record<NudgeKind, NudgeSettingDto> {

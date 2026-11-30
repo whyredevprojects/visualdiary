@@ -59,6 +59,14 @@ export const settings = sqliteTable("settings", {
   pausedUntil: text("paused_until"),
   autoPaused: bool("auto_paused"),
   lastActiveAt: integer("last_active_at"),
+  /**
+   * When the going-quiet count last started afresh: the app was opened while
+   * auto-paused, or a device subscribed to push. Silent days are counted
+   * from the latest of this, the last entry and sign-up.
+   */
+  quietResetAt: integer("quiet_reset_at"),
+  /** The last POST /push/test, to throttle test notifications. */
+  lastPushTestAt: integer("last_push_test_at"),
   onboardedAt: integer("onboarded_at"),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
@@ -125,6 +133,8 @@ export const pushSubscriptions = sqliteTable(
     createdAt: timestamp("created_at"),
     lastSuccessAt: integer("last_success_at"),
     failureCount: integer("failure_count").notNull().default(0),
+    /** The push service asked us to back off (429/503 Retry-After): skip until then. */
+    backoffUntil: integer("backoff_until"),
   },
   (t) => [index("push_subscriptions_user_idx").on(t.userId)],
 );
@@ -201,6 +211,28 @@ export const coachNotes = sqliteTable(
     uniqueIndex("coach_notes_user_target_hash_idx").on(t.userId, t.targetKey, t.inputHash),
     index("coach_notes_user_date_idx").on(t.userId, t.targetDate),
     index("coach_notes_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+/**
+ * What each note's prompt was built from: the entries and reviews whose
+ * text went into `sent_text`. Deleting or hiding one of them deletes every
+ * note built from it (§7.2), not only the note that targets it.
+ */
+export const coachNoteSources = sqliteTable(
+  "coach_note_sources",
+  {
+    noteId: text("note_id")
+      .notNull()
+      .references(() => coachNotes.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    sourceKind: text("source_kind").$type<"entry" | "review">().notNull(),
+    /** entries.id or reviews.id. */
+    sourceId: text("source_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.noteId, t.sourceKind, t.sourceId] }),
+    index("coach_note_sources_user_source_idx").on(t.userId, t.sourceKind, t.sourceId),
   ],
 );
 
@@ -322,6 +354,20 @@ export const coachUsage = sqliteTable(
     costMicros: integer("cost_micros").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.month] })],
+);
+
+/**
+ * One row per provider call (every attempt, including failed ones), for the
+ * rolling 24-hour cap. Holds no content; rows older than two days are pruned.
+ */
+export const coachCalls = sqliteTable(
+  "coach_calls",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [index("coach_calls_user_created_idx").on(t.userId, t.createdAt)],
 );
 
 export type SettingsRow = typeof settings.$inferSelect;

@@ -18,6 +18,8 @@ import {
   setCoachModelFactory,
 } from "../../src/worker/coach/provider";
 import { coachRuntime, MALFORMED_RETRY_LINE } from "../../src/worker/coach/service";
+import { loadCredential, removeKey, updateCredentialSettings } from "../../src/worker/coach/state";
+import { createDatabase } from "../../src/worker/db/client";
 import {
   FIXTURE_1_EVENING,
   FIXTURE_2_MORNING,
@@ -31,6 +33,11 @@ import { resetNow, saveEntry, setNow, signUp, type TestClient, userIdOf } from "
 const API_KEY = "sk-ant-api03-test0123456789abcdefghij-LAST";
 const USAGE: Usage = { inputTokens: 4000, outputTokens: 600, cachedInputTokens: 0 };
 
+/** A reply the provider billed but that was unusable (refused, truncated, malformed). */
+const billed = (kind: ProviderErrorKind) => ({ billedError: kind });
+/** A reply computed while the call is in flight (to race other requests against it). */
+const during = (fn: () => Promise<unknown>) => ({ during: fn });
+
 /** A scripted model: each call takes the next reply (data or an error kind). */
 class FakeModel implements CoachModel {
   calls: GenerateRequest<unknown>[] = [];
@@ -40,9 +47,15 @@ class FakeModel implements CoachModel {
 
   async generate<T>(req: GenerateRequest<T>) {
     this.calls.push(req as GenerateRequest<unknown>);
-    const next = this.replies.shift();
+    let next = this.replies.shift();
     if (next === undefined) throw new Error("FakeModel: no reply scripted");
     if (typeof next === "string") throw new CoachProviderError(next as ProviderErrorKind);
+    if (typeof next === "object" && next !== null && "billedError" in next) {
+      throw new CoachProviderError(next.billedError as ProviderErrorKind, undefined, USAGE);
+    }
+    if (typeof next === "object" && next !== null && "during" in next) {
+      next = await (next.during as () => Promise<unknown>)();
+    }
     return { data: req.schema.parse(next), usage: USAGE, model: req.model };
   }
 
@@ -681,11 +694,275 @@ describe("deleting coach data", () => {
     await eveningNote(c);
     expect((await c.request("DELETE", "/api/coach/data")).status).toBe(204);
     expect(await c.json("GET", "/api/coach/notes?date=2026-11-10")).toEqual([]);
-    expect((await c.json<CoachStateDto>("GET", "/api/coach")).usage.calls).toBe(0);
+    // The current month's spend ledger is kept: deleting doesn't reset the ceiling.
+    expect((await c.json<CoachStateDto>("GET", "/api/coach")).usage).toMatchObject({
+      calls: 2,
+      estimatedCents: 6,
+    });
     expect(await c.json<ExperimentDto[]>("GET", "/api/coach/experiments")).toHaveLength(1);
     expect(
       (await c.json<{ evening: unknown }>("GET", "/api/days/2026-11-10")).evening,
     ).not.toBeNull();
     expect((await c.json<CoachStateDto>("GET", "/api/coach")).configured).toBe(true);
+  });
+});
+
+describe("usage ledger (§2.1, §8)", () => {
+  const usage = async (c: TestClient) => (await c.json<CoachStateDto>("GET", "/api/coach")).usage;
+
+  it("counts every attempt, including billed failures", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(billed("malformed"), FIXTURE_1_EVENING);
+    expect((await eveningNote(c)).status).toBe(200);
+    // Two billed calls: 2 × 3 cents' worth.
+    expect(await usage(c)).toMatchObject({ calls: 2, estimatedCents: 6 });
+  });
+
+  it("counts replies the normaliser rejects, and unbilled failures as calls only", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    const withPhone = { ...FIXTURE_1_EVENING, question: "Could you call 0800 123 4567?" };
+    fake.replies.push(withPhone, withPhone);
+    expect((await eveningNote(c)).status).toBe(502);
+    expect(await usage(c)).toMatchObject({ calls: 2, estimatedCents: 6 });
+    fake.replies.push("timeout");
+    expect((await eveningNote(c)).status).toBe(504);
+    expect(await usage(c)).toMatchObject({ calls: 3, estimatedCents: 6 });
+  });
+
+  it("caps calls per day from the call ledger, so failed and deleted notes still count", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    for (let i = 0; i < 7; i++) {
+      fake.replies.push("timeout");
+      expect((await eveningNote(c)).status).toBe(504);
+    }
+    fake.replies.push(FIXTURE_1_EVENING);
+    const note = (await (await eveningNote(c)).json()) as CoachNoteDto;
+    expect((await c.request("DELETE", `/api/coach/notes/${note.id}`)).status).toBe(204);
+    const res = await eveningNote(c);
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: { coachError: "rate_limited" } });
+    expect(fake.calls).toHaveLength(8);
+    // A day later the window has moved on.
+    setNow("2026-11-11T18:01:00Z");
+    fake.replies.push(FIXTURE_1_EVENING);
+    expect((await eveningNote(c)).status).toBe(200);
+  });
+
+  it("keeps the current month's spend on 'delete all data', dropping older months", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    await eveningNote(c);
+    await env.DB.prepare(
+      "insert into coach_usage (user_id, month, calls, input_tokens, output_tokens, cost_micros) values (?, '2026-10', 5, 0, 0, 100)",
+    )
+      .bind(await userIdOf(c))
+      .run();
+    expect((await c.request("DELETE", "/api/data")).status).toBe(204);
+    const rows = await env.DB.prepare("select month, calls from coach_usage where user_id = ?")
+      .bind(await userIdOf(c))
+      .all();
+    expect(rows.results).toEqual([{ month: "2026-11", calls: 1 }]);
+  });
+});
+
+describe("paused for credit or spend cap (§7.5)", () => {
+  const auto = (c: TestClient) =>
+    c.request("POST", "/api/coach/notes", {
+      target: { kind: "entry", date: "2026-11-10", type: "evening" },
+      trigger: "auto",
+    });
+
+  it.each(["no_credit", "spend_cap"] as const)(
+    "%s: skips automatic requests; a tap tries again and lifts the pause",
+    async (kind) => {
+      const c = await withKey();
+      await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+      fake.replies.push(kind);
+      expect((await auto(c)).status).toBe(422);
+      expect((await c.json<CoachStateDto>("GET", "/api/coach")).pausedReason).toBe(kind);
+
+      const skipped = await auto(c);
+      expect(skipped.status).toBe(422);
+      expect(await skipped.json()).toMatchObject({ error: { coachError: kind } });
+      expect(fake.calls).toHaveLength(1);
+
+      // Explicit (the default trigger): calls the provider, and success clears the pause.
+      fake.replies.push(FIXTURE_1_EVENING);
+      expect((await eveningNote(c)).status).toBe(200);
+      expect(fake.calls).toHaveLength(2);
+      expect((await c.json<CoachStateDto>("GET", "/api/coach")).pausedReason).toBeNull();
+    },
+  );
+
+  it("still returns an existing note to an automatic request while paused", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    await eveningNote(c);
+    await env.DB.prepare("update coach_credentials set paused_reason = 'no_credit'").run();
+    expect((await auto(c)).status).toBe(200);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("rejects an unknown trigger", async () => {
+    const c = await withKey();
+    await c.error(
+      "POST",
+      "/api/coach/notes",
+      { target: { kind: "entry", date: "2026-11-10", type: "evening" }, trigger: "cron" },
+      400,
+    );
+  });
+});
+
+describe("coach key writes (§7.2)", () => {
+  it("never brings a removed key back from a settings update", async () => {
+    const c = await withKey();
+    const id = await userIdOf(c);
+    const db = createDatabase(env.DB);
+    // A PATCH that read the row before DELETE /coach/key landed…
+    const stale = await loadCredential(db, id);
+    expect(stale.ciphertext).not.toBeNull();
+    await removeKey(db, id);
+    // …writes only the columns it changes.
+    expect(await updateCredentialSettings(db, id, { profile: "Payments" })).toBe(true);
+    // Enabling checks for the key at write time.
+    expect(await updateCredentialSettings(db, id, { enabled: true }, { requireKey: true })).toBe(
+      false,
+    );
+    const row = await loadCredential(db, id);
+    expect(row).toMatchObject({ ciphertext: null, iv: null, keyHint: null, enabled: false });
+    expect(row.profile).toBe("Payments");
+    const state = await c.json<CoachStateDto>("GET", "/api/coach");
+    expect(state).toMatchObject({ configured: false, enabled: false, profile: "Payments" });
+    const err = await c.error("PATCH", "/api/coach/settings", { enabled: true }, 409);
+    expect(err.error.coachError).toBe("not_configured");
+  });
+});
+
+describe("notes built from an entry or review (§7.2)", () => {
+  const sentTexts = async (c: TestClient) =>
+    (
+      await env.DB.prepare("select sent_text from coach_notes where user_id = ?")
+        .bind(await userIdOf(c))
+        .all<{ sent_text: string }>()
+    ).results
+      .map((r) => r.sent_text)
+      .join("\n");
+
+  async function twoEvenings() {
+    const c = await withKey();
+    setNow("2026-11-09T18:00:00Z");
+    await saveEntry(c, "2026-11-09", "evening", {
+      ...FIXTURE_1_ENTRY,
+      wentWell: "MONDAY-DETAIL: paired with Dana on the flaky test, found it in 20 minutes.",
+    });
+    fake.replies.push(FIXTURE_1_EVENING);
+    await eveningNote(c, "2026-11-09");
+    setNow("2026-11-10T18:00:00Z");
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    const tuesday = (await (await eveningNote(c)).json()) as CoachNoteDto;
+    expect(fake.calls[1]?.user).toContain("MONDAY-DETAIL");
+    return { c, tuesday };
+  }
+
+  it("deleting an entry deletes later notes whose prompt included it", async () => {
+    const { c } = await twoEvenings();
+    expect(await sentTexts(c)).toContain("MONDAY-DETAIL");
+    expect((await c.request("DELETE", "/api/days/2026-11-09/evening")).status).toBe(204);
+    expect(await sentTexts(c)).not.toContain("MONDAY-DETAIL");
+    expect(await c.json("GET", "/api/coach/notes?date=2026-11-10")).toEqual([]);
+    const sources = await env.DB.prepare(
+      "select count(*) as n from coach_note_sources where user_id = ?",
+    )
+      .bind(await userIdOf(c))
+      .first();
+    expect(sources).toEqual({ n: 0 });
+  });
+
+  it("hiding an entry deletes them too, and unlinks accepted experiments", async () => {
+    const { c, tuesday } = await twoEvenings();
+    const exp = await c.json<ExperimentDto>(
+      "POST",
+      "/api/coach/experiments",
+      { noteId: tuesday.id },
+      201,
+    );
+    await saveEntry(c, "2026-11-09", "evening", { ...FIXTURE_1_ENTRY, private: true });
+    expect(await sentTexts(c)).not.toContain("MONDAY-DETAIL");
+    expect(await c.json("GET", "/api/coach/notes?date=2026-11-10")).toEqual([]);
+    expect(await c.json<ExperimentDto[]>("GET", "/api/coach/experiments")).toMatchObject([
+      { id: exp.id, sourceNoteId: null },
+    ]);
+  });
+
+  it("leaves notes that didn't use the entry alone", async () => {
+    const { c } = await twoEvenings();
+    // Monday's note was written before Tuesday existed, so it stays.
+    await c.request("DELETE", "/api/days/2026-11-10/evening");
+    expect(await c.json<CoachNoteDto[]>("GET", "/api/coach/notes?date=2026-11-09")).toHaveLength(1);
+  });
+
+  it("hiding a weekly review deletes the monthly synthesis built from it", async () => {
+    setNow("2026-11-14T10:00:00Z");
+    const c = await withKey();
+    const id = await userIdOf(c);
+    for (const week of ["2026-W45", "2026-W46"]) {
+      await env.DB.prepare(
+        "insert into memories (id, user_id, kind, period_key, text, stale, edited_by_user, headline, updated_at) values (?, ?, 'weekly', ?, 'memory', 0, 0, null, 0)",
+      )
+        .bind(crypto.randomUUID(), id, week)
+        .run();
+    }
+    await c.json("PUT", "/api/reviews/week/2026-W46", {
+      answers: ["REVIEW-DETAIL went right", "", "", ""],
+      status: "done",
+    });
+    fake.replies.push(MONTHLY_SAMPLE);
+    const res = await c.request("POST", "/api/coach/notes", {
+      target: { kind: "review", periodType: "month", periodKey: "2026-11" },
+    });
+    expect(res.status).toBe(200);
+    expect(fake.calls[0]?.user).toContain("REVIEW-DETAIL");
+    await c.json("PUT", "/api/reviews/week/2026-W46", {
+      answers: ["REVIEW-DETAIL went right", "", "", ""],
+      status: "done",
+      private: true,
+    });
+    expect(await sentTexts(c)).not.toContain("REVIEW-DETAIL");
+    expect(await c.json("GET", "/api/coach/notes?period=month:2026-11")).toEqual([]);
+  });
+
+  it("discards a weekly synthesis whose entry was hidden while the call ran", async () => {
+    setNow("2026-11-14T10:00:00Z");
+    const c = await withKey();
+    for (const date of ["2026-11-10", "2026-11-11", "2026-11-13"]) {
+      await saveEntry(c, date, "evening", {
+        ...FIXTURE_1_ENTRY,
+        wentWell: `${FIXTURE_1_ENTRY.wentWell} (${date})`,
+      });
+    }
+    fake.replies.push(
+      during(async () => {
+        await saveEntry(c, "2026-11-11", "evening", { ...FIXTURE_1_ENTRY, private: true });
+        return FIXTURE_5_WEEKLY;
+      }),
+    );
+    const res = await c.request("POST", "/api/coach/notes", {
+      target: { kind: "review", periodType: "week", periodKey: "2026-W46" },
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { coachError: "excluded" } });
+    const memory = await c.json<CoachMemoryDto>("GET", "/api/coach/memory");
+    expect(memory.memories).toEqual([]);
+    expect(memory.themes).toEqual([]);
+    expect(await c.json("GET", "/api/coach/notes?period=week:2026-W46")).toEqual([]);
+    // The call was still paid for.
+    expect((await c.json<CoachStateDto>("GET", "/api/coach")).usage.calls).toBe(1);
   });
 });

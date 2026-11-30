@@ -98,6 +98,14 @@ export function coachFailureCopy(
   }
 }
 
+/**
+ * The inline line shown instead of an automatic request while the coach is
+ * paused for credit or a spend cap (§7.5); null when automatic requests run.
+ */
+export function automaticPausedCopy(kind: CoachErrorKind | null): string | null {
+  return kind === "no_credit" || kind === "spend_cap" ? coachPausedCopy(kind) : null;
+}
+
 /** Settings banner when the server paused the coach (CoachStateDto.pausedReason). */
 export function coachPausedCopy(kind: CoachErrorKind | null): string | null {
   if (!kind || kind === "not_configured" || kind === "disabled" || kind === "excluded") return null;

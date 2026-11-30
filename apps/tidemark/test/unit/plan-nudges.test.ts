@@ -23,6 +23,7 @@ function settings(overrides: Partial<NudgeSettings> = {}): NudgeSettings {
     pausedUntil: null,
     autoPaused: false,
     lastActiveAt: null,
+    quietResetAt: null,
     createdAt: t("2026-11-01T09:00:00Z"),
     ...overrides,
   };
@@ -248,6 +249,23 @@ describe("planNudges: reviews", () => {
     expect(kinds(`${FRIDAY}T11:00:00Z`, early)).toEqual([]);
   });
 
+  it("sends a review nudge set before noon when the window opens at 12:00", () => {
+    const early = settings();
+    early.nudges.weekly = { enabled: true, time: "09:00" };
+    expect(kinds(`${FRIDAY}T09:00:00Z`, early)).toEqual([]);
+    expect(kinds(`${FRIDAY}T11:59:00Z`, early)).toEqual([]);
+    expect(kinds(`${FRIDAY}T12:00:00Z`, early)).toEqual(["weekly:2026-W49"]);
+    expect(kinds(`${FRIDAY}T12:10:00Z`, early)).toEqual(["weekly:2026-W49"]);
+    expect(kinds(`${FRIDAY}T12:20:00Z`, early)).toEqual([]);
+    // Monthly: 31 Dec 2026 (Thursday) is December's last working day.
+    const monthly = settings();
+    monthly.nudges.monthly = { enabled: true, time: "08:00" };
+    expect(kinds("2026-12-31T08:00:00Z", monthly)).toEqual([]);
+    expect(kinds("2026-12-31T12:05:00Z", monthly)).toEqual(["monthly:2026-12"]);
+    // An afternoon time is unchanged.
+    expect(kinds(`${FRIDAY}T12:00:00Z`)).toEqual([]);
+  });
+
   it("uses the week's last working day from Friday on, else Friday", () => {
     expect(weeklyNudgeDate("2026-W49", [1, 2, 3, 4, 5])).toBe(FRIDAY);
     expect(weeklyNudgeDate("2026-W49", [1, 2, 3])).toBe(FRIDAY);
@@ -388,5 +406,36 @@ describe("planNudges: going quiet", () => {
       lastActiveAt: t("2026-11-10T12:00Z"),
     });
     expect(silentWorkingDays(MONDAY, before, st)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("doesn't go quiet again for a returning user whose going-quiet message is out of the log", () => {
+    // Went quiet on 6 Nov (older than the 16-day log lookback, so not in
+    // `log`); opened the app on Friday 27th, which lifted the pause.
+    const st = state({ lastEntryDate: "2026-10-20", log: [] });
+    const s = settings({
+      createdAt: t("2026-09-01T00:00Z"),
+      lastActiveAt: t("2026-11-27T12:00:00Z"),
+      quietResetAt: t("2026-11-27T12:00:00Z"),
+    });
+    expect(silentWorkingDays(MONDAY, s, st)).toBe(0);
+    expect(kinds(`${MONDAY}T08:30:00Z`, s, st)).toEqual([`morning:${MONDAY}`]);
+    // Without the reset it would be "going quiet" again, every time.
+    const noReset = settings({ ...s, quietResetAt: null });
+    expect(kinds(`${MONDAY}T08:30:00Z`, noReset, st)).toEqual([`going_quiet:2026-10-20:${MONDAY}`]);
+    // Two silent weeks after the reset, it goes quiet again as normal.
+    expect(kinds("2026-12-14T08:30:00Z", s, st)).toEqual(["going_quiet:2026-10-20:2026-12-14"]);
+  });
+
+  it("doesn't open with 'We'll go quiet' for an old account that only now turns on push", () => {
+    // Signed up in October, never wrote, subscribed a device on Sunday 29th.
+    const st = state({ lastEntryDate: null });
+    const s = settings({
+      createdAt: t("2026-10-01T09:00:00Z"),
+      quietResetAt: t("2026-11-29T20:00:00Z"),
+    });
+    expect(kinds(`${MONDAY}T08:30:00Z`, s, st)).toEqual([`morning:${MONDAY}`]);
+    expect(kinds(`${MONDAY}T08:30:00Z`, settings({ ...s, quietResetAt: null }), st)).toEqual([
+      `going_quiet:never:${MONDAY}`,
+    ]);
   });
 });

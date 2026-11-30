@@ -24,6 +24,7 @@ import { useLocalFlag } from "../hooks/useLocalFlag";
 import { useWaEvent } from "../hooks/useWaEvent";
 import { ApiError } from "../lib/api";
 import {
+  automaticPausedCopy,
   CHECKIN_LABEL,
   coachFailureCopy,
   OUTCOME_LABEL,
@@ -734,7 +735,9 @@ function sameTarget(a: CoachTarget, b: CoachTarget): boolean {
 /**
  * Shows the coach's note for an entry or review, if any; requests one
  * automatically (`auto`) or on a tap. Renders nothing unless the coach is
- * configured and switched on. Failures are one quiet inline line.
+ * configured and switched on. Failures are one quiet inline line. While the
+ * coach is paused for credit or a spend cap, nothing is requested on its
+ * own: the paused line offers "Try now" instead (§7.5).
  */
 export function CoachSlot({
   target,
@@ -756,8 +759,10 @@ export function CoachSlot({
       ? noteScope.day(target.date)
       : noteScope.period(target.periodType, target.periodKey);
   const notes = useCoachNotes(scope, active);
+  const pausedCopy = automaticPausedCopy(coach.pausedReason);
   const request = useMutation({
-    mutationFn: (regenerate: boolean) => requestCoachNote({ target, regenerate }),
+    mutationFn: (trigger: "auto" | "manual") =>
+      requestCoachNote({ target, regenerate: false, trigger }),
     onSuccess: (note) => {
       if (!note) return;
       qc.setQueryData<CoachNoteDto[]>(keys.coachNotes(scope), (list) => [
@@ -772,11 +777,11 @@ export function CoachSlot({
 
   // One automatic request per mount, once we know there's no note yet.
   const requested = useRef(false);
-  const shouldAuto = active && auto && notes.isSuccess && !latest;
+  const shouldAuto = active && auto && !pausedCopy && notes.isSuccess && !latest;
   useEffect(() => {
     if (shouldAuto && !requested.current) {
       requested.current = true;
-      request.mutate(false);
+      request.mutate("auto");
     }
   }, [shouldAuto, request]);
 
@@ -818,7 +823,7 @@ export function CoachSlot({
             size="s"
             appearance="plain"
             variant="neutral"
-            onClick={() => request.mutate(false)}
+            onClick={() => request.mutate("manual")}
           >
             <wa-icon slot="start" name="rotate-right"></wa-icon>
             Retry
@@ -830,9 +835,35 @@ export function CoachSlot({
 
   if (notes.isPending) return null;
 
+  if (pausedCopy) {
+    return (
+      <div className="tm-coach-failure wa-cluster wa-gap-s" role="status">
+        <wa-icon name="feather" className="tm-coach-failure-icon"></wa-icon>
+        <span className="wa-caption-m">{pausedCopy}</span>
+        <Link to={paths.coachSettings()} className="wa-caption-m">
+          Open coach settings
+        </Link>
+        <wa-button
+          size="s"
+          appearance="plain"
+          variant="neutral"
+          onClick={() => request.mutate("manual")}
+        >
+          <wa-icon slot="start" name="rotate-right"></wa-icon>
+          Try now
+        </wa-button>
+      </div>
+    );
+  }
+
   return (
     <div>
-      <wa-button variant="brand" appearance="plain" size="s" onClick={() => request.mutate(false)}>
+      <wa-button
+        variant="brand"
+        appearance="plain"
+        size="s"
+        onClick={() => request.mutate("manual")}
+      >
         <wa-icon slot="start" name="feather"></wa-icon>
         {askLabel}
       </wa-button>

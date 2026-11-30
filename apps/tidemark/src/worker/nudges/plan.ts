@@ -64,6 +64,8 @@ export interface NudgeSettings {
   pausedUntil: LocalDate | null;
   autoPaused: boolean;
   lastActiveAt: number | null;
+  /** When the going-quiet count last restarted (pause lifted, device subscribed). */
+  quietResetAt: number | null;
   createdAt: number;
 }
 
@@ -118,9 +120,10 @@ export function weeklyNudgeDate(weekKey: string, workingDays: readonly Weekday[]
 }
 
 /**
- * Consecutive working days with no entry, before today, since the later of:
- * the last entry, sign-up, and the last time the app was opened after a
- * going-quiet message (opening the app ends the pause and starts afresh).
+ * Consecutive working days with no entry, before today, since the latest of:
+ * the last entry, sign-up, and the last restart of the count (quietResetAt:
+ * the app opened while auto-paused, or a device subscribed to push). The
+ * nudge log is a fallback for pauses lifted before quietResetAt existed.
  */
 export function silentWorkingDays(
   today: LocalDate,
@@ -130,6 +133,7 @@ export function silentWorkingDays(
   const tz = settings.timeZone;
   const anchors: LocalDate[] = [localDate(settings.createdAt, tz)];
   if (state.lastEntryDate) anchors.push(state.lastEntryDate);
+  if (settings.quietResetAt !== null) anchors.push(localDate(settings.quietResetAt, tz));
   const lastQuiet = Math.max(
     0,
     ...state.log.filter((l) => l.kind === "going_quiet").map((l) => l.sentAt),
@@ -297,11 +301,13 @@ export function planNudges(
       lastWorkingDayOfMonth(monthKey, wd) === calendarDay &&
       !hasReview("month", monthKey);
 
+    // The review window opens at 12:00 on the nudge day, so an earlier
+    // configured time is sent when the window opens (noon at the earliest).
     const reviewDue = (type: PeriodType, key: string, time: LocalTime) => {
-      const at = zonedTimeToUtc(calendarDay, time, tz);
+      const window = reviewWindow(type, key, tz, wd, now);
+      const at = Math.max(zonedTimeToUtc(calendarDay, time, tz), window.opensAt);
       if (!isDue(at) || quiet(at)) return false;
-      const window = reviewWindow(type, key, tz, wd, at);
-      return window.state === "open";
+      return at >= window.opensAt && at < window.closesAt;
     };
 
     if (monthlyToday && !isLogged("monthly", monthKey)) {

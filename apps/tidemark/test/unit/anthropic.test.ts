@@ -170,6 +170,23 @@ describe("Anthropic adapter: stop reasons", () => {
       await kindOf(() => message({ content: [{ type: "text", text: '{"reflection": 1}' }] })),
     ).toBe("malformed");
   });
+
+  it("carries the billed usage on unusable replies", async () => {
+    for (const reply of [
+      message({ stop_reason: "refusal" }),
+      message({ stop_reason: "max_tokens" }),
+      message({ content: [{ type: "text", text: "not json" }] }),
+    ]) {
+      const model = anthropicModel("sk-ant-test-key", { fetch: fakeFetch(() => reply) });
+      const error = await model.generate(request()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CoachProviderError);
+      expect((error as CoachProviderError).usage).toEqual({
+        inputTokens: 1200,
+        outputTokens: 300,
+        cachedInputTokens: 0,
+      });
+    }
+  });
 });
 
 describe("Anthropic adapter: error mapping (§7.5)", () => {

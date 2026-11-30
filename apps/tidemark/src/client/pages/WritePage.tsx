@@ -91,10 +91,15 @@ export function WritePage() {
   );
 }
 
-function initialDraft(type: EntryType, day: DayDto): { draft: EntryDraft; restored: boolean } {
+function initialDraft(
+  userId: string,
+  type: EntryType,
+  day: DayDto,
+): { draft: EntryDraft; restored: boolean } {
   const existing = day[type];
   const form = type === "morning" ? morningForm(day.lastEvening, existing) : null;
-  const local = drafts.get(entryDraftKey(day.date, type));
+  // Only this account's own device copy (local-drafts.ts).
+  const local = drafts.get(entryDraftKey(userId, day.date, type));
   if (local?.kind === "entry" && localWins(local, existing?.updatedAt ?? null)) {
     const { status: _status, ...rest } = local.input;
     return { draft: { ...rest, form: rest.form ?? form }, restored: true };
@@ -119,7 +124,7 @@ function WriteFlow({
   const me = useMeData();
   const qc = useQueryClient();
   const existing = day[type];
-  const [{ draft: start, restored }] = useState(() => initialDraft(type, day));
+  const [{ draft: start, restored }] = useState(() => initialDraft(me.user.id, type, day));
   const [draft, setDraft] = useState<EntryDraft>(start);
   const [savedDraft, setSavedDraft] = useState<EntryDraft | null>(
     existing && !restored ? start : null,
@@ -138,6 +143,7 @@ function WriteFlow({
   const saver = useAutosave({
     toLocal: (input: EntryDraft & { status: "draft" | "done" }, savedAt) => ({
       kind: "entry" as const,
+      userId: me.user.id,
       date: day.date,
       type,
       input: { ...input },

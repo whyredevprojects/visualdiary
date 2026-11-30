@@ -7,11 +7,11 @@ import { PROMPTS } from "../../shared/domain";
 import { periodLabel } from "../../shared/periods";
 import { experimentDtos, toMemoryDto } from "../coach/ledger";
 import { toNoteDto } from "../coach/service";
+import { usageMonth } from "../coach/state";
 import type { Database } from "../db/client";
 import {
   coachCredentials,
   coachNotes,
-  coachUsage,
   entries,
   experimentCheckins,
   experiments,
@@ -29,6 +29,7 @@ import type { AppEnv } from "../env";
 import { parseValue } from "../lib/validation";
 import { requireUser } from "../middleware";
 import { ensureSettings, toSettingsDto } from "../settings";
+import { pastUsage } from "./coach";
 
 const formatSchema = z.enum(["json", "markdown"]).default("json");
 
@@ -83,8 +84,18 @@ export function entriesToMarkdown(
     .trim()}\n`;
 }
 
-/** Every Tidemark row for the user; the shared account is untouched. */
+/**
+ * Every Tidemark row for the user; the shared account is untouched. The
+ * current month's coach spend ledger stays (see pastUsage): counts, not
+ * content, and it keeps the monthly ceiling from resetting.
+ */
 export async function deleteAllData(db: Database, userId: string): Promise<void> {
+  const s = await db
+    .select({ timeZone: settings.timeZone })
+    .from(settings)
+    .where(eq(settings.userId, userId))
+    .get();
+  const currentMonth = usageMonth(s?.timeZone ?? "UTC");
   await db.batch([
     db.delete(experimentCheckins).where(eq(experimentCheckins.userId, userId)),
     db.delete(experiments).where(eq(experiments.userId, userId)),
@@ -93,7 +104,7 @@ export async function deleteAllData(db: Database, userId: string): Promise<void>
     db.delete(themes).where(eq(themes.userId, userId)),
     db.delete(talkToSuggestions).where(eq(talkToSuggestions.userId, userId)),
     db.delete(safetyEvents).where(eq(safetyEvents.userId, userId)),
-    db.delete(coachUsage).where(eq(coachUsage.userId, userId)),
+    pastUsage(db, userId, currentMonth),
     db.delete(coachCredentials).where(eq(coachCredentials.userId, userId)),
     db.delete(nudgeLog).where(eq(nudgeLog.userId, userId)),
     db.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),

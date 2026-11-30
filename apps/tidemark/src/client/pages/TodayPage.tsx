@@ -5,7 +5,7 @@ import { TYPE_META, TypeLabel } from "../components/entries";
 import { deviceTimeZone } from "../components/RequireAuth";
 import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
 import { useLocalFlag } from "../hooks/useLocalFlag";
-import { formatLongDate, formatMonth, formatWeekTitle, greeting } from "../lib/dates";
+import { formatLongDate, formatMonth, formatWeekTitle, greeting, isoWeekday } from "../lib/dates";
 import { useMeData, useToday, useUpdateSettings } from "../lib/queries";
 import { entryState, hourInZone, primaryEntry } from "../lib/today";
 import { paths } from "../paths";
@@ -217,7 +217,11 @@ export function TodayPage() {
   const reviews = (["week", "month"] as const)
     .map((type) => t.openReviews.find((r) => r.periodType === type && r.status !== "done"))
     .filter((r): r is OpenReviewDto => r !== undefined);
-  const weekOpen = t.openReviews.some((r) => r.periodType === "week" && r.status !== "done");
+  // "The week's last entry" only on the week's last working day (as on the
+  // completion screen): last week's review stays open well into this week.
+  const weekLastEntry =
+    isoWeekday(t.date) === Math.max(...settings.workingDays, 0) &&
+    t.openReviews.some((r) => r.periodType === "week" && r.status !== "done");
 
   return (
     <div className="wa-stack wa-gap-xl">
@@ -227,7 +231,7 @@ export function TodayPage() {
       {primary === null ? (
         <div className="tm-all-done wa-stack wa-gap-s">
           <p className="tm-prompt tm-prompt-s">
-            {weekOpen
+            {weekLastEntry
               ? "That's the week's last entry. The review is open when you want it."
               : "That's today. Rest well."}
           </p>

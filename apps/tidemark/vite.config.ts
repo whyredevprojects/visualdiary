@@ -38,8 +38,20 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * Where local D1 and other binding state lives. The end-to-end suite
+ * (playwright.config.ts) points this at a throwaway directory so it never
+ * touches a developer's own .wrangler/state; `wrangler d1 migrations apply
+ * --local --persist-to <dir>` writes to the same place.
+ */
+const persistTo = process.env.TIDEMARK_PERSIST_TO;
+
 export default defineConfig({
-  plugins: [serviceWorker(), react(), cloudflare()],
+  plugins: [
+    serviceWorker(),
+    react(),
+    cloudflare(persistTo ? { persistState: { path: persistTo } } : {}),
+  ],
   environments: {
     client: {
       build: {

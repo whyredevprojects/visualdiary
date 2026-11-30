@@ -43,6 +43,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:server": "node e2e/server.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local && wrangler d1 migrations apply ACCOUNTS_DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote"

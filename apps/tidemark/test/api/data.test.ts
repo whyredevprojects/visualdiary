@@ -24,6 +24,7 @@ async function journal() {
     answers: ["The fix landed", "Slack", "Mornings work", "Ask early"],
     status: "done",
   });
+  await c.json("PUT", `/api/jottings/${crypto.randomUUID()}`, { text: "Standup ran long" }, 201);
   return c;
 }
 
@@ -88,6 +89,7 @@ describe("delete all data", () => {
       "settings",
       "entries",
       "reviews",
+      "jottings",
       "push_subscriptions",
       "nudge_log",
       "coach_credentials",

@@ -12,6 +12,7 @@ import {
   lastWorkingDayBefore,
   lastWorkingDayLabel,
   lastWorkingDayOfMonth,
+  localClock,
   localDate,
   localMinutes,
   monthLabel,
@@ -133,6 +134,17 @@ describe("journal date and the 04:00 rollover", () => {
     expect(dayStart("2026-03-29", "Europe/London")).toBe(t("2026-03-29T03:00:00Z"));
     expect(localDate(t("2026-03-29T02:59:00Z"), "Europe/London")).toBe("2026-03-28");
     expect(localDate(t("2026-03-29T03:00:00Z"), "Europe/London")).toBe("2026-03-29");
+  });
+});
+
+describe("localClock", () => {
+  it("gives the wall clock, without the rollover", () => {
+    expect(localClock(t("2026-11-30T14:05:00Z"), "UTC")).toBe("14:05");
+    expect(localClock(t("2026-11-30T00:00:00Z"), "UTC")).toBe("00:00");
+    // 02:30Z is 03:30 in Amsterdam: still the previous journal day, but the clock reads 03:30.
+    const instant = t("2026-11-30T02:30:00Z");
+    expect(localDate(instant, "Europe/Amsterdam")).toBe("2026-11-29");
+    expect(localClock(instant, "Europe/Amsterdam")).toBe("03:30");
   });
 });
 

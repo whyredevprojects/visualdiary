@@ -15,6 +15,7 @@ import {
   entries,
   experimentCheckins,
   experiments,
+  jottings,
   memories,
   nudgeLog,
   pushSubscriptions,
@@ -109,6 +110,7 @@ export async function deleteAllData(db: Database, userId: string): Promise<void>
     db.delete(nudgeLog).where(eq(nudgeLog.userId, userId)),
     db.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),
     db.delete(reviews).where(eq(reviews.userId, userId)),
+    db.delete(jottings).where(eq(jottings.userId, userId)),
     db.delete(entries).where(eq(entries.userId, userId)),
     db.delete(settings).where(eq(settings.userId, userId)),
   ]);

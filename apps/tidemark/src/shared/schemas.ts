@@ -84,6 +84,21 @@ export const saveEntrySchema = z.object({
 });
 export type SaveEntryInput = z.infer<typeof saveEntrySchema>;
 
+export const jottingId = z.uuid();
+const jottingText = z.string().trim().min(1, "Write a few words first").max(LIMITS.jottingMax);
+export const createJottingSchema = z.object({
+  text: jottingText,
+  /** When it was written (device clock); the server clamps it. Omitted: now. */
+  occurredAt: z.number().int().nonnegative().optional(),
+  private: z.boolean().default(false),
+});
+export type CreateJottingInput = z.input<typeof createJottingSchema>;
+export const updateJottingSchema = z
+  .object({ text: jottingText, private: z.boolean() })
+  .partial()
+  .refine((v) => v.text !== undefined || v.private !== undefined, "Nothing to change");
+export type UpdateJottingInput = z.infer<typeof updateJottingSchema>;
+
 const reviewAnswer = z.string().max(LIMITS.reviewAnswerMax);
 export const saveReviewSchema = z.object({
   answers: z.tuple([reviewAnswer, reviewAnswer, reviewAnswer, reviewAnswer]),

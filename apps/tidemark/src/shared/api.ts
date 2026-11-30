@@ -26,6 +26,13 @@
  * GET    /reviews?type=week|month        ReviewSummaryDto[] (newest first)
  * GET    /reviews/:type/:key             ReviewDetailDto
  * PUT    /reviews/:type/:key             ReviewDto     ← SaveReviewInput (upsert)
+ * GET    /jottings?from=&to=             JottingDto[]  (inclusive, max 400 days, oldest first)
+ * PUT    /jottings/:id                   JottingSavedDto ← CreateJottingInput (create-if-absent:
+ *                                         201 new, 200 existing and unchanged; 409 jotting_id_taken
+ *                                         when another user owns the id)
+ * PATCH  /jottings/:id                   JottingSavedDto ← UpdateJottingInput
+ * DELETE /jottings/:id                   204
+ * GET    /search?q=                      SearchResultDto[] (entries + jottings, newest first, max 50)
  * GET    /insights                       InsightsDto
  * GET    /push/subscriptions             PushDeviceDto[]
  * POST   /push/subscriptions             PushDeviceDto ← PushSubscribeInput (upsert by endpoint)
@@ -153,6 +160,30 @@ export interface EntryDto {
   completedAt: number | null;
 }
 
+export interface JottingDto {
+  id: string;
+  /** The journal date it belongs to (fixed at creation). */
+  date: string;
+  /** "HH:MM" wall clock when it was jotted. */
+  localTime: string;
+  occurredAt: number;
+  text: string;
+  /** Kept from the coach. */
+  private: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface JottingSavedDto {
+  jotting: JottingDto;
+  /** The text matched the deterministic safety backstop (shared/safety.ts). */
+  safetyBackstop: boolean;
+}
+
+export type SearchResultDto =
+  | { kind: "entry"; entry: EntryDto }
+  | { kind: "jotting"; jotting: JottingDto };
+
 export interface IntentionDto {
   text: string;
   /** Where today's intention came from. */
@@ -182,6 +213,8 @@ export interface TodayDto {
   openReviews: OpenReviewDto[];
   /** True when the user has no entries at all yet. */
   firstRun: boolean;
+  /** Today's jottings, oldest first. */
+  jottings: JottingDto[];
 }
 
 export interface DayDto {
@@ -193,6 +226,8 @@ export interface DayDto {
   evening: EntryDto | null;
   /** The previous working day's evening (for the morning short form). */
   lastEvening: EntryDto | null;
+  /** The day's jottings, oldest first. */
+  jottings: JottingDto[];
 }
 
 export interface ReviewDto {
@@ -238,6 +273,8 @@ export interface ReviewDetailDto {
     intentions: { date: string; text: string; outcome: IntentionOutcome | null }[];
     /** Average feel per day that has one. */
     feel: { date: string; feel: number }[];
+    /** Week: the week's jottings, oldest first. Month: always empty. */
+    jottings: JottingDto[];
   };
   /** Previous / next period keys for navigation. */
   prevKey: string;

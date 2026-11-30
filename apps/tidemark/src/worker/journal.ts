@@ -26,6 +26,7 @@ import {
   type EntryRow,
   entries,
   experiments,
+  jottings,
   memories,
   reviews,
   talkToSuggestions,
@@ -50,6 +51,16 @@ export function entriesBetween(db: Database, userId: string, from: LocalDate, to
     .from(entries)
     .where(and(eq(entries.userId, userId), between(entries.date, from, to)))
     .orderBy(asc(entries.date), asc(entries.type))
+    .all();
+}
+
+/** A user's jottings between two journal dates (inclusive), oldest first. */
+export function jottingsBetween(db: Database, userId: string, from: LocalDate, to: LocalDate) {
+  return db
+    .select()
+    .from(jottings)
+    .where(and(eq(jottings.userId, userId), between(jottings.date, from, to)))
+    .orderBy(asc(jottings.date), asc(jottings.occurredAt))
     .all();
 }
 
@@ -117,35 +128,33 @@ export async function openReviewsFor(
   }));
 }
 
-/** The ids of a user's notes that target `targetKey` or were built from the given source. */
-function notesFrom(
-  db: Database,
-  userId: string,
-  targetKey: string,
-  source: { kind: "entry" | "review"; id: string },
-) {
+type SourceRef = { kind: "entry" | "review" | "jotting"; id: string };
+
+/**
+ * The ids of a user's notes that target `targetKey` (when given) or were
+ * built from the given source. No note targets a jotting, so jottings pass null.
+ */
+function notesFrom(db: Database, userId: string, targetKey: string | null, source: SourceRef) {
+  const fromSource = inArray(
+    coachNotes.id,
+    db
+      .select({ id: coachNoteSources.noteId })
+      .from(coachNoteSources)
+      .where(
+        and(
+          eq(coachNoteSources.userId, userId),
+          eq(coachNoteSources.sourceKind, source.kind),
+          eq(coachNoteSources.sourceId, source.id),
+        ),
+      ),
+  );
   return db
     .select({ id: coachNotes.id })
     .from(coachNotes)
     .where(
       and(
         eq(coachNotes.userId, userId),
-        or(
-          eq(coachNotes.targetKey, targetKey),
-          inArray(
-            coachNotes.id,
-            db
-              .select({ id: coachNoteSources.noteId })
-              .from(coachNoteSources)
-              .where(
-                and(
-                  eq(coachNoteSources.userId, userId),
-                  eq(coachNoteSources.sourceKind, source.kind),
-                  eq(coachNoteSources.sourceId, source.id),
-                ),
-              ),
-          ),
-        ),
+        targetKey === null ? fromSource : or(eq(coachNotes.targetKey, targetKey), fromSource),
       ),
     );
 }
@@ -160,8 +169,8 @@ function notesFrom(
 function deleteNotesFrom(
   db: Database,
   userId: string,
-  targetKey: string,
-  source: { kind: "entry" | "review"; id: string },
+  targetKey: string | null,
+  source: SourceRef,
 ) {
   return [
     db
@@ -236,6 +245,30 @@ export function forgetReviewStatements(
       .update(memories)
       .set({ stale: true })
       .where(and(eq(memories.userId, userId), inArray(memories.periodKey, keys))),
+  ] as const;
+}
+
+/**
+ * A jotting was deleted or hidden from the coach: delete every note whose
+ * prompt included it, and mark that week's and month's memories stale.
+ * Run in one db.batch with the change itself.
+ */
+export function forgetJottingStatements(
+  db: Database,
+  userId: string,
+  jotting: { id: string; date: LocalDate },
+) {
+  return [
+    ...deleteNotesFrom(db, userId, null, { kind: "jotting", id: jotting.id }),
+    db
+      .update(memories)
+      .set({ stale: true })
+      .where(
+        and(
+          eq(memories.userId, userId),
+          inArray(memories.periodKey, [weekKeyOf(jotting.date), monthKeyOf(jotting.date)]),
+        ),
+      ),
   ] as const;
 }
 

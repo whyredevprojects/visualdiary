@@ -43,6 +43,10 @@ export const LIMITS = {
   deviceLabelMax: 60,
   coachProfileMax: 600,
   coachMemoryMax: 1200,
+  /** One jotting (trimmed). */
+  jottingMax: 1000,
+  /** Jottings per local day. */
+  jottingsPerDay: 50,
 } as const;
 
 /** The local day rolls over at 04:00: an entry at 01:30 belongs to the previous date. */

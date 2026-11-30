@@ -15,8 +15,8 @@ import {
 } from "../../shared/periods";
 import { periodType, saveReviewSchema } from "../../shared/schemas";
 import type { Database } from "../db/client";
-import { type ReviewRow, reviews } from "../db/schema";
-import { toEntryDto, toReviewDto, toReviewSummaryDto } from "../dto";
+import { type JottingRow, type ReviewRow, reviews } from "../db/schema";
+import { toEntryDto, toJottingDto, toReviewDto, toReviewSummaryDto } from "../dto";
 import type { AppEnv } from "../env";
 import {
   entriesBetween,
@@ -24,6 +24,7 @@ import {
   findEntry,
   forgetReviewStatements,
   hasText,
+  jottingsBetween,
   readOnly,
 } from "../journal";
 import { newId } from "../lib/ids";
@@ -79,7 +80,7 @@ export const reviewRoutes = new Hono<AppEnv>()
     const today = localDate(now, s.timeZone);
     const { from, to } = periodRange(type, key);
 
-    const [review, rows, weekly] = await Promise.all([
+    const [review, rows, weekly, jottingRows] = await Promise.all([
       findReview(db, user.id, type, key),
       // A week of lead-in so the first day's intention can be derived.
       entriesBetween(db, user.id, addDays(from, -7), to),
@@ -97,6 +98,10 @@ export const reviewRoutes = new Hono<AppEnv>()
             .orderBy(asc(reviews.periodKey))
             .all()
         : Promise.resolve([] as ReviewRow[]),
+      // Monthly reviews see jottings only through the weekly memory.
+      type === "week"
+        ? jottingsBetween(db, user.id, from, to)
+        : Promise.resolve([] as JottingRow[]),
     ]);
 
     const inPeriod = rows.filter((r) => r.date >= from && r.date <= to);
@@ -127,6 +132,7 @@ export const reviewRoutes = new Hono<AppEnv>()
         daysReflected: new Set(inPeriod.filter((r) => r.status === "done").map((r) => r.date)).size,
         intentions,
         feel,
+        jottings: jottingRows.map(toJottingDto),
       },
       prevKey: shiftPeriod(type, key, -1),
       nextKey: periodRange(type, next).from <= today ? next : null,

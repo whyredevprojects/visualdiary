@@ -218,7 +218,7 @@ export const coachNotes = sqliteTable(
 );
 
 /**
- * What each note's prompt was built from: the entries and reviews whose
+ * What each note's prompt was built from: the entries, reviews and jottings whose
  * text went into `sent_text`. Deleting or hiding one of them deletes every
  * note built from it (§7.2), not only the note that targets it.
  */
@@ -229,8 +229,8 @@ export const coachNoteSources = sqliteTable(
       .notNull()
       .references(() => coachNotes.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull(),
-    sourceKind: text("source_kind").$type<"entry" | "review">().notNull(),
-    /** entries.id or reviews.id. */
+    sourceKind: text("source_kind").$type<"entry" | "review" | "jotting">().notNull(),
+    /** entries.id, reviews.id or jottings.id. */
     sourceId: text("source_id").notNull(),
   },
   (t) => [
@@ -373,6 +373,29 @@ export const coachCalls = sqliteTable(
   (t) => [index("coach_calls_user_created_idx").on(t.userId, t.createdAt)],
 );
 
+/**
+ * Short timestamped notes made during the day ("jottings"). Raw material for
+ * the evening and weekly reflections; never derived from at write time.
+ */
+export const jottings = sqliteTable(
+  "jottings",
+  {
+    /** Client-generated UUID, so offline saves are idempotent. */
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    /** Journal date at creation (04:00 rollover, settings zone); never recomputed. */
+    date: text("date").notNull(),
+    /** "HH:MM" wall clock at creation. */
+    localTime: text("local_time").notNull(),
+    occurredAt: integer("occurred_at").notNull(),
+    text: text("text").notNull(),
+    private: bool("private"),
+    createdAt: timestamp("created_at"),
+    updatedAt: timestamp("updated_at"),
+  },
+  (t) => [index("jottings_user_date_idx").on(t.userId, t.date, t.occurredAt)],
+);
+
 export type SettingsRow = typeof settings.$inferSelect;
 export type EntryRow = typeof entries.$inferSelect;
 export type ReviewRow = typeof reviews.$inferSelect;
@@ -382,3 +405,4 @@ export type CoachNoteRow = typeof coachNotes.$inferSelect;
 export type ExperimentRow = typeof experiments.$inferSelect;
 export type ThemeRow = typeof themes.$inferSelect;
 export type MemoryRow = typeof memories.$inferSelect;
+export type JottingRow = typeof jottings.$inferSelect;

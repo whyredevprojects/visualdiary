@@ -5,7 +5,7 @@ export default defineConfig({
   // Keep Vite's cache in the root node_modules instead of creating party/node_modules
   cacheDir: '../node_modules/.vite-party',
   test: {
-    root: __dirname,
+    root: import.meta.dirname,
     environment: 'node',
     include: ['**/*.spec.ts'],
     setupFiles: ['./test/setup.ts'],

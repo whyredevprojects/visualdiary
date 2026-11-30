@@ -1,0 +1,62 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tidemark",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    // The React SPA. Unknown paths fall back to index.html so client-side
+    // routing works; /api/* always reaches the Worker first.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "routes": [{ "pattern": "tidemark.yehudardevelopment.com", "custom_domain": true }],
+  // Nudges: every 5 minutes, find users whose next nudge is due.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "d1_databases": [
+    {
+      // Tidemark's own data: entries, reviews, nudges, coach notes.
+      "binding": "DB",
+      "database_name": "tidemark",
+      "database_id": "5f04f1e1-6229-4c3b-92fe-23347beea587",
+      "migrations_dir": "migrations"
+    },
+    {
+      // The shared identity database (users, sessions, passwords) that every
+      // product binds, so one account works everywhere. Its migrations are
+      // owned by apps/sprint-diary; Tidemark never migrates it remotely.
+      "binding": "ACCOUNTS_DB",
+      "database_name": "visualdiary",
+      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
+      "migrations_dir": "../sprint-diary/migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      // Throttles password checks and email-sending auth requests per IP.
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      // Throttles AI coach calls per user (they spend the user's own key).
+      "name": "COACH_RATE_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  "vars": {
+    "BETTER_AUTH_URL": "https://tidemark.yehudardevelopment.com",
+    "EMAIL_FROM": "Tidemark <noreply@email.yehudardevelopment.com>",
+    // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
+    // (whose widget must list the tidemark hostname) is filled in.
+    "TURNSTILE_SITE_KEY": "",
+    "ALLOWED_EMAIL_DOMAINS": ""
+  }
+  // Secrets (created by CI if missing, see scripts/ensure-secrets.mjs):
+  //   BETTER_AUTH_SECRET     signs Tidemark's session cookies
+  //   COACH_KEY_ENCRYPTION_KEY  AES-256-GCM key wrapping users' Anthropic keys
+  //   VAPID_PRIVATE_JWK      Web Push signing key (P-256 JWK)
+  // Set by hand: RESEND_API_KEY (same value as Sprint Diary's).
+}

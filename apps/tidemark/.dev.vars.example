@@ -1,0 +1,14 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-32-random-bytes
+# Public origin of the app; locally the Vite dev server.
+BETTER_AUTH_URL=http://localhost:5174
+# AES-256 key (base64, 32 bytes) that encrypts users' Anthropic keys.
+# Generate with: openssl rand -base64 32
+COACH_KEY_ENCRYPTION_KEY=replace-me-with-32-random-bytes
+# Web Push signing key, a P-256 private JWK on one line. Generate with:
+#   node apps/tidemark/scripts/generate-vapid-jwk.mjs
+# VAPID_PRIVATE_JWK={"kty":"EC","crv":"P-256",...}
+# Optional locally: without it, sign-in emails are printed to the console.
+# RESEND_API_KEY=re_...
+# EMAIL_FROM=Tidemark <tidemark@example.com>

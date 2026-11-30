@@ -1,0 +1,208 @@
+# Tidemark — concept and UX spec (v1)
+
+## 1. Name
+
+**Tidemark** — `tidemark.yehudardevelopment.com`
+Tagline: *A quiet moment at each end of the working day.*
+
+Why: tides come twice a day (morning, evening), the palette is already in the word (sea blue, marsh green), and a tidemark is the line left behind, which is what an entry is.
+
+Runner-ups: **Daymark** (`daymark.`), **Stillpoint** (`stillpoint.`).
+
+## 2. Core concept and principles
+
+Tidemark is a private work journal with a fixed shape: a short look back and one intention at each end of the day, plus a wider review each week and month. Two minutes per entry.
+
+It is:
+- **Personal and private.** No teams, sharing, or manager view. Sprint Diary is the team product.
+- **About work.** Prompts are about how you work, not how you feel about life.
+- **Small.** Three questions. A one-line answer is a complete entry.
+- **Forgiving.** No streaks, scores, badges, or "you missed 3 days".
+
+It is not: a therapy or mental-health app, a habit tracker, a to-do list, a mood tracker, or a free-form notes app.
+
+Design principles: one question on screen at a time; nothing is red; the app goes quiet when you do; AI is a margin note, never the main text.
+
+## 3. Reflection model
+
+### Entry types
+
+| Type | Covers | One per |
+|---|---|---|
+| Morning | look back at the last working day, set today's intention | local date |
+| Evening | look back at today, set tomorrow's direction | local date |
+| Weekly review | Mon–Sun week | ISO week |
+| Monthly review | calendar month | month |
+
+### Prompts (final copy)
+
+**Evening**
+1. What went well today?
+2. What didn't go as you'd hoped?
+3. What will you do differently tomorrow? *(max 200 chars; becomes tomorrow's suggested intention)*
+4. Intention check, shown only if today has an intention: "This morning you set: *{intention}*" with chips **Held to it / Partly / Not today**.
+5. How did today feel? Five unnumbered stones, light to dark, labelled at the ends "Rough" and "Good".
+
+**Morning, short form** (an evening entry exists for the last working day)
+- Read-only card: "Last night you wrote" with the three answers.
+- One field: "Last night you wanted to: *{answer 3}*. Still true for today?" The intention field is prefilled with that answer and editable. Buttons: **Yes, that's today's intention** / edit and **Set intention**.
+
+**Morning, full form** (no evening entry for the last working day)
+1. What went well yesterday?
+2. What didn't go as you'd hoped?
+3. What's one thing you'll do differently today? *(max 200 chars; this is the intention)*
+
+"Yesterday" becomes "on Friday" (or the weekday name) when the previous calendar day was not a working day.
+
+**Weekly review** — shown beneath a collapsed pre-read of the week's entries, intentions, and stones.
+1. What went well this week?
+2. What was hard, or didn't go as you'd hoped?
+3. What pattern do you notice?
+4. What will you do differently next week?
+
+**Monthly review** — pre-read is the month's weekly reviews and "do differently" lines.
+1. What are you glad about from this month?
+2. What weighed on you or held you back?
+3. What did you learn about how you work?
+4. What will you carry into next month, and what will you leave behind?
+
+### Rules
+
+- **Overlap resolved:** evening owns the look back; morning owns the intention. Morning only asks the look-back questions when the evening was skipped. Reason: nobody should answer the same question twice within 15 hours.
+- **One a day is enough.** Morning-only users get the full form each day; evening-only users get everything too. A day counts as "reflected" with either entry.
+- **Today's intention is derived:** the morning intention if present, otherwise the previous working day's evening answer 3. It sits at the top of Today all day.
+- **Required fields:** none individually. An entry saves when at least one text field is non-empty. Chips and stones are always optional. Reason: a blank-field validation error is the opposite of calm.
+- **Limits:** daily text answers 1,000 chars; intention / "do differently" 200; review answers 2,000. The counter appears only in the last 100 characters.
+- **Day boundary:** the local day rolls over at 04:00. An entry written at 01:30 belongs to the previous date. The date is fixed at creation using the user's stored IANA time zone.
+- **Editing and backfill:** daily entries can be created or edited for the current day and the previous 7 days. Older entries are read-only. Backfilled entries (created after their day ended) carry a small "written later" label. Reason: long enough to fix a missed Friday on Monday, short enough that the journal stays an honest record.
+- **Week:** Monday–Sunday. Weekly review opens Friday 12:00 local and stays writable and editable until 14 days after the week ends.
+- **Month:** calendar month. Monthly review opens on the last working day of the month at 12:00 and stays writable and editable until the end of the following month.
+- **Working days:** default Mon–Fri, configurable. They control nudges and the "yesterday" wording only; you can write on any day.
+- **Drafts:** autosaved to the server (debounced) and to local storage while offline. **Done** marks the entry complete. An unfinished draft shows on Today as "Pick up where you left off".
+
+## 4. Notifications and nudges
+
+### Defaults
+
+| Nudge | Default time | On by default |
+|---|---|---|
+| Morning | 08:30, working days | yes |
+| Evening | 17:30, working days | yes |
+| Weekly review | Friday 16:00 (last working day of the week) | yes |
+| Monthly review | last working day of month, 16:00 | yes |
+| Follow-up | 60 min after a morning/evening nudge | yes |
+
+Nothing is sent until the user enables notifications on a device.
+
+### Rules
+
+- A nudge is skipped if that entry is already done or in draft.
+- At most **one** follow-up per nudge, daily entries only. Reviews instead get one repeat on the next working day's morning, folded into the morning nudge.
+- If weekly and monthly fall on the same day, only the monthly is sent; the monthly screen links to the weekly.
+- On review days the evening nudge is sent as normal; the review nudge replaces nothing.
+- **Quiet hours** (default 20:00–07:00): nothing is sent; a follow-up that would land inside them is dropped, not delayed.
+- **Going quiet:** after 5 consecutive working days with no entries, follow-ups stop. After 10, one "still here" message is sent and all nudges pause until the user next opens the app. Reason: an ignored reminder that keeps firing teaches people to revoke permission.
+- **Time zone:** stored as IANA zone, detected at sign-up. If the device zone differs from the stored one, Today shows a banner: "You seem to be in {zone}. Move your nudges to local time?" with **Update** / **Keep {old zone}**. Never changed silently.
+- Times are set in 15-minute steps. The cron runs every 5 minutes and sends to every subscribed device of the user.
+
+### Settings
+
+Per-nudge on/off and time; working days; follow-up on/off; quiet hours; time zone; per-device list with "Turn off on this device"; **Pause all nudges** for 1 week / until a date (for leave).
+
+### Copy
+
+| Nudge | Title | Body |
+|---|---|---|
+| Morning | Good morning | A minute to set today's intention. |
+| Morning (full form) | Good morning | A quick look back at {yesterday}, then one thing for today. |
+| Evening | Winding down | How did today go? Three short questions. |
+| Follow-up | Still here if you'd like | Your {morning/evening} reflection is open. No rush. |
+| Weekly | The week, looking back | Your week is ready to review whenever you are. |
+| Monthly | {Month}, looking back | A wider look at the month, when you have ten minutes. |
+| Going quiet | We'll go quiet for now | Nudges are paused. They start again whenever you come back. |
+
+Clicking opens the matching write screen (`/write/morning`, `/write/evening`, `/review/week/…`, `/review/month/…`), focusing an existing tab if one is open. Signed-out users land there after sign-in.
+
+### When push is unavailable
+
+- **iOS Safari, not installed:** "On iPhone and iPad, nudges need Tidemark on your Home Screen. Tap Share, then Add to Home Screen, open it from there, and turn nudges on." 
+- **Permission denied:** "Notifications are blocked for Tidemark in this browser. You can allow them in your browser's site settings. Until then, Tidemark will simply be here when you open it."
+- **Unsupported browser:** "This browser can't show notifications. Try Tidemark in another browser, or on your phone."
+- **Email fallback:** an opt-in email for weekly and monthly reviews only. Reason: a daily email becomes inbox noise; a weekly one doesn't.
+
+## 5. Information architecture and screens
+
+**Navigation.** Mobile: bottom tab bar with four items, **Today · Journal · Insights · Settings**. Desktop: the same four in a left rail; content is a single centred column, max 640px. Write and review screens are full-screen with no tab bar, just a close (×) control.
+
+| Route | Purpose | Content and states |
+|---|---|---|
+| `/` | Landing, signed-out | Headline, tagline, three-panel explanation (morning / evening / week and month), a sample entry, privacy line, **Start reflecting** and **Sign in**. Signed-in users redirect to `/today`. |
+| `/sign-in`, `/sign-up` | Auth | Email + password or magic link. Banner: "Use your Yehudar Development account — the same one as Sprint Diary." On sign-up: "This account will also work in Sprint Diary." States: magic link sent ("Check your inbox"), invalid/expired link, wrong password. |
+| `/welcome` | Onboarding | See section 8. |
+| `/today` | Home | Date and greeting; today's intention; one primary card chosen by time of day (morning before 12:00 if not done, evening after 15:00, otherwise whichever is still open); secondary card for the other entry; review card when a review window is open. **States:** empty first day ("Your first reflection takes about two minutes."); draft ("Pick up where you left off"); morning done ("Intention set. See you this evening."); both done ("That's today. Rest well."); non-working day (cards present but muted: "A day off. Write if you'd like."); loading (skeleton cards); error ("Couldn't load today. Try again." with retry). |
+| `/write/:type/:date?` | Write or edit morning/evening | One question per step, large serif prompt, autosizing text area, **Next** / **Back**, step dots, **Done** on the last step. Date defaults to today. Completion screen: one calm line plus the optional AI slot, then **Close**. States: saving indicator ("Saved"), offline ("Saved on this device. It will sync when you're back online."), read-only if older than 7 days, save error with retry that never loses text. |
+| `/journal` | Browse | Segmented control **Days · Weeks · Months**. Days: a month calendar (dot per reflected day, tinted by stone) above a reverse-chronological timeline of that month; search box for full-text search. Weeks/Months: list of reviews with first line. Empty: "Nothing here yet. Your entries will gather here." |
+| `/journal/:date` | Day view | Morning and evening entries, intention and outcome, stone, AI note if any. **Edit** within 7 days; **Write this day** if empty and within 7 days; otherwise "Nothing written this day." |
+| `/review/week/:isoWeek` | Weekly review | Pre-read (collapsible: days reflected, intentions with outcomes, each day's "went well" and "didn't go" lines), then the four questions on one scrolling page. States: not yet open ("Opens Friday at noon."), open, done (read view with **Edit**), closed and unwritten ("This week wasn't reviewed."), week with no entries ("No entries this week. You can still write a review."). |
+| `/review/month/:yyyy-mm` | Monthly review | Same pattern; pre-read is the month's weekly reviews and stone trend. |
+| `/insights` | Modest trends | Three cards only: **Rhythm** (12-week grid of reflected days, no streak count), **How days felt** (weekly average stone, line), **Intentions** (held / partly / not, last 4 weeks). Below: AI themes slot. Empty until 5 entries: "A few more entries and patterns will start to show." |
+| `/settings` | Settings | Sections: **Nudges** (section 4), **Time and working days**, **AI coach** (key, on/off, remove), **Your data** (export all as Markdown or JSON; delete all Tidemark data), **Account** (email, password, sign out; note that the account is shared with other Yehudar Development products and deleting Tidemark data does not delete the account). |
+
+Judgement call: reviews use one scrolling page, daily entries use steps. Reason: reviews need the pre-read in view while writing; daily entries benefit from a single focus.
+
+Visual direction: off-white paper background, sage green primary, slate blue secondary, warm grey text; serif for prompts, sans for UI; slow fades (200–300ms), no bounces, no confetti; dark mode as deep blue-green. Respect `prefers-reduced-motion`.
+
+## 6. AI touchpoints (high level)
+
+Off until the user adds their own Anthropic key in Settings. Every AI surface is labelled **Coach · AI**, sits in a visually distinct tinted card, and is generated only on request by default (a setting can make it automatic). Reason: it spends the user's money.
+
+1. **After an entry** (completion screen and day view): **Ask the coach for a thought** returns a short note or one question back.
+2. **Reviews:** **Summarise my week / month** fills the pre-read with a draft summary; the user still writes their own answers.
+3. **Insights:** **Themes** lists recurring patterns across recent entries.
+
+Rules: never blocks saving or navigation; failures show inline as "The coach isn't available right now. Your entry is saved." (invalid key links to Settings); notes can be dismissed or deleted; the coach never writes into the user's own fields. Without a key, the slots are absent, except one dismissible line in Settings and one after the first weekly review: "Want a second perspective? You can add an AI coach in Settings." The Settings section states plainly that entries are sent to Anthropic using the user's key when the coach is used.
+
+## 7. Tone and microcopy
+
+Voice: plain, warm, brief. Second person. Present tense. No exclamation marks, no emoji, no praise for volume ("Great job, 5 days in a row"), no guilt, no clinical language. Missed days are never mentioned unless the user looks. Say what happened and stop.
+
+1. Today, first run: "Your first reflection takes about two minutes."
+2. Morning done: "Intention set. See you this evening."
+3. Evening done: "That's today. Rest well."
+4. Both done on a Friday: "That's the week's last entry. The review is open when you want it."
+5. Returning after a gap: "Welcome back. Start from today."
+6. Journal empty: "Nothing here yet. Your entries will gather here."
+7. Empty day in the past: "Nothing written this day."
+8. Draft: "Pick up where you left off."
+9. Offline: "Saved on this device. It will sync when you're back online."
+10. Weekly review saved: "Week noted. Monday starts fresh."
+11. Nudges paused: "Nudges are paused until {date}. Enjoy the time away."
+12. Delete confirmation: "This removes every Tidemark entry and review, permanently. Your account stays."
+
+## 8. Onboarding (`/welcome`)
+
+Four steps, each skippable, about 60 seconds in total. Progress dots; **Skip for now** on every step.
+
+1. **How it works.** One screen: morning, evening, week, month. **Next**.
+2. **Your day.** Working days (Mon–Fri preselected), morning time (08:30), evening time (17:30), detected time zone with **Change**.
+3. **Nudges.** "Tidemark can nudge you gently at those times. At most one follow-up, and it goes quiet if you do." **Turn on nudges** triggers the browser prompt (never before this tap). Shows the iOS or denied copy from section 4 where relevant.
+4. **AI coach (optional).** One paragraph on what it does and that it uses your own Anthropic key. **Add a key** / **Maybe later**.
+
+Then straight into the first entry, morning or evening by time of day. Existing Yehudar Development accounts signing in for the first time get the same flow, minus account creation.
+
+## 9. Out of scope for v1
+
+Teams or sharing; Sprint Diary data integration; native apps; custom or reorderable prompts; attachments, voice, images; tags and goals/OKR tracking; streaks and gamification; calendar or task integrations; SMS or daily email nudges; quarterly and annual reviews; AI chat as a standalone screen; AI on a platform-paid key; end-to-end encryption; importing from other journals; multi-language.
+
+## 10. Data model sketch
+
+- **User** — shared account (better-auth), not owned by Tidemark.
+- **Settings** (1:1 user) — time zone (IANA), working days, day-rollover hour (fixed 04:00 in v1), per-nudge enabled + local time (morning, evening, weekly, monthly), follow-up enabled, quiet hours start/end, pause-until date, email-review-nudges flag, onboarding completed at, last active at.
+- **Entry** — user, local date, type (morning | evening), form (short | full, morning only), went well, didn't go, do differently / intention, intention outcome (held | partly | not, evening only), feel (1–5, evening only), status (draft | done), backfilled flag, created/updated/completed at. Unique on (user, date, type).
+- **Review** — user, period type (week | month), period key (`2026-W49` / `2026-11`), four answers, status, timestamps. Unique on (user, period type, period key).
+- **PushSubscription** — user, endpoint, keys, device label, created at, last success at, failure count (removed after repeated failures).
+- **NudgeLog** — user, kind (morning | evening | weekly | monthly | follow-up | going-quiet), target date or period, sent at, channel (push | email). Used for idempotency, the one-follow-up cap, and going-quiet logic.
+- **AiCredential** — user, encrypted Anthropic key, coach enabled, auto-generate flag, last validated at. Belongs with the shared account if other products use it.
+- **CoachNote** (hook for the AI design) — user, target (entry | review | insights period), kind (thought | summary | themes), body, model, created at, dismissed at.
+
+Today's intention and all Insights figures are derived from Entry at read time; nothing is denormalised in v1.

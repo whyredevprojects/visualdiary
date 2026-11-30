@@ -1,0 +1,91 @@
+# Yehudar Development work tools
+
+A pnpm monorepo of small work-productivity products that share one account
+system. Each product is its own Cloudflare Worker on its own domain.
+
+| Product                                  | What it is                                                 | Domain                              |
+| ---------------------------------------- | ---------------------------------------------------------- | ----------------------------------- |
+| [Sprint Diary](apps/sprint-diary)        | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
+| [Tidemark](apps/tidemark)                | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`   |
+
+```
+apps/
+  sprint-diary/     Team sprint diary + retro (Worker + React SPA)
+  tidemark/         Daily/weekly/monthly reflection with push nudges and an optional AI coach
+packages/
+  accounts/         The shared account system (better-auth config, identity schema,
+                    auth middleware, email, Turnstile, password hashing)
+docs/tidemark/      Product spec and AI coaching design
+scripts/            CI helpers (secret bootstrap)
+```
+
+## One account, every product
+
+You sign in to each product separately (they're different domains, so they
+can't share a cookie), but it's **the same account**: the same email,
+password and magic-link sign-in work everywhere.
+
+How it works:
+
+- **One identity database.** The tables better-auth owns (`users`,
+  `accounts` (password hashes), `sessions`, `verifications`) live in a single
+  D1 database. Every product's Worker binds it. It's the database Sprint
+  Diary started with, so its migrations live in
+  `apps/sprint-diary/migrations`, and Sprint Diary's tables keep real foreign
+  keys to `users`.
+- **One auth configuration.** `packages/accounts` builds the better-auth
+  instance (`createAccountsAuth`) with the same password hashing (PBKDF2),
+  session rules, magic links, email-domain rules and anti-enumeration
+  behaviour for every product. Each product only supplies its identity DB
+  binding and its name for emails.
+- **Per-product sessions and secrets.** Each Worker runs its own better-auth
+  on its own origin with its own `BETTER_AUTH_SECRET`, so a session cookie
+  for one product is useless on another. Session *rows* are shared, so
+  "reset password" or "sign out everywhere" ends sessions in every product.
+- **Product data stays separate.** Each newer product keeps its own data in
+  its own D1 database (Tidemark: `tidemark`) and refers to users by id. SQLite
+  can't enforce a foreign key across databases, so products scope every
+  query by the signed-in user's id and clean up their own rows when asked.
+- **Signing up in a second product** with an existing email behaves exactly
+  like signing up with any taken email (better-auth's duplicate masking): the
+  follow-up sign-in uses your existing password.
+
+True single sign-on (one sign-in for all products) would need either a
+shared parent-domain cookie or an OAuth/OIDC flow between products. Both are
+possible later; neither is needed for "same account everywhere".
+
+## Development
+
+Requires Node 22.18+ and pnpm 10.
+
+```bash
+pnpm install
+pnpm check        # typecheck + lint + all tests, every package
+```
+
+Per-app instructions (local dev server, migrations, configuration) are in
+each app's README.
+
+## CI and deployment
+
+`.github/workflows/ci.yml` runs typecheck, lint, unit + API tests (inside
+workerd with local D1), builds, and Tidemark's Playwright end-to-end tests.
+On `main` it then deploys each product as its own job: apply D1 migrations,
+create any missing generated secrets, deploy.
+
+**Generated secrets** (`scripts/ensure-secrets.ts`): session-signing secrets,
+Tidemark's AI-key encryption key and its Web Push (VAPID) key are created on
+the first deploy if missing. The value is generated in the CI process
+(`randomBytes(32)`, the same as `openssl rand -base64 32`) and written to
+`wrangler secret put` on stdin, so it's never printed, stored or readable
+again. Existing secrets are never touched, so rotation is a deliberate manual
+`wrangler secret put`. Secrets from other services (`RESEND_API_KEY`) can't be
+generated; CI warns while they're missing.
+
+To turn deploys on, create the `production` environment under the repo's
+**Settings → Environments** with two secrets:
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN`: "Edit Cloudflare Workers" template plus
+  **Account → D1 → Edit**, and for Tidemark's custom domain **Zone → DNS →
+  Edit** on `yehudardevelopment.com`.

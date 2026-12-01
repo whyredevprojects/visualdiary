@@ -1,15 +1,15 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
   inject,
   signal,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { Router } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+} from "@angular/core";
+import { FormsModule } from "@angular/forms";
+import { Router } from "@angular/router";
 
 @Component({
-  selector: 'app-landing',
+  selector: "app-landing",
   imports: [FormsModule],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -95,33 +95,33 @@ import { FormsModule } from '@angular/forms';
   `,
 })
 export class LandingComponent {
-  name = signal(localStorage.getItem('pp-name') ?? '');
-  roomCode = signal('');
+  name = signal(localStorage.getItem("pp-name") ?? "");
+  roomCode = signal("");
 
   private readonly router = inject(Router);
 
   createSession(): void {
     this.saveName();
     const code = this.generateCode();
-    this.router.navigate(['/room', code]);
+    this.router.navigate(["/room", code]);
   }
 
   joinSession(): void {
     this.saveName();
     const code = this.roomCode().trim().toUpperCase();
     if (code) {
-      this.router.navigate(['/room', code]);
+      this.router.navigate(["/room", code]);
     }
   }
 
   private saveName(): void {
     const n = this.name().trim();
-    localStorage.setItem('pp-name', n);
+    localStorage.setItem("pp-name", n);
   }
 
   private generateCode(): string {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    let code = '';
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let code = "";
     for (let i = 0; i < 6; i++) {
       code += chars.charAt(Math.floor(Math.random() * chars.length));
     }

@@ -1,30 +1,30 @@
 import {
-  Component,
-  inject,
-  computed,
-  signal,
-  CUSTOM_ELEMENTS_SCHEMA,
   ChangeDetectionStrategy,
-} from '@angular/core';
-import { BaseChartDirective, provideCharts, withDefaultRegisterables } from 'ng2-charts';
-import { ChartData, ChartOptions } from 'chart.js';
-import { RoomService } from '../../services/room.service';
+  Component,
+  CUSTOM_ELEMENTS_SCHEMA,
+  computed,
+  inject,
+  signal,
+} from "@angular/core";
+import type { ChartData, ChartOptions } from "chart.js";
+import { BaseChartDirective, provideCharts, withDefaultRegisterables } from "ng2-charts";
+import { RoomService } from "../../services/room.service";
 
 const COLORS = [
-  '#2563eb',
-  '#16a34a',
-  '#dc2626',
-  '#d97706',
-  '#7c3aed',
-  '#0891b2',
-  '#be185d',
-  '#65a30d',
-  '#ea580c',
-  '#4338ca',
+  "#2563eb",
+  "#16a34a",
+  "#dc2626",
+  "#d97706",
+  "#7c3aed",
+  "#0891b2",
+  "#be185d",
+  "#65a30d",
+  "#ea580c",
+  "#4338ca",
 ];
 
 @Component({
-  selector: 'app-voting-deviation-chart',
+  selector: "app-voting-deviation-chart",
   imports: [BaseChartDirective],
   providers: [provideCharts(withDefaultRegisterables())],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -85,24 +85,24 @@ export class VotingDeviationChartComponent {
     this.showAvgAbsZ.set(checked);
   }
 
-  readonly chartOptions: ChartOptions<'line'> = {
+  readonly chartOptions: ChartOptions<"line"> = {
     responsive: true,
     spanGaps: false,
     plugins: {
       legend: {
-        position: 'bottom',
+        position: "bottom",
         labels: { font: { size: 12 }, padding: 16 },
       },
       tooltip: {
         callbacks: {
           label: (ctx) => {
             const value = ctx.parsed.y;
-            const label = ctx.dataset.label ?? '';
+            const label = ctx.dataset.label ?? "";
             if (value === null) return `${label}: no vote`;
-            if (label.endsWith('(avg |z|)')) {
+            if (label.endsWith("(avg |z|)")) {
               return `${label}: ${value.toFixed(2)}σ`;
             }
-            const sign = value > 0 ? '+' : '';
+            const sign = value > 0 ? "+" : "";
             return `${label}: ${sign}${value.toFixed(2)}σ`;
           },
         },
@@ -110,26 +110,26 @@ export class VotingDeviationChartComponent {
     },
     scales: {
       x: {
-        title: { display: true, text: 'Issue #', color: '#64748b', font: { size: 11 } },
-        grid: { color: '#f1f5f9' },
-        ticks: { color: '#64748b', font: { size: 11 } },
+        title: { display: true, text: "Issue #", color: "#64748b", font: { size: 11 } },
+        grid: { color: "#f1f5f9" },
+        ticks: { color: "#64748b", font: { size: 11 } },
       },
       y: {
         title: {
           display: true,
-          text: 'Z-score (std deviations from avg)',
-          color: '#64748b',
+          text: "Z-score (std deviations from avg)",
+          color: "#64748b",
           font: { size: 11 },
         },
         grid: {
-          color: (ctx) => (ctx.tick.value === 0 ? '#94a3b8' : '#f1f5f9'),
+          color: (ctx) => (ctx.tick.value === 0 ? "#94a3b8" : "#f1f5f9"),
         },
         ticks: {
-          color: '#64748b',
+          color: "#64748b",
           font: { size: 11 },
           callback: (value) => {
             const n = Number(value);
-            return (n > 0 ? '+' : '') + n;
+            return (n > 0 ? "+" : "") + n;
           },
         },
       },
@@ -138,10 +138,10 @@ export class VotingDeviationChartComponent {
 
   /** Point-voting rounds only; confidence checks have no numbers to chart. */
   readonly pointHistory = computed(() =>
-    this.room.resolvedHistory().filter((e) => e.kind !== 'confidence'),
+    this.room.resolvedHistory().filter((e) => e.kind !== "confidence"),
   );
 
-  readonly chartData = computed((): ChartData<'line'> => {
+  readonly chartData = computed((): ChartData<"line"> => {
     const history = [...this.pointHistory()].reverse();
 
     // Unnamed voters can't be followed across rounds, so they get no line (their votes still
@@ -199,7 +199,7 @@ export class VotingDeviationChartComponent {
           label: playerName,
           data: zScores,
           borderColor: color,
-          backgroundColor: color + '22',
+          backgroundColor: color + "22",
           pointBackgroundColor: color,
           pointRadius: 5,
           pointHoverRadius: 7,
@@ -212,7 +212,7 @@ export class VotingDeviationChartComponent {
           label: `${playerName} (avg |z|)`,
           data: cumulativeMeanAbsZ,
           borderColor: color,
-          backgroundColor: 'transparent',
+          backgroundColor: "transparent",
           pointBackgroundColor: color,
           pointRadius: 3,
           pointHoverRadius: 5,

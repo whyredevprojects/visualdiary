@@ -1,19 +1,19 @@
 import {
   ApplicationRef,
+  ChangeDetectionStrategy,
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
   effect,
   inject,
   input,
-  OnInit,
+  type OnInit,
   signal,
   untracked,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { RoomService } from '../../services/room.service';
+} from "@angular/core";
+import { RoomService } from "../../services/room.service";
 
 @Component({
-  selector: 'app-timer',
+  selector: "app-timer",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <wa-card appearance="filled">
@@ -170,7 +170,7 @@ export class TimerComponent implements OnInit {
   readonly room = inject(RoomService);
   private appRef = inject(ApplicationRef);
 
-  readonly displayTime = signal('1:00');
+  readonly displayTime = signal("1:00");
   readonly isWarning = signal(false);
   readonly isFinished = signal(false);
 
@@ -206,12 +206,12 @@ export class TimerComponent implements OnInit {
     const state = this.room.timerState();
     const endTime = this.room.timerEndTime();
 
-    if (state === 'running' && endTime) {
+    if (state === "running" && endTime) {
       const remaining = Math.max(0, (endTime - Date.now()) / 1000);
       this.formatTime(remaining);
       // Derived each tick, so a restart or extension by another client clears it
       this.isFinished.set(remaining <= 0);
-    } else if (state === 'paused') {
+    } else if (state === "paused") {
       this.isFinished.set(false);
       this.formatTime(this.room.timerRemainingOnPause());
     } else {
@@ -228,7 +228,7 @@ export class TimerComponent implements OnInit {
   private formatTime(seconds: number): void {
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
-    this.displayTime.set(`${m}:${s.toString().padStart(2, '0')}`);
+    this.displayTime.set(`${m}:${s.toString().padStart(2, "0")}`);
     this.isWarning.set(seconds > 0 && seconds <= 10);
   }
 }

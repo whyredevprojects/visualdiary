@@ -1,21 +1,21 @@
-import { vi } from 'vitest';
-import * as Y from 'yjs';
-import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import { vi } from "vitest";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
 import {
-  checkPhase,
-  normaliseCheck,
   type CheckPhase,
   type CheckState,
+  checkPhase,
   type HistoryEntry,
+  normaliseCheck,
   type RoomMode,
-} from '../../src/app/shared/confidence-protocol';
-import { PlanningPoker } from '../server';
-import { flush } from './clock';
-import { FakeConnection } from './fake-partyserver';
-import { FakeStorage } from './fake-storage';
+} from "../../src/app/shared/confidence-protocol";
+import { PlanningPoker } from "../server";
+import { flush } from "./clock";
+import { FakeConnection } from "./fake-partyserver";
+import { FakeStorage } from "./fake-storage";
 
 type ServerArgs = ConstructorParameters<typeof PlanningPoker>;
-type Conn = Parameters<PlanningPoker['onCustomMessage']>[0];
+type Conn = Parameters<PlanningPoker["onCustomMessage"]>[0];
 
 /** Private members of PlanningPoker that the specs observe or stub. */
 export interface ServerInternals {
@@ -45,7 +45,7 @@ export interface PlayerHandle {
   setObserver(v: boolean): Promise<void>;
 }
 
-export type Ownership = 'awareness' | 'hello' | 'both';
+export type Ownership = "awareness" | "hello" | "both";
 
 export interface Harness {
   server: PlanningPoker;
@@ -77,11 +77,11 @@ export async function createHarness(
 ): Promise<Harness> {
   if (opts.now != null) vi.setSystemTime(opts.now);
   const storage = opts.storage ?? new FakeStorage();
-  const ctx = { storage, id: { name: 'planning-poker-TEST01' } };
+  const ctx = { storage, id: { name: "planning-poker-TEST01" } };
   const server = new PlanningPoker(ctx as unknown as ServerArgs[0], {} as ServerArgs[1]);
   const fake = server as unknown as { connections: Map<string, FakeConnection> };
   const doc: Y.Doc = server.document;
-  const session = doc.getMap<unknown>('session');
+  const session = doc.getMap<unknown>("session");
   await server.onStart();
   await flush();
 
@@ -89,19 +89,19 @@ export async function createHarness(
   const addConnection = (id = `conn-${++connSeq}`): FakeConnection => {
     const conn = new FakeConnection(id);
     fake.connections.set(id, conn);
-    server.onConnect(asConn(conn), { request: new Request('http://x') } as Parameters<
-      PlanningPoker['onConnect']
+    server.onConnect(asConn(conn), { request: new Request("http://x") } as Parameters<
+      PlanningPoker["onConnect"]
     >[1]);
     return conn;
   };
 
   const request = async (conn: FakeConnection, msg: object | string): Promise<void> => {
-    await server.onCustomMessage(asConn(conn), typeof msg === 'string' ? msg : JSON.stringify(msg));
+    await server.onCustomMessage(asConn(conn), typeof msg === "string" ? msg : JSON.stringify(msg));
     await flush();
   };
 
   const clientWrite = async (fn: () => void): Promise<void> => {
-    doc.transact(fn, 'client');
+    doc.transact(fn, "client");
     await flush();
   };
 
@@ -112,25 +112,25 @@ export async function createHarness(
     session,
     async seed(v) {
       doc.transact(() => {
-        if (v.mode !== undefined) session.set('mode', v.mode);
-        if (v.storyName !== undefined) session.set('storyName', v.storyName);
-        if (v.itemUrl !== undefined) session.set('itemUrl', v.itemUrl);
-        if (v.check !== undefined) session.set('check', v.check);
+        if (v.mode !== undefined) session.set("mode", v.mode);
+        if (v.storyName !== undefined) session.set("storyName", v.storyName);
+        if (v.itemUrl !== undefined) session.set("itemUrl", v.itemUrl);
+        if (v.check !== undefined) session.set("check", v.check);
         if (v.confidence) {
-          const map = doc.getMap<number>('confidence');
+          const map = doc.getMap<number>("confidence");
           for (const [k, round] of Object.entries(v.confidence)) map.set(k, round);
         }
-        if (v.history) doc.getArray<HistoryEntry>('history').push(v.history);
-      }, 'seed');
+        if (v.history) doc.getArray<HistoryEntry>("history").push(v.history);
+      }, "seed");
       await flush();
     },
     addConnection,
-    async addPlayer(peerId, name, { observer, ownership = 'awareness' } = {}) {
+    async addPlayer(peerId, name, { observer, ownership = "awareness" } = {}) {
       const conn = addConnection();
       const clientDoc = new Y.Doc();
       const aw = new Awareness(clientDoc);
       clearInterval(aw._checkInterval);
-      const origin = ownership === 'hello' ? null : conn;
+      const origin = ownership === "hello" ? null : conn;
       const push = (): void =>
         applyAwarenessUpdate(
           server.document.awareness,
@@ -139,8 +139,8 @@ export async function createHarness(
         );
       aw.setLocalState({ peerId, name, observer });
       push();
-      if (ownership !== 'awareness') {
-        await request(conn, { type: 'hello', clientId: clientDoc.clientID });
+      if (ownership !== "awareness") {
+        await request(conn, { type: "hello", clientId: clientDoc.clientID });
       }
       await flush();
       return {
@@ -156,26 +156,26 @@ export async function createHarness(
     async disconnect(conn) {
       conn.readyState = 3;
       fake.connections.delete(conn.id);
-      server.onClose(asConn(conn), 1000, '', true);
+      server.onClose(asConn(conn), 1000, "", true);
       await flush();
     },
     clientWrite,
     setConfident: (peerId, round) =>
-      clientWrite(() => doc.getMap<number>('confidence').set(peerId, round)),
+      clientWrite(() => doc.getMap<number>("confidence").set(peerId, round)),
     request,
     async fireAlarm() {
       storage.alarm = null;
       await server.onAlarm();
       await flush();
     },
-    check: () => normaliseCheck(session.get('check')),
+    check: () => normaliseCheck(session.get("check")),
     phase: () =>
       checkPhase(
-        session.get('mode') === 'confidence' ? 'confidence' : 'points',
-        normaliseCheck(session.get('check')),
+        session.get("mode") === "confidence" ? "confidence" : "points",
+        normaliseCheck(session.get("check")),
       ),
-    history: () => doc.getArray<HistoryEntry>('history').toArray(),
-    confidence: () => doc.getMap<unknown>('confidence').toJSON(),
+    history: () => doc.getArray<HistoryEntry>("history").toArray(),
+    confidence: () => doc.getMap<unknown>("confidence").toJSON(),
     advanceTo: (t) => vi.setSystemTime(t),
   };
   return h;

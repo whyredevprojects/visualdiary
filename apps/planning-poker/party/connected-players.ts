@@ -1,9 +1,9 @@
-import { isFiniteNumber, isRecord } from '../src/app/shared/confidence-protocol';
+import { isFiniteNumber, isRecord } from "../src/app/shared/confidence-protocol";
 
 /** Connection state key holding the awareness clientID the client announced in `hello`. */
-export const CLIENT_ID_KEY = 'ppClientId';
+export const CLIENT_ID_KEY = "ppClientId";
 /** Connection state key where y-partyserver records the awareness clientIDs a connection owns. */
-const AWARENESS_IDS_KEY = '__ypsAwarenessIds';
+const AWARENESS_IDS_KEY = "__ypsAwarenessIds";
 
 /** The parts of a partyserver `Connection` that `connectedPlayers` reads. */
 export interface ConnectionLike {
@@ -28,7 +28,7 @@ export function connectedPlayers(
     if (conn.readyState !== 1 /* OPEN */) continue;
     const state = isRecord(conn.state) ? conn.state : {};
     const ids = state[AWARENESS_IDS_KEY];
-    if (Array.isArray(ids)) ids.forEach((id) => typeof id === 'number' && liveIds.add(id));
+    if (Array.isArray(ids)) ids.forEach((id) => typeof id === "number" && liveIds.add(id));
     const hello = state[CLIENT_ID_KEY];
     if (isFiniteNumber(hello)) liveIds.add(hello);
   }
@@ -37,10 +37,10 @@ export function connectedPlayers(
   awarenessStates.forEach((value, clientId) => {
     if (!liveIds.has(clientId)) return;
     const state = isRecord(value) ? value : {};
-    const peerId = state['peerId'];
-    const name = state['name'];
-    if (typeof peerId !== 'string' || typeof name !== 'string') return;
-    if (state['observer']) observers.add(peerId);
+    const peerId = state["peerId"];
+    const name = state["name"];
+    if (typeof peerId !== "string" || typeof name !== "string") return;
+    if (state["observer"]) observers.add(peerId);
     else players.set(peerId, name);
   });
   // A peer observing in any tab doesn't count

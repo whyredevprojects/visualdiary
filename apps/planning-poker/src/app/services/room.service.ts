@@ -1,38 +1,38 @@
-import { Injectable, InjectionToken, signal, computed, DestroyRef, inject } from '@angular/core';
-import * as Y from 'yjs';
-import YProvider from 'y-partyserver/provider';
-import type { Awareness } from 'y-protocols/awareness';
-import { environment } from '../../environments/environment';
+import { computed, DestroyRef, Injectable, InjectionToken, inject, signal } from "@angular/core";
+import YProvider from "y-partyserver/provider";
+import type { Awareness } from "y-protocols/awareness";
+import * as Y from "yjs";
+import { environment } from "../../environments/environment";
 import {
   CHECK_KEY,
-  CONFIDENCE_MAP,
-  ITEM_URL_KEY,
-  MODE_KEY,
-  checkPhase,
-  normaliseCheck,
-  parseServerMessage,
   type CheckAction,
   type CheckState,
   type ClientMessage,
+  CONFIDENCE_MAP,
+  checkPhase,
   type HistoryEntry,
+  ITEM_URL_KEY,
+  MODE_KEY,
+  normaliseCheck,
+  parseServerMessage,
   type RoomMode,
-} from '../shared/confidence-protocol';
+} from "../shared/confidence-protocol";
 import {
   confidencePlayers,
   confidentIdsForRound,
+  type Player,
   pointPlayers,
   resolveHistory,
-  type Player,
-} from './room-logic';
+} from "./room-logic";
 
-export type { Player } from './room-logic';
+export type { Player } from "./room-logic";
 
 /** The parts of y-partyserver's `YProvider` that RoomService uses. */
 export interface ProviderLike {
   readonly awareness: Awareness;
-  on(event: 'status', cb: (e: { status: string }) => void): void;
-  on(event: 'synced', cb: (synced: boolean) => void): void;
-  on(event: 'custom-message', cb: (raw: string) => void): void;
+  on(event: "status", cb: (e: { status: string }) => void): void;
+  on(event: "synced", cb: (synced: boolean) => void): void;
+  on(event: "custom-message", cb: (raw: string) => void): void;
   sendMessage(msg: string): void;
   destroy(): void;
 }
@@ -45,8 +45,8 @@ export type YProviderFactory = (
 ) => ProviderLike;
 
 /** Creates the realtime provider; tests swap in a fake that opens no WebSocket. */
-export const Y_PROVIDER_FACTORY = new InjectionToken<YProviderFactory>('Y_PROVIDER_FACTORY', {
-  providedIn: 'root',
+export const Y_PROVIDER_FACTORY = new InjectionToken<YProviderFactory>("Y_PROVIDER_FACTORY", {
+  providedIn: "root",
   factory: () => (host, room, doc, opts) => new YProvider(host, room, doc, opts),
 });
 
@@ -57,32 +57,32 @@ export type {
   CheckState,
   HistoryEntry,
   RoomMode,
-} from '../shared/confidence-protocol';
-export { CHECK_DURATION_MS } from '../shared/confidence-protocol';
+} from "../shared/confidence-protocol";
+export { CHECK_DURATION_MS } from "../shared/confidence-protocol";
 
-@Injectable({ providedIn: 'root' })
+@Injectable({ providedIn: "root" })
 export class RoomService {
   private doc: Y.Doc | null = null;
   private provider: ProviderLike | null = null;
   private destroyRef = inject(DestroyRef);
   private createProvider = inject(Y_PROVIDER_FACTORY);
 
-  readonly storyName = signal('');
-  readonly phase = signal<'voting' | 'revealed'>('voting');
+  readonly storyName = signal("");
+  readonly phase = signal<"voting" | "revealed">("voting");
   readonly votes = signal<Record<string, string>>({});
   private readonly players = signal<Player[]>([]);
   /** peerId → last known display name, persisted in Yjs so departed voters stay labeled. */
   private readonly peerNames = signal<Record<string, string>>({});
   readonly timerDuration = signal(60);
   readonly timerEndTime = signal<number | null>(null);
-  readonly timerState = signal<'idle' | 'running' | 'paused'>('idle');
+  readonly timerState = signal<"idle" | "running" | "paused">("idle");
   readonly timerRemainingOnPause = signal(0);
   readonly timerVisible = signal(false);
 
   // --- Confidence check state (mirrored from the doc; `mode`/`check` are server-written) ---
   /** Missing in the doc (older rooms) = point voting. */
-  readonly mode = signal<RoomMode>('points');
-  readonly itemUrl = signal('');
+  readonly mode = signal<RoomMode>("points");
+  readonly itemUrl = signal("");
   private readonly check = signal<CheckState | null>(null);
   readonly checkRound = computed(() => this.check()?.round ?? 0);
   /** Server-clock start of the current round. */
@@ -101,7 +101,7 @@ export class RoomService {
   readonly joinedMidCheck = signal(false);
   /** The current round as this tab first saw it (see `trackMidCheckJoin`). */
   private midCheckSeen: SeenCheck | null = null;
-  private roomCode = '';
+  private roomCode = "";
 
   /** peerIds confident in the current round (values from older rounds are ignored). */
   readonly confidentIds = computed(() =>
@@ -109,7 +109,7 @@ export class RoomService {
   );
 
   readonly uniquePlayers = computed(() =>
-    this.mode() === 'confidence' ? this.confidencePlayers() : this.pointPlayers(),
+    this.mode() === "confidence" ? this.confidencePlayers() : this.pointPlayers(),
   );
 
   /** Point voting: deduped by name, keeping departed voters until the round is cleared. */
@@ -132,7 +132,7 @@ export class RoomService {
   );
   readonly amConfident = computed(() => this.confidentIds().has(this.myPeerId()));
   private readonly history = signal<HistoryEntry[]>([]);
-  readonly myPeerId = signal('');
+  readonly myPeerId = signal("");
   readonly connected = signal(false);
   /**
    * The server has sent its clock (`time`), so it handles confidence-check requests. A Worker
@@ -167,25 +167,25 @@ export class RoomService {
       environment.partyHost,
       `planning-poker-${roomCode}`,
       this.doc,
-      { party: 'planning-poker' },
+      { party: "planning-poker" },
     );
-    this.provider.on('status', ({ status }: { status: string }) => {
-      this.connected.set(status === 'connected');
-      if (status === 'connected' && this.doc) {
-        this.send({ type: 'hello', clientId: this.doc.clientID });
+    this.provider.on("status", ({ status }: { status: string }) => {
+      this.connected.set(status === "connected");
+      if (status === "connected" && this.doc) {
+        this.send({ type: "hello", clientId: this.doc.clientID });
       }
     });
-    this.provider.on('synced', (isSynced: boolean) => {
+    this.provider.on("synced", (isSynced: boolean) => {
       // A current server sends `time` on connect, ahead of the sync reply
       if (isSynced) this.serverOutdated.set(!this.serverReady());
       if (!isSynced || synced) return;
       synced = true;
       initSession();
     });
-    this.provider.on('custom-message', (raw: string) => this.onServerMessage(raw));
+    this.provider.on("custom-message", (raw: string) => this.onServerMessage(raw));
 
     // Set awareness
-    const savedObserver = localStorage.getItem('pp-observer') === 'true';
+    const savedObserver = localStorage.getItem("pp-observer") === "true";
     this.isObserver.set(savedObserver);
     this.provider.awareness.setLocalState({
       name: playerName,
@@ -193,10 +193,10 @@ export class RoomService {
       observer: savedObserver || undefined,
     });
 
-    const sessionMap = this.doc.getMap('session');
-    const votesMap = this.doc.getMap('votes');
-    const namesMap = this.doc.getMap<string>('names');
-    const historyArray = this.doc.getArray<HistoryEntry>('history');
+    const sessionMap = this.doc.getMap("session");
+    const votesMap = this.doc.getMap("votes");
+    const namesMap = this.doc.getMap<string>("names");
+    const historyArray = this.doc.getArray<HistoryEntry>("history");
     const confidenceMap = this.doc.getMap<number>(CONFIDENCE_MAP);
 
     // Initialize session if empty. Only after the first sync: writing defaults into the empty
@@ -207,37 +207,37 @@ export class RoomService {
         if (namesMap.get(peerId) !== playerName) {
           namesMap.set(peerId, playerName);
         }
-        if (!sessionMap.has('phase')) {
-          sessionMap.set('phase', 'voting');
+        if (!sessionMap.has("phase")) {
+          sessionMap.set("phase", "voting");
         }
-        if (!sessionMap.has('storyName')) {
-          sessionMap.set('storyName', '');
+        if (!sessionMap.has("storyName")) {
+          sessionMap.set("storyName", "");
         }
-        if (!sessionMap.has('timerDuration')) {
-          sessionMap.set('timerDuration', 60);
+        if (!sessionMap.has("timerDuration")) {
+          sessionMap.set("timerDuration", 60);
         }
-        if (!sessionMap.has('timerState')) {
-          sessionMap.set('timerState', 'idle');
+        if (!sessionMap.has("timerState")) {
+          sessionMap.set("timerState", "idle");
         }
-        if (!sessionMap.has('timerVisible')) {
-          sessionMap.set('timerVisible', false);
+        if (!sessionMap.has("timerVisible")) {
+          sessionMap.set("timerVisible", false);
         }
       });
     };
 
     // Observe session map
     const syncSession = () => {
-      this.storyName.set((sessionMap.get('storyName') as string) ?? '');
-      this.phase.set((sessionMap.get('phase') as 'voting' | 'revealed') ?? 'voting');
-      this.timerDuration.set((sessionMap.get('timerDuration') as number) ?? 60);
-      this.timerEndTime.set((sessionMap.get('timerEndTime') as number) ?? null);
+      this.storyName.set((sessionMap.get("storyName") as string) ?? "");
+      this.phase.set((sessionMap.get("phase") as "voting" | "revealed") ?? "voting");
+      this.timerDuration.set((sessionMap.get("timerDuration") as number) ?? 60);
+      this.timerEndTime.set((sessionMap.get("timerEndTime") as number) ?? null);
       this.timerState.set(
-        (sessionMap.get('timerState') as 'idle' | 'running' | 'paused') ?? 'idle',
+        (sessionMap.get("timerState") as "idle" | "running" | "paused") ?? "idle",
       );
-      this.timerRemainingOnPause.set((sessionMap.get('timerRemainingOnPause') as number) ?? 0);
-      this.timerVisible.set((sessionMap.get('timerVisible') as boolean) ?? false);
-      this.mode.set(sessionMap.get(MODE_KEY) === 'confidence' ? 'confidence' : 'points');
-      this.itemUrl.set((sessionMap.get(ITEM_URL_KEY) as string) ?? '');
+      this.timerRemainingOnPause.set((sessionMap.get("timerRemainingOnPause") as number) ?? 0);
+      this.timerVisible.set((sessionMap.get("timerVisible") as boolean) ?? false);
+      this.mode.set(sessionMap.get(MODE_KEY) === "confidence" ? "confidence" : "points");
+      this.itemUrl.set((sessionMap.get(ITEM_URL_KEY) as string) ?? "");
       this.check.set(sessionMap.has(CHECK_KEY) ? normaliseCheck(sessionMap.get(CHECK_KEY)) : null);
       this.trackMidCheckJoin(!synced);
     };
@@ -281,17 +281,17 @@ export class RoomService {
       const states = this.provider!.awareness.getStates();
       const playerList: Player[] = [];
       states.forEach((state: Record<string, unknown>) => {
-        if (state?.['name'] && state?.['peerId']) {
+        if (state?.["name"] && state?.["peerId"]) {
           playerList.push({
-            name: state['name'] as string,
-            peerId: state['peerId'] as string,
-            observer: !!state['observer'],
+            name: state["name"] as string,
+            peerId: state["peerId"] as string,
+            observer: !!state["observer"],
           });
         }
       });
       this.players.set(playerList);
     };
-    this.provider.awareness.on('change', syncPlayers);
+    this.provider.awareness.on("change", syncPlayers);
     syncPlayers();
 
     this.destroyRef.onDestroy(() => this.disconnect());
@@ -314,15 +314,15 @@ export class RoomService {
     this.peerNames.set({});
     this.votes.set({});
     this.history.set([]);
-    this.phase.set('voting');
-    this.storyName.set('');
+    this.phase.set("voting");
+    this.storyName.set("");
     this.timerDuration.set(60);
     this.timerEndTime.set(null);
-    this.timerState.set('idle');
+    this.timerState.set("idle");
     this.timerRemainingOnPause.set(0);
     this.timerVisible.set(false);
-    this.mode.set('points');
-    this.itemUrl.set('');
+    this.mode.set("points");
+    this.itemUrl.set("");
     this.check.set(null);
     this.confidenceRaw.set({});
     this.serverOffset.set(0);
@@ -338,32 +338,32 @@ export class RoomService {
     const next = !this.isObserver();
     this.isObserver.set(next);
     if (next) {
-      localStorage.setItem('pp-observer', 'true');
+      localStorage.setItem("pp-observer", "true");
     } else {
-      localStorage.removeItem('pp-observer');
+      localStorage.removeItem("pp-observer");
     }
     const current = this.provider.awareness.getLocalState() ?? {};
     this.provider.awareness.setLocalState({ ...current, observer: next || undefined });
     if (next) {
       // Remove any existing vote when becoming an observer
-      this.doc?.getMap('votes').delete(this.myPeerId());
+      this.doc?.getMap("votes").delete(this.myPeerId());
       this.doc?.getMap(CONFIDENCE_MAP).delete(this.myPeerId());
     }
   }
 
   vote(value: string): void {
-    this.doc?.getMap('votes').set(this.myPeerId(), value);
+    this.doc?.getMap("votes").set(this.myPeerId(), value);
   }
 
   clearVote(): void {
-    this.doc?.getMap('votes').delete(this.myPeerId());
+    this.doc?.getMap("votes").delete(this.myPeerId());
   }
 
   revealVotes(): void {
     if (!this.doc) return;
-    const sessionMap = this.doc.getMap('session');
-    const votesMap = this.doc.getMap('votes');
-    const historyArray = this.doc.getArray<HistoryEntry>('history');
+    const sessionMap = this.doc.getMap("session");
+    const votesMap = this.doc.getMap("votes");
+    const historyArray = this.doc.getArray<HistoryEntry>("history");
 
     const playerNames: Record<string, string> = {};
     votesMap.forEach((_, peerId) => {
@@ -382,20 +382,20 @@ export class RoomService {
     this.doc.transact(() => {
       historyArray.insert(0, [
         {
-          story: (sessionMap.get('storyName') as string) || '',
+          story: (sessionMap.get("storyName") as string) || "",
           timestamp: Date.now(),
           votes: currentVotes,
           players: playerNames,
         },
       ]);
-      sessionMap.set('phase', 'revealed');
+      sessionMap.set("phase", "revealed");
     });
     this.resetTimer();
   }
 
   updateHistoryStory(timestamp: number, newStory: string): void {
     if (!this.doc) return;
-    const historyArray = this.doc.getArray<HistoryEntry>('history');
+    const historyArray = this.doc.getArray<HistoryEntry>("history");
     const entries = historyArray.toArray();
     const index = entries.findIndex((e) => e.timestamp === timestamp);
     if (index === -1) return;
@@ -408,7 +408,7 @@ export class RoomService {
 
   deleteHistoryEntry(timestamp: number): void {
     if (!this.doc) return;
-    const historyArray = this.doc.getArray<HistoryEntry>('history');
+    const historyArray = this.doc.getArray<HistoryEntry>("history");
     const index = historyArray.toArray().findIndex((e) => e.timestamp === timestamp);
     if (index === -1) return;
     this.doc.transact(() => historyArray.delete(index, 1));
@@ -417,18 +417,18 @@ export class RoomService {
   resetRound(): void {
     if (!this.doc) return;
     this.doc.transact(() => {
-      const votesMap = this.doc!.getMap('votes');
+      const votesMap = this.doc!.getMap("votes");
       const keys = Array.from(votesMap.keys());
       keys.forEach((k) => votesMap.delete(k));
-      this.doc!.getMap('session').set('phase', 'voting');
+      this.doc!.getMap("session").set("phase", "voting");
     });
     this.resetTimer();
   }
 
   newRound(): void {
     if (!this.doc) return;
-    const sessionMap = this.doc.getMap('session');
-    const votesMap = this.doc.getMap('votes');
+    const sessionMap = this.doc.getMap("session");
+    const votesMap = this.doc.getMap("votes");
 
     this.doc.transact(() => {
       // Clear votes
@@ -436,30 +436,30 @@ export class RoomService {
       keys.forEach((k) => votesMap.delete(k));
 
       // Reset
-      sessionMap.set('phase', 'voting');
-      sessionMap.set('storyName', '');
+      sessionMap.set("phase", "voting");
+      sessionMap.set("storyName", "");
     });
     this.resetTimer();
   }
 
   updateStoryName(name: string): void {
-    this.doc?.getMap('session').set('storyName', name);
+    this.doc?.getMap("session").set("storyName", name);
   }
 
   toggleTimerVisible(): void {
     if (!this.doc) return;
-    this.doc.getMap('session').set('timerVisible', !this.timerVisible());
+    this.doc.getMap("session").set("timerVisible", !this.timerVisible());
   }
 
   startTimer(): void {
     if (!this.doc) return;
-    const sessionMap = this.doc.getMap('session');
+    const sessionMap = this.doc.getMap("session");
     const remaining =
-      this.timerState() === 'paused' ? this.timerRemainingOnPause() : this.timerDuration();
+      this.timerState() === "paused" ? this.timerRemainingOnPause() : this.timerDuration();
     this.doc.transact(() => {
-      sessionMap.set('timerEndTime', Date.now() + remaining * 1000);
-      sessionMap.set('timerState', 'running');
-      sessionMap.set('timerRemainingOnPause', 0);
+      sessionMap.set("timerEndTime", Date.now() + remaining * 1000);
+      sessionMap.set("timerState", "running");
+      sessionMap.set("timerRemainingOnPause", 0);
     });
   }
 
@@ -468,40 +468,40 @@ export class RoomService {
     const endTime = this.timerEndTime();
     if (!endTime) return;
     const remaining = Math.max(0, (endTime - Date.now()) / 1000);
-    const sessionMap = this.doc.getMap('session');
+    const sessionMap = this.doc.getMap("session");
     this.doc.transact(() => {
-      sessionMap.set('timerState', 'paused');
-      sessionMap.set('timerRemainingOnPause', remaining);
-      sessionMap.set('timerEndTime', null);
+      sessionMap.set("timerState", "paused");
+      sessionMap.set("timerRemainingOnPause", remaining);
+      sessionMap.set("timerEndTime", null);
     });
   }
 
   resetTimer(): void {
     if (!this.doc) return;
-    const sessionMap = this.doc.getMap('session');
+    const sessionMap = this.doc.getMap("session");
     this.doc.transact(() => {
-      sessionMap.set('timerState', 'idle');
-      sessionMap.set('timerEndTime', null);
-      sessionMap.set('timerRemainingOnPause', 0);
+      sessionMap.set("timerState", "idle");
+      sessionMap.set("timerEndTime", null);
+      sessionMap.set("timerRemainingOnPause", 0);
     });
   }
 
   adjustDuration(delta: number): void {
     if (!this.doc) return;
-    const sessionMap = this.doc.getMap('session');
+    const sessionMap = this.doc.getMap("session");
     const newDuration = Math.max(10, this.timerDuration() + delta);
     // Shift the countdown by what the duration actually changed, not the requested delta
     const applied = newDuration - this.timerDuration();
     this.doc.transact(() => {
-      sessionMap.set('timerDuration', newDuration);
-      if (this.timerState() === 'running') {
+      sessionMap.set("timerDuration", newDuration);
+      if (this.timerState() === "running") {
         const endTime = this.timerEndTime();
         if (endTime) {
-          sessionMap.set('timerEndTime', endTime + applied * 1000);
+          sessionMap.set("timerEndTime", endTime + applied * 1000);
         }
-      } else if (this.timerState() === 'paused') {
+      } else if (this.timerState() === "paused") {
         sessionMap.set(
-          'timerRemainingOnPause',
+          "timerRemainingOnPause",
           Math.max(0, this.timerRemainingOnPause() + applied),
         );
       }
@@ -518,40 +518,40 @@ export class RoomService {
   }
 
   setMode(mode: RoomMode): void {
-    if (mode === this.mode() || this.checkPhase() === 'checking') return;
-    this.send({ type: 'mode', mode, round: this.checkRound() });
+    if (mode === this.mode() || this.checkPhase() === "checking") return;
+    this.send({ type: "mode", mode, round: this.checkRound() });
   }
 
   updateItemUrl(url: string): void {
-    this.doc?.getMap('session').set(ITEM_URL_KEY, url);
+    this.doc?.getMap("session").set(ITEM_URL_KEY, url);
   }
 
   /** Starts (or restarts) the check for the current item. */
   startCheck(): void {
-    this.sendCheck('start');
+    this.sendCheck("start");
   }
 
   /** Abandons the running check without recording it. */
   cancelCheck(): void {
-    this.sendCheck('cancel');
+    this.sendCheck("cancel");
   }
 
   /** Records an unresolved (paused) item as not confident and moves on. */
   skipItem(): void {
-    if (this.checkPhase() !== 'paused' || !this.sendCheck('skip')) return;
-    this.skipNotice.set('Skipped. Recorded as not confident.');
+    if (this.checkPhase() !== "paused" || !this.sendCheck("skip")) return;
+    this.skipNotice.set("Skipped. Recorded as not confident.");
     if (this.skipNoticeTimer) clearTimeout(this.skipNoticeTimer);
     this.skipNoticeTimer = setTimeout(() => this.skipNotice.set(null), 4000);
   }
 
   /** Clears the confirmed item so the next one can be set up. */
   nextItem(): void {
-    this.sendCheck('next');
+    this.sendCheck("next");
   }
 
   setConfident(confident: boolean): void {
     if (!this.doc || !this.connected() || this.isObserver()) return;
-    if (this.checkPhase() !== 'checking') return;
+    if (this.checkPhase() !== "checking") return;
     const confidenceMap = this.doc.getMap<number>(CONFIDENCE_MAP);
     if (confident) {
       confidenceMap.set(this.myPeerId(), this.checkRound());
@@ -561,7 +561,7 @@ export class RoomService {
   }
 
   private sendCheck(action: CheckAction): boolean {
-    return this.send({ type: 'check', action, round: this.checkRound() });
+    return this.send({ type: "check", action, round: this.checkRound() });
   }
 
   /** Sends a request to the server; returns false (and does nothing) while disconnected. */
@@ -577,7 +577,7 @@ export class RoomService {
 
   private onServerMessage(raw: string): void {
     const msg = parseServerMessage(raw);
-    if (msg?.type === 'time') {
+    if (msg?.type === "time") {
       // Ignores one-way latency (tens of ms), which is fine for a 1-minute countdown
       this.serverOffset.set(msg.now - Date.now());
       this.serverReady.set(true);
@@ -590,7 +590,7 @@ export class RoomService {
    * already running, i.e. joined mid-check rather than being there when it started.
    */
   private trackMidCheckJoin(initialLoad: boolean): void {
-    if (this.checkPhase() !== 'checking') {
+    if (this.checkPhase() !== "checking") {
       this.joinedMidCheck.set(false);
       return;
     }
@@ -611,7 +611,7 @@ export class RoomService {
   }
 
   private getOrCreatePeerId(): string {
-    const key = 'pp-peer-id';
+    const key = "pp-peer-id";
     let id = localStorage.getItem(key);
     if (!id) {
       id = crypto.randomUUID();
@@ -629,10 +629,10 @@ interface SeenCheck {
 /** Reads this tab's stored record of a check round; null if missing, corrupt or unreadable. */
 function readSeenCheck(key: string): SeenCheck | null {
   try {
-    const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    if (typeof raw !== 'object' || raw === null) return null;
+    const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (typeof raw !== "object" || raw === null) return null;
     const { round, mid } = raw as Record<string, unknown>;
-    if (typeof round !== 'number') return null;
+    if (typeof round !== "number") return null;
     // A record without a valid `mid` still means this tab saw the round, so no hint
     return { round, mid: mid === true };
   } catch {

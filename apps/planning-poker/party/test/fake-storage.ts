@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { vi } from "vitest";
 
 /** In-memory stand-in for the parts of DurableObjectStorage the server uses. */
 export class FakeStorage {

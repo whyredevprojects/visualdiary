@@ -1,30 +1,30 @@
-import { routePartykitRequest, type Connection, type ConnectionContext } from 'partyserver';
-import { YServer } from 'y-partyserver';
-import * as Y from 'yjs';
+import { type Connection, type ConnectionContext, routePartykitRequest } from "partyserver";
+import { YServer } from "y-partyserver";
+import * as Y from "yjs";
 import {
   CHECK_DURATION_MS,
   CHECK_KEY,
+  type CheckState,
   CONFIDENCE_MAP,
-  ITEM_URL_KEY,
-  MODE_KEY,
   checkPhase,
+  type HistoryEntry,
+  ITEM_URL_KEY,
   isRecord,
+  MODE_KEY,
   normaliseCheck,
   parseClientMessage,
-  type CheckState,
-  type HistoryEntry,
   type RoomMode,
   type ServerMessage,
-} from '../src/app/shared/confidence-protocol';
-import { CLIENT_ID_KEY, connectedPlayers } from './connected-players';
+} from "../src/app/shared/confidence-protocol";
+import { CLIENT_ID_KEY, connectedPlayers } from "./connected-players";
 
 interface Env {
   PlanningPoker: DurableObjectNamespace<PlanningPoker>;
 }
 
-const SNAPSHOT_KEY = 'snapshot';
+const SNAPSHOT_KEY = "snapshot";
 /** Transaction origin for the server's own writes (so they don't re-trigger evaluation). */
-const SERVER_ORIGIN = 'planning-poker-server';
+const SERVER_ORIGIN = "planning-poker-server";
 
 // One Durable Object per room. The Yjs doc lives in memory while clients are
 // connected; a full-state snapshot is written to the DO's own storage so the
@@ -59,11 +59,11 @@ export class PlanningPoker extends YServer<Env> {
 
   override async onStart(): Promise<void> {
     await super.onStart();
-    this.document.on('update', (_update: Uint8Array, origin: unknown) => {
+    this.document.on("update", (_update: Uint8Array, origin: unknown) => {
       if (origin !== SERVER_ORIGIN) this.queueEvaluate();
     });
     // Fires when players join, leave (connection closed) or toggle observer
-    this.document.awareness.on('change', () => this.queueEvaluate());
+    this.document.awareness.on("change", () => this.queueEvaluate());
     // A check may have been running when the DO was evicted: make sure its deadline fires
     this.queueEvaluate();
   }
@@ -87,7 +87,7 @@ export class PlanningPoker extends YServer<Env> {
   override async onCustomMessage(conn: Connection, raw: string): Promise<void> {
     try {
       const msg = parseClientMessage(raw);
-      if (msg?.type === 'hello') {
+      if (msg?.type === "hello") {
         // Remember which awareness client this connection is (see connectedPlayers)
         const clientId = msg.clientId;
         conn.setState((prev: unknown) => ({
@@ -102,20 +102,20 @@ export class PlanningPoker extends YServer<Env> {
         // arrives after someone restarted) must not act on a newer round.
         if (msg.round !== this.readCheck().round) {
           // ignore
-        } else if (msg.type === 'mode') {
+        } else if (msg.type === "mode") {
           this.setMode(msg.mode);
         } else {
           switch (msg.action) {
-            case 'start':
+            case "start":
               await this.startCheck();
               break;
-            case 'cancel':
+            case "cancel":
               this.cancelCheck();
               break;
-            case 'skip':
+            case "skip":
               this.skipItem();
               break;
-            case 'next':
+            case "next":
               this.nextItem();
               break;
           }
@@ -124,7 +124,7 @@ export class PlanningPoker extends YServer<Env> {
       // Reply with the server clock so the client can refresh its offset estimate
       this.sendTime(conn);
     } catch (err) {
-      console.error('custom message failed', err);
+      console.error("custom message failed", err);
     }
   }
 
@@ -132,7 +132,7 @@ export class PlanningPoker extends YServer<Env> {
     try {
       this.armedDeadline = null;
       const check = this.readCheck();
-      if (this.phase() !== 'checking' || check.startedAt == null) return;
+      if (this.phase() !== "checking" || check.startedAt == null) return;
       const deadline = check.startedAt + CHECK_DURATION_MS;
       if (Date.now() < deadline) {
         // Fired early: try again at the deadline
@@ -141,15 +141,15 @@ export class PlanningPoker extends YServer<Env> {
       }
       await this.endCheck(check.round, true);
     } catch (err) {
-      console.error('alarm failed', err);
+      console.error("alarm failed", err);
     }
   }
 
   // --- Requests ---
 
   private setMode(mode: RoomMode): void {
-    if (this.phase() === 'checking') return;
-    const itemDone = this.phase() === 'confident';
+    if (this.phase() === "checking") return;
+    const itemDone = this.phase() === "confident";
     this.transact(() => {
       if (this.mode() === mode) return;
       this.session.set(MODE_KEY, mode);
@@ -161,8 +161,8 @@ export class PlanningPoker extends YServer<Env> {
   private async startCheck(): Promise<void> {
     // Only from setup or a pause: a confirmed item is already recorded (use Next item)
     const phase = this.phase();
-    if (this.mode() !== 'confidence' || (phase !== 'setup' && phase !== 'paused')) return;
-    if (!this.sessionString('storyName').trim()) return;
+    if (this.mode() !== "confidence" || (phase !== "setup" && phase !== "paused")) return;
+    if (!this.sessionString("storyName").trim()) return;
     const prev = this.readCheck();
     const startedAt = Date.now();
     const round = prev.round + 1;
@@ -184,7 +184,7 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   private cancelCheck(): void {
-    if (this.phase() !== 'checking') return;
+    if (this.phase() !== "checking") return;
     const prev = this.readCheck();
     this.transact(() => {
       this.clearConfidence();
@@ -196,15 +196,15 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   private skipItem(): void {
-    if (this.phase() !== 'paused') return;
+    if (this.phase() !== "paused") return;
     this.transact(() => {
-      this.insertHistory('skipped');
+      this.insertHistory("skipped");
       this.resetCheck(true);
     });
   }
 
   private nextItem(): void {
-    if (this.phase() !== 'confident') return;
+    if (this.phase() !== "confident") return;
     this.transact(() => this.resetCheck(true));
   }
 
@@ -216,13 +216,13 @@ export class PlanningPoker extends YServer<Env> {
     // Don't write from inside another transaction's update/awareness handler
     queueMicrotask(() => {
       this.evaluateQueued = false;
-      this.evaluate().catch((err) => console.error('evaluate failed', err));
+      this.evaluate().catch((err) => console.error("evaluate failed", err));
     });
   }
 
   private async evaluate(): Promise<void> {
     const check = this.readCheck();
-    if (this.phase() !== 'checking' || check.startedAt == null) return;
+    if (this.phase() !== "checking" || check.startedAt == null) return;
     const deadline = check.startedAt + CHECK_DURATION_MS;
     if (Date.now() >= deadline) {
       // Past the deadline (e.g. the alarm ran on a cold DO before clients re-synced the check)
@@ -240,7 +240,7 @@ export class PlanningPoker extends YServer<Env> {
    */
   private async endCheck(round: number, timedOut: boolean): Promise<void> {
     const check = this.readCheck();
-    if (this.phase() !== 'checking' || check.round !== round || check.startedAt == null) return;
+    if (this.phase() !== "checking" || check.round !== round || check.startedAt == null) return;
     const deadline = check.startedAt + CHECK_DURATION_MS;
     const now = Date.now();
     if (timedOut ? now < deadline : now >= deadline) return;
@@ -264,7 +264,7 @@ export class PlanningPoker extends YServer<Env> {
       const next: CheckState = {
         ...check,
         outcome: {
-          result: allConfident ? 'confident' : 'paused',
+          result: allConfident ? "confident" : "paused",
           at: Math.min(now, deadline),
           notConfident,
           confident,
@@ -275,7 +275,7 @@ export class PlanningPoker extends YServer<Env> {
         next.log = [...check.log, attempt];
       }
       this.writeCheck(next);
-      if (allConfident) this.insertHistory('confident');
+      if (allConfident) this.insertHistory("confident");
     });
     if (allConfident) await this.disarmAlarm();
     await this.onSave();
@@ -284,7 +284,7 @@ export class PlanningPoker extends YServer<Env> {
   // --- Helpers ---
 
   private get session(): Y.Map<unknown> {
-    return this.document.getMap('session');
+    return this.document.getMap("session");
   }
 
   private transact(fn: () => void): void {
@@ -293,11 +293,11 @@ export class PlanningPoker extends YServer<Env> {
 
   private sessionString(key: string): string {
     const value = this.session.get(key);
-    return typeof value === 'string' ? value : '';
+    return typeof value === "string" ? value : "";
   }
 
   private mode(): RoomMode {
-    return this.session.get(MODE_KEY) === 'confidence' ? 'confidence' : 'points';
+    return this.session.get(MODE_KEY) === "confidence" ? "confidence" : "points";
   }
 
   /** The stored check, normalised so a malformed value can't make transitions throw. */
@@ -341,8 +341,8 @@ export class PlanningPoker extends YServer<Env> {
     const prev = this.readCheck();
     this.clearConfidence();
     if (clearItem) {
-      this.session.set('storyName', '');
-      this.session.set(ITEM_URL_KEY, '');
+      this.session.set("storyName", "");
+      this.session.set(ITEM_URL_KEY, "");
       this.writeCheck({
         itemId: crypto.randomUUID(),
         round: prev.round,
@@ -362,15 +362,15 @@ export class PlanningPoker extends YServer<Env> {
     Array.from(confidence.keys()).forEach((k) => confidence.delete(k));
   }
 
-  private insertHistory(result: 'confident' | 'skipped'): void {
+  private insertHistory(result: "confident" | "skipped"): void {
     const check = this.readCheck();
-    const history = this.document.getArray<HistoryEntry>('history');
+    const history = this.document.getArray<HistoryEntry>("history");
     if (check.itemId && history.toArray().some((e) => e?.id === check.itemId)) return;
     const url = this.sessionString(ITEM_URL_KEY).trim();
     const entry: HistoryEntry = {
-      kind: 'confidence',
+      kind: "confidence",
       id: check.itemId || crypto.randomUUID(),
-      story: this.sessionString('storyName'),
+      story: this.sessionString("storyName"),
       timestamp: Date.now(),
       votes: {},
       players: {},
@@ -383,18 +383,18 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   private sendTime(conn: Connection): void {
-    const msg: ServerMessage = { type: 'time', now: Date.now() };
+    const msg: ServerMessage = { type: "time", now: Date.now() };
     this.sendCustomMessage(conn, JSON.stringify(msg));
   }
 
   private broadcastTime(): void {
-    const msg: ServerMessage = { type: 'time', now: Date.now() };
+    const msg: ServerMessage = { type: "time", now: Date.now() };
     this.broadcastCustomMessage(JSON.stringify(msg));
   }
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    return (await routePartykitRequest(request, env)) ?? new Response('Not Found', { status: 404 });
+    return (await routePartykitRequest(request, env)) ?? new Response("Not Found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

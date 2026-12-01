@@ -1,17 +1,17 @@
 import {
+  ChangeDetectionStrategy,
   Component,
+  CUSTOM_ELEMENTS_SCHEMA,
   computed,
   inject,
-  CUSTOM_ELEMENTS_SCHEMA,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { CHECK_DURATION_MS, RoomService } from '../../services/room.service';
-import { TimerComponent } from '../timer/timer';
-import { parseTicketUrl } from './ticket-url';
+} from "@angular/core";
+import { CHECK_DURATION_MS, RoomService } from "../../services/room.service";
+import { TimerComponent } from "../timer/timer";
+import { parseTicketUrl } from "./ticket-url";
 
 /** Item setup + main panel for confidence-check mode. Actions live in the action bar. */
 @Component({
-  selector: 'app-confidence-check',
+  selector: "app-confidence-check",
   imports: [TimerComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -331,9 +331,9 @@ export class ConfidenceCheckComponent {
 
   initials(name: string): string {
     return name
-      .split(' ')
+      .split(" ")
       .map((w) => w[0])
-      .join('')
+      .join("")
       .slice(0, 2)
       .toUpperCase();
   }

@@ -1,29 +1,29 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
-  inject,
-  OnInit,
-  OnDestroy,
-  signal,
   computed,
   effect,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
-import { FormsModule } from '@angular/forms';
-import confetti from 'canvas-confetti';
-import { RoomMode, RoomService } from '../services/room.service';
-import { SessionHeaderComponent } from './session-header/session-header';
-import { CardGridComponent } from './card-grid/card-grid';
-import { ParticipantsListComponent } from './participants-list/participants-list';
-import { ActionBarComponent } from './action-bar/action-bar';
-import { VotingHistoryComponent } from './voting-history/voting-history';
-import { VotingDeviationChartComponent } from './voting-deviation-chart/voting-deviation-chart';
-import { TimerComponent } from './timer/timer';
-import { ConfidenceCheckComponent } from './confidence-check/confidence-check';
+  inject,
+  type OnDestroy,
+  type OnInit,
+  signal,
+} from "@angular/core";
+import { FormsModule } from "@angular/forms";
+import { ActivatedRoute } from "@angular/router";
+import confetti from "canvas-confetti";
+import { type RoomMode, RoomService } from "../services/room.service";
+import { ActionBarComponent } from "./action-bar/action-bar";
+import { CardGridComponent } from "./card-grid/card-grid";
+import { ConfidenceCheckComponent } from "./confidence-check/confidence-check";
+import { ParticipantsListComponent } from "./participants-list/participants-list";
+import { SessionHeaderComponent } from "./session-header/session-header";
+import { TimerComponent } from "./timer/timer";
+import { VotingDeviationChartComponent } from "./voting-deviation-chart/voting-deviation-chart";
+import { VotingHistoryComponent } from "./voting-history/voting-history";
 
 @Component({
-  selector: 'app-room',
+  selector: "app-room",
   imports: [
     FormsModule,
     SessionHeaderComponent,
@@ -204,25 +204,25 @@ export class RoomComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
 
   readonly modes: { value: RoomMode; label: string }[] = [
-    { value: 'points', label: 'Point voting' },
-    { value: 'confidence', label: 'Confidence check' },
+    { value: "points", label: "Point voting" },
+    { value: "confidence", label: "Confidence check" },
   ];
 
   awaitingName = signal(false);
-  pendingName = '';
-  private roomCode = '';
+  pendingName = "";
+  private roomCode = "";
   private confettiFired = false;
 
   readonly hasConsensus = computed(() => {
     const phase = this.room.phase();
-    if (phase !== 'revealed') return false;
+    if (phase !== "revealed") return false;
     const votes = this.room.votes();
     const players = this.room.uniquePlayers();
     const observerIds = new Set(players.filter((p) => p.observer).map((p) => p.peerId));
     const voteValues = Object.entries(votes)
       .filter(([peerId]) => !observerIds.has(peerId))
       .map(([, v]) => v)
-      .filter((v) => v !== '?');
+      .filter((v) => v !== "?");
     if (voteValues.length < 2) return false;
     return voteValues.every((v) => v === voteValues[0]);
   });
@@ -232,7 +232,7 @@ export class RoomComponent implements OnInit, OnDestroy {
     let lastCheckPhase = this.room.checkPhase();
     effect(() => {
       const phase = this.room.checkPhase();
-      if (phase === 'confident' && lastCheckPhase === 'checking') this.fireConfetti();
+      if (phase === "confident" && lastCheckPhase === "checking") this.fireConfetti();
       lastCheckPhase = phase;
     });
     effect(() => {
@@ -248,8 +248,8 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.roomCode = this.route.snapshot.paramMap.get('code')!;
-    const name = localStorage.getItem('pp-name');
+    this.roomCode = this.route.snapshot.paramMap.get("code")!;
+    const name = localStorage.getItem("pp-name");
     if (!name) {
       this.awaitingName.set(true);
       return;
@@ -260,7 +260,7 @@ export class RoomComponent implements OnInit, OnDestroy {
   submitName(): void {
     const name = this.pendingName.trim();
     if (!name) return;
-    localStorage.setItem('pp-name', name);
+    localStorage.setItem("pp-name", name);
     this.awaitingName.set(false);
     this.room.connect(this.roomCode, name);
   }
@@ -277,7 +277,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         angle: 55,
         spread: 80,
         origin: { x: 0, y: 1 },
-        colors: ['#2563eb', '#16a34a', '#f59e0b'],
+        colors: ["#2563eb", "#16a34a", "#f59e0b"],
       });
       if (Date.now() < end) requestAnimationFrame(frame);
     };

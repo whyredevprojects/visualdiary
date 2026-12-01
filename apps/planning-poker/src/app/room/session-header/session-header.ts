@@ -1,14 +1,14 @@
 import {
+  ChangeDetectionStrategy,
   Component,
+  CUSTOM_ELEMENTS_SCHEMA,
   computed,
   inject,
-  CUSTOM_ELEMENTS_SCHEMA,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { RoomService } from '../../services/room.service';
+} from "@angular/core";
+import { RoomService } from "../../services/room.service";
 
 @Component({
-  selector: 'app-session-header',
+  selector: "app-session-header",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <div class="wa-flank">
@@ -67,7 +67,7 @@ export class SessionHeaderComponent {
 
   roomCode = computed(() => {
     const url = window.location.pathname;
-    return url.split('/').pop() ?? '';
+    return url.split("/").pop() ?? "";
   });
 
   copyLink(): void {

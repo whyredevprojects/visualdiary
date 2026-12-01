@@ -1,8 +1,8 @@
-import { Component, inject, CUSTOM_ELEMENTS_SCHEMA, ChangeDetectionStrategy } from '@angular/core';
-import { RoomService } from '../../services/room.service';
+import { ChangeDetectionStrategy, Component, CUSTOM_ELEMENTS_SCHEMA, inject } from "@angular/core";
+import { RoomService } from "../../services/room.service";
 
 @Component({
-  selector: 'app-participants-list',
+  selector: "app-participants-list",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <div>
@@ -125,9 +125,9 @@ export class ParticipantsListComponent {
 
   initials(name: string): string {
     return name
-      .split(' ')
+      .split(" ")
       .map((w) => w[0])
-      .join('')
+      .join("")
       .slice(0, 2)
       .toUpperCase();
   }
@@ -135,25 +135,25 @@ export class ParticipantsListComponent {
   statusText(peerId: string): string {
     const votes = this.room.votes();
     const phase = this.room.phase();
-    if (phase === 'revealed') {
-      return votes[peerId] ?? '–';
+    if (phase === "revealed") {
+      return votes[peerId] ?? "–";
     }
-    return votes[peerId] != null ? 'Voted ✓' : 'Waiting…';
+    return votes[peerId] != null ? "Voted ✓" : "Waiting…";
   }
 
   /**
    * Confidence-mode tag. Nothing is shown per person while checking (anonymous), and people
    * who joined during a pause get no tag.
    */
-  checkStatus(peerId: string): 'checking' | 'confident' | 'not-confident' | null {
+  checkStatus(peerId: string): "checking" | "confident" | "not-confident" | null {
     const outcome = this.room.checkOutcome();
     switch (this.room.checkPhase()) {
-      case 'checking':
-        return 'checking';
-      case 'confident':
-      case 'paused':
-        if (outcome?.notConfident[peerId]) return 'not-confident';
-        if (outcome?.confident.includes(peerId)) return 'confident';
+      case "checking":
+        return "checking";
+      case "confident":
+      case "paused":
+        if (outcome?.notConfident[peerId]) return "not-confident";
+        if (outcome?.confident.includes(peerId)) return "confident";
         return null;
       default:
         return null;
@@ -161,10 +161,10 @@ export class ParticipantsListComponent {
   }
 
   statusClass(peerId: string): string {
-    if (this.room.mode() === 'confidence') return 'none';
+    if (this.room.mode() === "confidence") return "none";
     const votes = this.room.votes();
     const phase = this.room.phase();
-    if (phase === 'revealed') return 'revealed';
-    return votes[peerId] != null ? 'voted' : 'waiting';
+    if (phase === "revealed") return "revealed";
+    return votes[peerId] != null ? "voted" : "waiting";
   }
 }

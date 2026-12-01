@@ -1,14 +1,14 @@
 import {
+  ChangeDetectionStrategy,
   Component,
+  CUSTOM_ELEMENTS_SCHEMA,
   computed,
   inject,
-  CUSTOM_ELEMENTS_SCHEMA,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { RoomService } from '../../services/room.service';
+} from "@angular/core";
+import { RoomService } from "../../services/room.service";
 
 @Component({
-  selector: 'app-card-grid',
+  selector: "app-card-grid",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <div class="card-grid" [class.disabled]="room.phase() === 'revealed'">
@@ -58,7 +58,7 @@ import { RoomService } from '../../services/room.service';
 })
 export class CardGridComponent {
   readonly room = inject(RoomService);
-  readonly cards = ['0', '1', '2', '3', '5', '8', '13', '21', '34', '55', '89', '?'];
+  readonly cards = ["0", "1", "2", "3", "5", "8", "13", "21", "34", "55", "89", "?"];
 
   readonly selectedCard = computed(() => {
     return this.room.votes()[this.room.myPeerId()] ?? null;

@@ -1,16 +1,16 @@
+import { DatePipe, KeyValuePipe } from "@angular/common";
 import {
+  ChangeDetectionStrategy,
   Component,
+  CUSTOM_ELEMENTS_SCHEMA,
   inject,
   signal,
-  CUSTOM_ELEMENTS_SCHEMA,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { DatePipe, KeyValuePipe } from '@angular/common';
-import { HistoryEntry, RoomService } from '../../services/room.service';
-import { parseTicketUrl } from '../confidence-check/ticket-url';
+} from "@angular/core";
+import { type HistoryEntry, RoomService } from "../../services/room.service";
+import { parseTicketUrl } from "../confidence-check/ticket-url";
 
 @Component({
-  selector: 'app-voting-history',
+  selector: "app-voting-history",
   imports: [DatePipe, KeyValuePipe],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -230,13 +230,13 @@ import { parseTicketUrl } from '../confidence-check/ticket-url';
 export class VotingHistoryComponent {
   readonly room = inject(RoomService);
   readonly editingTimestamp = signal<number | null>(null);
-  readonly editingValue = signal('');
+  readonly editingValue = signal("");
 
   startEdit(timestamp: number, story: string): void {
     this.editingTimestamp.set(timestamp);
     this.editingValue.set(story);
     setTimeout(() => {
-      const waInput = document.querySelector<HTMLElement & { focus(): void }>('.story-name-input');
+      const waInput = document.querySelector<HTMLElement & { focus(): void }>(".story-name-input");
       waInput?.focus();
     });
   }
@@ -260,17 +260,17 @@ export class VotingHistoryComponent {
   checkSummary(entry: HistoryEntry): string {
     const attempts = entry.attempts ?? [];
     const parts = [`Checks: ${entry.checks ?? attempts.length}`];
-    if (entry.result === 'skipped') {
+    if (entry.result === "skipped") {
       const last = attempts[attempts.length - 1];
-      if (last?.notConfident.length) parts.push(`Last check: ${last.notConfident.join(', ')}`);
+      if (last?.notConfident.length) parts.push(`Last check: ${last.notConfident.join(", ")}`);
     } else {
       for (const a of attempts) {
         if (a.notConfident.length) {
-          parts.push(`Not confident on check ${a.check}: ${a.notConfident.join(', ')}`);
+          parts.push(`Not confident on check ${a.check}: ${a.notConfident.join(", ")}`);
         }
       }
     }
-    return parts.join('  ·  ');
+    return parts.join("  ·  ");
   }
 
   averageValue(votes: Record<string, string>): string | null {
@@ -284,6 +284,6 @@ export class VotingHistoryComponent {
 
   calcAverage(votes: Record<string, string>): string {
     const value = this.averageValue(votes);
-    return value === null ? 'No numeric votes' : `Avg: ${value}`;
+    return value === null ? "No numeric votes" : `Avg: ${value}`;
   }
 }

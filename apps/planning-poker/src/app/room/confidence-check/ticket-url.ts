@@ -4,7 +4,7 @@ export function parseTicketUrl(url: string | undefined): { href: string; host: s
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     return { href: parsed.href, host: parsed.hostname };
   } catch {
     return null;

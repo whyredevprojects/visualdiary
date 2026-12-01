@@ -1,31 +1,31 @@
-import { computed, signal } from '@angular/core';
-import { vi } from 'vitest';
+import { computed, signal } from "@angular/core";
+import { vi } from "vitest";
 import type {
   CheckOutcome,
   CheckPhase,
   HistoryEntry,
   Player,
   RoomMode,
-} from '../app/services/room.service';
+} from "../app/services/room.service";
 
 /** Writable-signal stand-in for RoomService, for component tests. */
 export function createRoomServiceStub() {
   const connected = signal(true);
   const serverReady = signal(true);
   return {
-    phase: signal<'voting' | 'revealed'>('voting'),
+    phase: signal<"voting" | "revealed">("voting"),
     votes: signal<Record<string, string>>({}),
     uniquePlayers: signal<Player[]>([]),
     checkPlayers: signal<Player[]>([]),
-    checkPhase: signal<CheckPhase>('setup'),
+    checkPhase: signal<CheckPhase>("setup"),
     connected,
     serverReady,
     serverOutdated: signal(false),
     canRequestChecks: computed(() => connected() && serverReady()),
-    storyName: signal(''),
+    storyName: signal(""),
     isObserver: signal(false),
-    mode: signal<RoomMode>('points'),
-    timerState: signal<'idle' | 'running' | 'paused'>('idle'),
+    mode: signal<RoomMode>("points"),
+    timerState: signal<"idle" | "running" | "paused">("idle"),
     timerEndTime: signal<number | null>(null),
     timerRemainingOnPause: signal(0),
     timerDuration: signal(60),
@@ -33,8 +33,8 @@ export function createRoomServiceStub() {
     checkStartedAt: signal<number | null>(null),
     checkOutcome: signal<CheckOutcome | null>(null),
     serverOffset: signal(0),
-    myPeerId: signal('me'),
-    itemUrl: signal(''),
+    myPeerId: signal("me"),
+    itemUrl: signal(""),
     resolvedHistory: signal<HistoryEntry[]>([]),
     skipNotice: signal<string | null>(null),
     joinedMidCheck: signal(false),

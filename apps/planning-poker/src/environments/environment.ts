@@ -1,4 +1,4 @@
 export const environment = {
   production: false,
-  partyHost: 'localhost:8787',
+  partyHost: "localhost:8787",
 };

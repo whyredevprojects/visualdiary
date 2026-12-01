@@ -1,6 +1,6 @@
 // Pure derivations behind RoomService's computed signals (kept free of Angular/Yjs so they
 // can be tested as plain functions).
-import type { CheckOutcome, CheckPhase, HistoryEntry } from '../shared/confidence-protocol';
+import type { CheckOutcome, CheckPhase, HistoryEntry } from "../shared/confidence-protocol";
 
 export interface Player {
   name: string;
@@ -25,7 +25,7 @@ export function pointPlayers(
   // Players who voted and then left: keep them (and their vote) until the round is cleared
   const departed: Player[] = Object.keys(votes)
     .filter((peerId) => !onlineIds.has(peerId))
-    .map((peerId) => ({ name: names[peerId] ?? 'Unknown', peerId, offline: true }));
+    .map((peerId) => ({ name: names[peerId] ?? "Unknown", peerId, offline: true }));
 
   const seen = new Map<string, Player>();
   for (const p of [...online, ...departed]) {
@@ -54,7 +54,7 @@ export function confidencePlayers(
     // Several tabs of one browser: observer in any tab wins (matches the server)
     byPeer.set(p.peerId, existing ? { ...existing, observer: existing.observer || p.observer } : p);
   }
-  if (phase === 'paused' && outcome) {
+  if (phase === "paused" && outcome) {
     for (const [peerId, name] of Object.entries(outcome.notConfident)) {
       if (!byPeer.has(peerId)) {
         byPeer.set(peerId, { name: names[peerId] ?? name, peerId, offline: true });

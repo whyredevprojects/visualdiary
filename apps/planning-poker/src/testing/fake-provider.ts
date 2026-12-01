@@ -1,12 +1,12 @@
-import { vi } from 'vitest';
-import * as Y from 'yjs';
+import { vi } from "vitest";
 import {
-  applyAwarenessUpdate,
   Awareness,
+  applyAwarenessUpdate,
   encodeAwarenessUpdate,
   removeAwarenessStates,
-} from 'y-protocols/awareness';
-import type { ProviderLike, YProviderFactory } from '../app/services/room.service';
+} from "y-protocols/awareness";
+import * as Y from "yjs";
+import type { ProviderLike, YProviderFactory } from "../app/services/room.service";
 
 type Handler = (...args: unknown[]) => void;
 
@@ -37,16 +37,16 @@ export class FakeProvider implements ProviderLike {
     this.handlers.get(event)?.forEach((cb) => cb(...args));
   }
 
-  status(s: 'connected' | 'disconnected' | 'connecting'): void {
-    this.emit('status', { status: s });
+  status(s: "connected" | "disconnected" | "connecting"): void {
+    this.emit("status", { status: s });
   }
 
   synced(v = true): void {
-    this.emit('synced', v);
+    this.emit("synced", v);
   }
 
   custom(raw: string): void {
-    this.emit('custom-message', raw);
+    this.emit("custom-message", raw);
   }
 
   /** Applies a remote peer's awareness state; returns its clientID. */
@@ -55,13 +55,13 @@ export class FakeProvider implements ProviderLike {
     const aw = new Awareness(remoteDoc);
     clearInterval(aw._checkInterval);
     aw.setLocalState(state);
-    applyAwarenessUpdate(this.awareness, encodeAwarenessUpdate(aw, [remoteDoc.clientID]), 'remote');
+    applyAwarenessUpdate(this.awareness, encodeAwarenessUpdate(aw, [remoteDoc.clientID]), "remote");
     this.remotes.set(remoteDoc.clientID, aw);
     return remoteDoc.clientID;
   }
 
   removeRemote(clientId: number): void {
-    removeAwarenessStates(this.awareness, [clientId], 'remote');
+    removeAwarenessStates(this.awareness, [clientId], "remote");
     this.remotes.delete(clientId);
   }
 
@@ -71,7 +71,7 @@ export class FakeProvider implements ProviderLike {
     Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(this.doc));
     const before = Y.encodeStateVector(this.doc);
     remoteDoc.transact(() => fn(remoteDoc));
-    Y.applyUpdate(this.doc, Y.encodeStateAsUpdate(remoteDoc, before), 'remote');
+    Y.applyUpdate(this.doc, Y.encodeStateAsUpdate(remoteDoc, before), "remote");
   }
 
   /** Stops every fake's awareness interval (call after each test). */

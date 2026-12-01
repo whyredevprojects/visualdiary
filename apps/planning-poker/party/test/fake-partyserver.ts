@@ -1,7 +1,7 @@
 // Replaces the `partyserver` module (which imports `cloudflare:workers`) in Node tests.
 // y-partyserver's real `withYjs` mixin runs on top of this `Server`.
-import { vi } from 'vitest';
-import type { FakeStorage } from './fake-storage';
+import { vi } from "vitest";
+import type { FakeStorage } from "./fake-storage";
 
 export class FakeConnection {
   /** 0 CONNECTING, 1 OPEN, 3 CLOSED */
@@ -16,13 +16,13 @@ export class FakeConnection {
     this.readyState = 3;
   });
   setState(arg: unknown): unknown {
-    this.state = typeof arg === 'function' ? (arg as (p: unknown) => unknown)(this.state) : arg;
+    this.state = typeof arg === "function" ? (arg as (p: unknown) => unknown)(this.state) : arg;
     return this.state;
   }
   /** Parsed `__YPS:` custom messages, e.g. [{ type: 'time', now: T0 }]. */
   custom(): unknown[] {
     return this.sent
-      .filter((m): m is string => typeof m === 'string' && m.startsWith('__YPS:'))
+      .filter((m): m is string => typeof m === "string" && m.startsWith("__YPS:"))
       .map((m) => JSON.parse(m.slice(6)) as unknown);
   }
 }
@@ -35,7 +35,7 @@ export interface FakeCtx {
 export class Server<Env = unknown> {
   static options = { hibernate: false };
   connections = new Map<string, FakeConnection>();
-  name = 'planning-poker-TEST01';
+  name = "planning-poker-TEST01";
   constructor(
     public ctx: FakeCtx,
     public env: Env,

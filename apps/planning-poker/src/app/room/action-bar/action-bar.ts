@@ -1,14 +1,14 @@
 import {
+  ChangeDetectionStrategy,
   Component,
+  CUSTOM_ELEMENTS_SCHEMA,
   computed,
   inject,
-  CUSTOM_ELEMENTS_SCHEMA,
-  ChangeDetectionStrategy,
-} from '@angular/core';
-import { RoomService } from '../../services/room.service';
+} from "@angular/core";
+import { RoomService } from "../../services/room.service";
 
 @Component({
-  selector: 'app-action-bar',
+  selector: "app-action-bar",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <wa-card appearance="filled">
@@ -177,22 +177,22 @@ export class ActionBarComponent {
 
   readonly statusMessage = computed(() => {
     if (this.allVoted()) {
-      return 'All votes in!';
+      return "All votes in!";
     }
     return `Waiting for votes… (${this.voteCount()}/${this.voters().length})`;
   });
 
   readonly checkStatus = computed(() => {
-    if (!this.room.connected()) return 'Reconnecting…';
+    if (!this.room.connected()) return "Reconnecting…";
     switch (this.room.checkPhase()) {
-      case 'setup':
-        return this.room.storyName().trim() ? 'Ready to check.' : 'Name the item to start.';
-      case 'checking':
-        return 'Check in progress…';
-      case 'confident':
-        return 'Item confirmed.';
-      case 'paused':
-        return 'Restart when the discussion is done, or skip the item.';
+      case "setup":
+        return this.room.storyName().trim() ? "Ready to check." : "Name the item to start.";
+      case "checking":
+        return "Check in progress…";
+      case "confident":
+        return "Item confirmed.";
+      case "paused":
+        return "Restart when the discussion is done, or skip the item.";
     }
   });
 
@@ -208,7 +208,7 @@ export class ActionBarComponent {
 
   readonly averageText = computed(() => {
     const value = this.averageValue();
-    return value === null ? 'No numeric votes' : `Avg: ${value}`;
+    return value === null ? "No numeric votes" : `Avg: ${value}`;
   });
 
   /** Reveals votes and copies the final points (average) to the clipboard. */
@@ -218,6 +218,6 @@ export class ActionBarComponent {
     if (value === null) return;
     navigator.clipboard
       .writeText(value)
-      .catch((err: unknown) => console.error('Failed to copy final points', err));
+      .catch((err: unknown) => console.error("Failed to copy final points", err));
   }
 }

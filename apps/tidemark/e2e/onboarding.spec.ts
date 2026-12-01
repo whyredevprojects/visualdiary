@@ -31,10 +31,16 @@ test("landing → sign up → onboarding → first entry → Today", async ({ pa
   // wa-checkbox draws its own box over the native input, hence `force`.
   await page.getByRole("checkbox", { name: "Saturday" }).click({ force: true });
   await page.getByRole("checkbox", { name: "Sunday" }).click({ force: true });
+  // Each wa-select keeps its options in the page even while closed (and
+  // during its close animation), so pick options from the select that is open.
+  const timeSelect = (name: string) =>
+    page.locator("wa-select").filter({ has: page.getByRole("combobox", { name }) });
   await page.getByRole("combobox", { name: "Morning reflection" }).click();
-  await page.getByRole("option", { name: "9:00", exact: true }).click();
+  await timeSelect("Morning reflection").getByRole("option", { name: "9:00", exact: true }).click();
   await page.getByRole("combobox", { name: "Evening reflection" }).click();
-  await page.getByRole("option", { name: "18:00", exact: true }).click();
+  await timeSelect("Evening reflection")
+    .getByRole("option", { name: "18:00", exact: true })
+    .click();
   // The device's zone is detected (playwright.config.ts sets it).
   await expect(page.getByText("Europe / Amsterdam")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();

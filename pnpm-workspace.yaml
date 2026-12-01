@@ -5,3 +5,15 @@ packages:
 onlyBuiltDependencies:
   - esbuild
   - workerd
+
+peerDependencyRules:
+  allowedVersions:
+    # y-partyserver (planning-poker) declares workers-types ^4; v5 works fine.
+    "y-partyserver>@cloudflare/workers-types": "5"
+
+# Native helpers pulled in by Angular's build (planning-poker). They ship
+# prebuilt binaries, so their install scripts (a node-gyp fallback) aren't needed.
+ignoredBuiltDependencies:
+  - "@parcel/watcher"
+  - lmdb
+  - msgpackr-extract

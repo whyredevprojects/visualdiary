@@ -1,0 +1,52 @@
+{
+  "name": "planning-poker",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve",
+    "predev": "node -e \"require('fs').mkdirSync('dist/planning-poker/browser',{recursive:true})\"",
+    "dev": "concurrently \"wrangler dev\" \"ng serve\"",
+    "build": "ng build",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test --watch=false && pnpm run test:party",
+    "test:app": "ng test",
+    "test:party": "tsc -p party/tsconfig.spec.json && vitest run --config party/vitest.config.ts",
+    "preview": "pnpm run build && wrangler dev",
+    "deploy": "pnpm run build && wrangler deploy",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit && tsc -p party/tsconfig.spec.json"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/cdk": "^22.3.0",
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/forms": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@angular/router": "^22.3.0",
+    "@awesome.me/webawesome": "^3.15.0",
+    "canvas-confetti": "^1.9.4",
+    "chart.js": "^4.5.1",
+    "ng2-charts": "^11.0.0",
+    "partyserver": "^0.5.10",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0",
+    "y-partyserver": "^2.2.0",
+    "yjs": "^13.6.29"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.0",
+    "@angular/cli": "^22.3.0",
+    "@angular/compiler-cli": "^22.3.0",
+    "@cloudflare/workers-types": "^5.20261027.1",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/node": "~22.19.0",
+    "concurrently": "^9.2.1",
+    "jsdom": "~27.4.0",
+    "typescript": "~6.0.3",
+    "vitest": "~4.1.12",
+    "wrangler": "^4.154.0",
+    "y-protocols": "~1.0.7"
+  }
+}

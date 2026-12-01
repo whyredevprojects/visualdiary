@@ -56,7 +56,7 @@ jobs:
           retention-days: 7
 
   # Deploys each product on main after the checks pass, as separate jobs so
-  # one product's failure never blocks the other. Needs the secrets
+  # one product's failure never blocks another. Needs the secrets
   # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the "production"
   # environment (Settings → Environments); skips with a notice until then.
   deploy:
@@ -72,13 +72,19 @@ jobs:
           # The identity database is Sprint Diary's, so its migrations (which
           # include the shared account tables) always run here.
           - app: sprint-diary
+            d1: true
             secrets: BETTER_AUTH_SECRET=random32 RESEND_API_KEY=manual
           - app: tidemark
+            d1: true
             secrets: >-
               BETTER_AUTH_SECRET=random32
               COACH_KEY_ENCRYPTION_KEY=random32
               VAPID_PRIVATE_JWK=vapid-jwk
               RESEND_API_KEY=manual
+          # Static Angular app + a Durable Object: no D1, no accounts, no secrets.
+          - app: planning-poker
+            d1: false
+            secrets: ""
     # Never run two deploys (or migrations) of one app at once; don't cancel one midway.
     concurrency:
       group: deploy-production-${{ matrix.app }}
@@ -113,19 +119,19 @@ jobs:
         run: pnpm install --frozen-lockfile
       # Migrations first: the new code may rely on them, and they are written
       # to be additive so the still-running old version keeps working.
-      - if: steps.credentials.outputs.ok == 'true'
+      - if: steps.credentials.outputs.ok == 'true' && matrix.d1
         name: Apply D1 migrations
         run: pnpm exec wrangler d1 migrations apply DB --remote
       # Generated secrets (session signing, key encryption, VAPID) are created
       # on first deploy and never read or rotated afterwards. Values go
       # straight from the generator to Cloudflare on stdin; nothing is logged.
-      - if: steps.credentials.outputs.ok == 'true'
+      - if: steps.credentials.outputs.ok == 'true' && matrix.secrets != ''
         name: Ensure secrets
         run: node ../../scripts/ensure-secrets.ts . ${{ matrix.secrets }}
       - if: steps.credentials.outputs.ok == 'true'
         name: Build and deploy
         run: pnpm run deploy
       # Again, for a Worker that didn't exist until the deploy above.
-      - if: steps.credentials.outputs.ok == 'true'
+      - if: steps.credentials.outputs.ok == 'true' && matrix.secrets != ''
         name: Ensure secrets (after first deploy)
         run: node ../../scripts/ensure-secrets.ts . ${{ matrix.secrets }}

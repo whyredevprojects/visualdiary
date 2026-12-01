@@ -5,6 +5,7 @@ import {
   isJottingEditable,
   jotErrorKind,
   jottingCountLabel,
+  keepJottingDraft,
   mergePending,
   needsSupport,
   newJottingDraft,
@@ -53,6 +54,54 @@ describe("mergePending", () => {
       ["d", false],
     ]);
     expect(merged[1]).toMatchObject({ text: "offline thought", private: true });
+  });
+
+  it("leaves out jottings deleted on this device, server copy or not", () => {
+    const deletes: LocalDraft[] = ["a", "b"].map((id) => ({
+      kind: "jottingDelete",
+      userId: "u1",
+      id,
+      date: "2026-11-30",
+      savedAt: 5,
+    }));
+    const draft: LocalDraft = {
+      ...newJottingDraft("u1", "b", "pending, then deleted", false, "UTC", 2_000),
+      date: "2026-11-30",
+    };
+    const merged = mergePending(
+      [server("a", 1_000), server("c", 3_000)],
+      [draft, ...deletes],
+      "2026-11-30",
+    );
+    expect(merged.map((j) => j.id)).toEqual(["c"]);
+  });
+});
+
+describe("keepJottingDraft", () => {
+  it("drops a device copy only when retrying can never work", () => {
+    expect(keepJottingDraft(new ApiError(400, "bad_request", "x"))).toBe(false);
+    expect(keepJottingDraft(new ApiError(409, "jotting_id_taken", "x"))).toBe(false);
+  });
+
+  it("keeps it for everything that might pass later", () => {
+    for (const [status, code] of [
+      [0, "network"],
+      [401, "unauthorized"],
+      [403, "forbidden"],
+      [403, "jotting_too_old"],
+      [404, "not_found"],
+      [408, "timeout"],
+      [409, "jotting_daily_cap"],
+      [429, "rate_limited"],
+      [500, "internal"],
+      [503, "unavailable"],
+    ] as const) {
+      expect({ status, keep: keepJottingDraft(new ApiError(status, code, "x")) }).toEqual({
+        status,
+        keep: true,
+      });
+    }
+    expect(keepJottingDraft(new Error("boom"))).toBe(true);
   });
 });
 

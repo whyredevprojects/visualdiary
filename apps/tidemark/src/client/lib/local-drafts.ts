@@ -55,6 +55,18 @@ export type LocalDraft =
       occurredAt: number;
       input: { text: string; private: boolean };
       savedAt: number;
+    }
+  | {
+      /**
+       * A jotting deleted on this device while offline (or whose delete
+       * failed): sync.ts sends the DELETE. Its create may already have
+       * reached the server, so removing the local copy alone isn't enough.
+       */
+      kind: "jottingDelete";
+      userId: string;
+      id: string;
+      date: string;
+      savedAt: number;
     };
 
 const PREFIX = "tm-draft:";
@@ -70,6 +82,8 @@ export const reviewDraftKey = (userId: string, periodType: PeriodType, periodKey
 
 export const jottingDraftKey = (userId: string, id: string) =>
   `${userDraftPrefix(userId)}jotting:${id}`;
+export const jottingDeleteDraftKey = (userId: string, id: string) =>
+  `${userDraftPrefix(userId)}jotting-delete:${id}`;
 
 export function draftKey(draft: LocalDraft): string {
   switch (draft.kind) {
@@ -79,6 +93,31 @@ export function draftKey(draft: LocalDraft): string {
       return reviewDraftKey(draft.userId, draft.periodType, draft.periodKey);
     case "jotting":
       return jottingDraftKey(draft.userId, draft.id);
+    case "jottingDelete":
+      return jottingDeleteDraftKey(draft.userId, draft.id);
+  }
+}
+
+/** Shape checks per kind (the value came from storage, so trust nothing). */
+function wellFormed(value: LocalDraft): boolean {
+  switch (value.kind) {
+    case "entry":
+    case "review":
+      return Boolean(value.input);
+    case "jotting":
+      return (
+        typeof value.id === "string" &&
+        typeof value.date === "string" &&
+        typeof value.localTime === "string" &&
+        typeof value.occurredAt === "number" &&
+        Boolean(value.input) &&
+        typeof value.input.text === "string" &&
+        typeof value.input.private === "boolean"
+      );
+    case "jottingDelete":
+      return typeof value.id === "string" && typeof value.date === "string";
+    default:
+      return false;
   }
 }
 
@@ -89,11 +128,10 @@ function parse(key: string, raw: string | null): LocalDraft | null {
     const value = JSON.parse(raw) as LocalDraft;
     if (
       value &&
-      (value.kind === "entry" ||
-        value.kind === "review" ||
-        (value.kind === "jotting" && typeof value.id === "string")) &&
-      value.input &&
+      typeof value === "object" &&
+      wellFormed(value) &&
       typeof value.userId === "string" &&
+      typeof value.savedAt === "number" &&
       draftKey(value) === key
     ) {
       return value;

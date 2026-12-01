@@ -36,14 +36,16 @@ import {
   newJottingDraft,
   visibleJottings,
 } from "../lib/jottings";
-import { drafts, jottingDraftKey } from "../lib/local-drafts";
+import { drafts, jottingDraftKey, type LocalDraft } from "../lib/local-drafts";
 import {
   invalidateAfterJotting,
+  keys,
   useDeleteJotting,
   useMeData,
   usePatchJotting,
   useSaveJotting,
 } from "../lib/queries";
+import { syncLocalDrafts } from "../lib/sync";
 import { showCounter } from "../lib/write-steps";
 import { paths } from "../paths";
 import { SupportCard } from "./coach";
@@ -63,13 +65,17 @@ export const OFFLINE_COPY = "Saved on this device. It will sync when you're back
 const CAP_LINE = "That's as many jottings as one day holds.";
 
 type StatusMessage = { icon: string; text: string } | null;
-type JotOutcome = "saved" | "offline" | "deleted" | "gone";
+type JotOutcome = "saved" | "offline" | "deleted" | "gone" | "failed";
 
 const OUTCOME_STATUS: Record<JotOutcome, NonNullable<StatusMessage>> = {
   saved: { icon: "check", text: "Saved" },
   offline: { icon: "cloud-arrow-up", text: OFFLINE_COPY },
   deleted: { icon: "check", text: "Deleted." },
   gone: { icon: "circle-info", text: "That jotting was already deleted." },
+  failed: {
+    icon: "circle-info",
+    text: "Couldn't save that jotting just now. Your text is still in Jot something down.",
+  },
 };
 
 function StatusLine({ status }: { status: StatusMessage }) {
@@ -297,6 +303,22 @@ function JotComposer({
     el?.setAttribute("autofocus", "");
   };
 
+  // Whether the dialog is still open when a slow save comes back.
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  /**
+   * Keeps a jotting change on this device for sync.ts. If the browser thinks
+   * it is online (a lost response rather than no network), sync right away
+   * instead of waiting for the next "online" event.
+   */
+  const keepOnDevice = (draft: Extract<LocalDraft, { kind: "jotting" | "jottingDelete" }>) => {
+    drafts.put(draft);
+    // Today may still show yesterday (a tab left open across 04:00).
+    if (draft.date !== today) void qc.invalidateQueries({ queryKey: keys.today });
+    if (navigator.onLine) void syncLocalDrafts(qc, me.user.id);
+  };
+
   const finish = (outcome: JotOutcome, support: boolean) => {
     onDone(outcome);
     if (support) setMode("support");
@@ -321,6 +343,8 @@ function JotComposer({
     try {
       if (!target && newJotting) {
         try {
+          // A retry after a create that landed (but whose response was lost)
+          // reconciles edited text with a PATCH (queries.ts createJotting).
           const saved = await save.mutateAsync({
             id: newJotting.id,
             text: trimmed,
@@ -330,7 +354,7 @@ function JotComposer({
         } catch (e) {
           const kind = jotErrorKind(e, navigator.onLine);
           if (kind !== "offline") throw e;
-          drafts.put(
+          keepOnDevice(
             newJottingDraft(me.user.id, newJotting.id, trimmed, priv, me.settings.timeZone),
           );
           finish("offline", needsSupport(trimmed, false));
@@ -339,7 +363,7 @@ function JotComposer({
         const key = jottingDraftKey(me.user.id, target.id);
         const local = drafts.get(key);
         if (local?.kind === "jotting") {
-          drafts.put({ ...local, input: { text: trimmed, private: priv }, savedAt: Date.now() });
+          keepOnDevice({ ...local, input: { text: trimmed, private: priv }, savedAt: Date.now() });
           finish("offline", needsSupport(trimmed, false));
         } else {
           // It synced meanwhile: edit the server copy.
@@ -353,7 +377,12 @@ function JotComposer({
     } catch (e) {
       const kind = jotErrorKind(e, navigator.onLine);
       if (kind === "gone") gone();
-      else setError(kind === "offline" ? "other" : kind);
+      else {
+        setError(kind === "offline" ? "other" : kind);
+        // Closed while the save was in flight: say so where they'll see it.
+        // A new jotting's text is still in the composer.
+        if (!openRef.current && !target) onDone("failed");
+      }
     } finally {
       setBusy(false);
     }
@@ -364,8 +393,18 @@ function JotComposer({
     setError(null);
     setBusy(true);
     try {
-      if (target.pending && drafts.get(jottingDraftKey(me.user.id, target.id))) {
-        drafts.remove(jottingDraftKey(me.user.id, target.id));
+      const key = jottingDraftKey(me.user.id, target.id);
+      if (target.pending && drafts.get(key)) {
+        drafts.remove(key);
+        // Its create may already have reached the server (a lost response):
+        // sync.ts deletes it there too (a 404 counts as done).
+        keepOnDevice({
+          kind: "jottingDelete",
+          userId: me.user.id,
+          id: target.id,
+          date: target.date,
+          savedAt: Date.now(),
+        });
       } else {
         await remove.mutateAsync({ id: target.id, date: target.date });
       }
@@ -393,11 +432,11 @@ function JotComposer({
   let body: ReactNode;
   let footer: ReactNode;
   let footerStart: ReactNode = null;
-  const retryCallout = (retry: () => void) => (
+  const retryCallout = (message: string, retry: () => void) => (
     <wa-callout variant="warning" appearance="filled" size="s" role="alert">
       <wa-icon slot="icon" name="cloud-arrow-up"></wa-icon>
       <div className="wa-split wa-gap-s">
-        <span>Couldn't save just now. Your text is still here.</span>
+        <span>{message}</span>
         <wa-button size="s" appearance="outlined" variant="neutral" onClick={retry}>
           <wa-icon slot="start" name="rotate-right"></wa-icon>
           Retry
@@ -432,7 +471,7 @@ function JotComposer({
           {target?.pending ? null : " Any coach note that drew on it is removed too."}
         </p>
         <blockquote className="tm-jot-quote wa-body-s">{target?.text}</blockquote>
-        {error ? retryCallout(() => void confirmDelete()) : null}
+        {error ? retryCallout("Couldn't delete just now.", () => void confirmDelete()) : null}
       </div>
     );
     footer = (
@@ -512,7 +551,7 @@ function JotComposer({
             Jottings older than a week are kept as written.
           </wa-callout>
         ) : error ? (
-          retryCallout(() => void submit())
+          retryCallout("Couldn't save just now. Your text is still here.", () => void submit())
         ) : null}
       </div>
     );
@@ -602,6 +641,7 @@ export function JottingsToday({ today }: { today: TodayDto }) {
 
   const triggerRef = useRef<WaButton | null>(null);
   const focusTriggerAfterClose = useRef(false);
+  const atCap = items.length >= LIMITS.jottingsPerDay;
 
   // /jot lands here with route state: open the composer once, then forget it
   // so a reload or Back doesn't reopen it.
@@ -611,12 +651,13 @@ export function JottingsToday({ today }: { today: TodayDto }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: run once per /jot arrival.
   useEffect(() => {
     if (!jotRequested) return;
-    focusTriggerAfterClose.current = true;
-    composer.show(null);
+    // At the day's cap there's nothing to open: the quiet line says why.
+    if (!atCap) {
+      focusTriggerAfterClose.current = true;
+      composer.show(null);
+    }
     navigate(location.pathname, { replace: true, state: null });
   }, [jotRequested]);
-
-  const atCap = items.length >= LIMITS.jottingsPerDay;
   const eveningDone = today.evening?.status === "done";
   const listId = "jottings-today-list";
 
@@ -646,15 +687,15 @@ export function JottingsToday({ today }: { today: TodayDto }) {
           </button>
         </div>
       ) : null}
-      {items.length > 0 ? (
-        <JottingList
-          id={listId}
-          items={shown}
-          variant="today"
-          today={today.date}
-          onAction={(j) => composer.show(j)}
-        />
-      ) : null}
+      {/* Always mounted (empty when there are none), so even the day's first
+          jotting fades in as new. */}
+      <JottingList
+        id={listId}
+        items={shown}
+        variant="today"
+        today={today.date}
+        onAction={(j) => composer.show(j)}
+      />
       <div className="wa-cluster wa-gap-s tm-jot-trigger-row">
         {atCap ? (
           <p className="wa-body-s tm-quiet">

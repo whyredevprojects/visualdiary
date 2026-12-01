@@ -45,21 +45,36 @@ export function draftToView(d: JottingDraft): JottingView {
 /**
  * The server's jottings for `date` plus this device's unsynced ones,
  * de-duplicated by id (a draft wins: it is the newer copy until it syncs),
- * oldest first.
+ * oldest first. Jottings deleted on this device but not yet on the server
+ * are left out.
  */
 export function mergePending(
   server: readonly JottingDto[],
   local: readonly LocalDraft[],
   date: string,
 ): JottingView[] {
+  const deleted = new Set(local.filter((d) => d.kind === "jottingDelete").map((d) => d.id));
   const pending = local
-    .filter((d): d is JottingDraft => d.kind === "jotting" && d.date === date)
+    .filter((d): d is JottingDraft => d.kind === "jotting" && d.date === date && !deleted.has(d.id))
     .map(draftToView);
   const ids = new Set(pending.map((p) => p.id));
   return [
-    ...server.filter((j) => !ids.has(j.id)).map((j) => ({ ...j, pending: false })),
+    ...server
+      .filter((j) => !ids.has(j.id) && !deleted.has(j.id))
+      .map((j) => ({ ...j, pending: false })),
     ...pending,
   ].sort((a, b) => a.occurredAt - b.occurredAt);
+}
+
+/**
+ * Whether a failed jotting sync should keep the device copy for another
+ * try. Only errors that can never succeed drop it: a bad request (400) or an
+ * id another account holds. Everything else (offline, a server fault, an
+ * expired session, rate limiting, the daily cap) keeps it.
+ */
+export function keepJottingDraft(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return !(error.status === 400 || error.code === "jotting_id_taken");
 }
 
 export type JotErrorKind = "offline" | "cap" | "too_old" | "gone" | "other";

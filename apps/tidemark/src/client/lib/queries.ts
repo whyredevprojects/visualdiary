@@ -220,6 +220,27 @@ export function patchJotting(id: string, input: UpdateJottingInput) {
   return api<JottingSavedDto>("PATCH", `/jottings/${id}`, input);
 }
 
+/**
+ * Creates a jotting under its client id. If the id was already created (an
+ * earlier try landed but its response was lost) with other text or privacy,
+ * since edited here, the server copy is brought up to date with one PATCH.
+ */
+export async function createJotting(
+  id: string,
+  input: { text: string; private: boolean; occurredAt?: number },
+): Promise<JottingSavedDto> {
+  const saved = await putJotting(id, input);
+  const { jotting } = saved;
+  if (jotting.text === input.text.trim() && jotting.private === input.private) return saved;
+  try {
+    return await patchJotting(id, { text: input.text, private: input.private });
+  } catch (error) {
+    // Out of the editing window by now: keep what the server has.
+    if (error instanceof ApiError && error.code === "jotting_too_old") return saved;
+    throw error;
+  }
+}
+
 export function deleteJotting(id: string) {
   return api<void>("DELETE", `/jottings/${id}`);
 }
@@ -259,7 +280,8 @@ export function invalidateAfterJotting(
 export function useSaveJotting() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: CreateJottingInput & { id: string }) => putJotting(id, input),
+    mutationFn: ({ id, ...input }: { id: string; text: string; private: boolean }) =>
+      createJotting(id, input),
     // Fail at once when offline (not pause), so the composer can keep it on the device.
     networkMode: "always",
     onSuccess: (saved) => invalidateAfterJotting(qc, saved.jotting),

@@ -27,12 +27,28 @@ const todayStatus = (page: Page) => page.locator(".tm-jottings .tm-status");
 const draftKeys = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tm-draft:")));
 
-/** Jottings stamped a few minutes apart, oldest first, all today. */
+/**
+ * Jottings stamped a second apart, oldest first. Only seconds back, so they
+ * stay on today even when the suite runs just after the 04:00 rollover.
+ */
 async function seed(page: Page, texts: readonly string[]) {
   const now = Date.now();
   for (const [i, text] of texts.entries()) {
-    await putJotting(page.request, { text, occurredAt: now - (texts.length - i) * 60_000 });
+    await putJotting(page.request, { text, occurredAt: now - (texts.length - i) * 1000 });
   }
+}
+
+/** Lets the next `times` creates reach the server but loses their responses. */
+async function loseCreateResponses(page: Page, times: number) {
+  await page.route(
+    "**/api/jottings/*",
+    async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      await route.fetch();
+      await route.abort("connectionreset");
+    },
+    { times },
+  );
 }
 
 test("jot from Today: Ctrl+Enter saves, the row appears and focus returns", async ({ page }) => {
@@ -214,6 +230,51 @@ test("offline, a jotting is kept on the device and syncs when back online", asyn
     .poll(async () => (await getJottings(page.request, date)).map((j) => [j.id, j.text]))
     .toEqual([[id, "Jotted on the train with no signal"]]);
   await expect.poll(() => draftKeys(page)).toEqual([]);
+});
+
+test("a lost response while online is kept on the device and synced at once", async ({ page }) => {
+  await createUser(page);
+  const { date } = await getToday(page.request);
+  await page.goto("/today");
+  await loseCreateResponses(page, 1);
+  await trigger(page).click();
+  await jottingBox(page).fill("Saved, but the answer got lost");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(composer(page)).toBeHidden();
+  // No "online" event comes, yet the copy syncs and the marker goes.
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).not.toContainText("On this device");
+  await expect.poll(() => draftKeys(page)).toEqual([]);
+  expect((await getJottings(page.request, date)).map((j) => j.text)).toEqual([
+    "Saved, but the answer got lost",
+  ]);
+});
+
+test("deleting an unsynced jotting whose create landed deletes it on the server too", async ({
+  page,
+}) => {
+  await createUser(page);
+  const { date } = await getToday(page.request);
+  await page.goto("/today");
+  // The create lands but neither it nor the immediate sync hears back.
+  await loseCreateResponses(page, 2);
+  await trigger(page).click();
+  await jottingBox(page).fill("Landed, then deleted");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(rows(page).first()).toContainText("On this device");
+  await expect.poll(async () => (await getJottings(page.request, date)).length).toBe(1);
+
+  await page.getByRole("button", { name: /^Edit jotting from/ }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("Delete this jotting? This can't be undone.")).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(rows(page)).toHaveCount(0);
+  await expect.poll(async () => (await getJottings(page.request, date)).length).toBe(0);
+  await expect.poll(() => draftKeys(page)).toEqual([]);
+  // A reload doesn't bring it back.
+  await page.reload();
+  await expect(trigger(page)).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
 });
 
 test("the counter shows near the limit, and the limit holds", async ({ page }) => {

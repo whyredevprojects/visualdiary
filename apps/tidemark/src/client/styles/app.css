@@ -700,6 +700,10 @@ wa-card.tm-primary-card {
   padding: 0;
 }
 
+.tm-jot-list:empty {
+  display: none;
+}
+
 .tm-jot-row {
   display: grid;
   grid-template-columns: 4rem 1fr auto;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createDraftStore,
   entryDraftKey,
+  jottingDeleteDraftKey,
   jottingDraftKey,
   type KeyValueStore,
   type LocalDraft,
@@ -175,6 +176,39 @@ describe("jotting drafts", () => {
     const store = createDraftStore(storage);
     expect(store.all(BOB)).toEqual([]);
     expect(store.all(ALICE)).toEqual([]);
+  });
+
+  it("keeps a pending delete under its own key", () => {
+    const storage = memoryStorage();
+    const store = createDraftStore(storage);
+    const del: LocalDraft = {
+      kind: "jottingDelete",
+      userId: ALICE,
+      id: ID,
+      date: "2026-11-30",
+      savedAt: 3,
+    };
+    store.put(del);
+    expect(storage.keys()).toEqual([`tm-draft:u:user_alice:jotting-delete:${ID}`]);
+    expect(store.get(jottingDeleteDraftKey(ALICE, ID))).toEqual(del);
+    expect(store.all(ALICE)).toEqual([del]);
+  });
+
+  it("ignores malformed jotting drafts", () => {
+    const storage = memoryStorage();
+    const good = jotting(ALICE) as Extract<LocalDraft, { kind: "jotting" }>;
+    const key = jottingDraftKey(ALICE, ID);
+    for (const bad of [
+      { ...good, input: { text: 42, private: false } },
+      { ...good, input: null },
+      { ...good, date: null },
+      { ...good, savedAt: "later" },
+    ]) {
+      storage.setItem(key, JSON.stringify(bad));
+      expect(createDraftStore(storage).get(key)).toBeNull();
+    }
+    storage.setItem(key, JSON.stringify(good));
+    expect(createDraftStore(storage).get(key)).toEqual(good);
   });
 
   it("tells subscribers about every change", () => {

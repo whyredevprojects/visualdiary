@@ -280,3 +280,21 @@ export async function signInThroughUi(page: Page, user: Pick<TestUser, "email">)
   // Six digits sign in without pressing the button.
   await page.getByLabel("Code").fill(signInDetails(email).code);
 }
+
+/* ── Jottings ───────────────────────────────────────────────────────── */
+
+type JottingDto = import("../src/shared/api").JottingDto;
+type JottingSavedDto = import("../src/shared/api").JottingSavedDto;
+type CreateJottingInput = import("../src/shared/schemas").CreateJottingInput;
+
+/** Creates a jotting through the API (a fresh client id unless one is given). */
+export function putJotting(
+  request: APIRequestContext,
+  input: CreateJottingInput & { id?: string },
+): Promise<JottingSavedDto> {
+  const { id = crypto.randomUUID(), ...body } = input;
+  return api<JottingSavedDto>(request, "PUT", `/jottings/${id}`, body);
+}
+
+export const getJottings = (request: APIRequestContext, from: string, to = from) =>
+  api<JottingDto[]>(request, "GET", `/jottings?from=${from}&to=${to}`);

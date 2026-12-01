@@ -1,0 +1,129 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": {
+    "packageManager": "pnpm",
+    "analytics": "4f74a15c-1393-4620-ae49-ed16e67cb0d1"
+  },
+  "newProjectRoot": "projects",
+  "projects": {
+    "planning-poker": {
+      "projectType": "application",
+      "schematics": {
+        "@schematics/angular:component": {
+          "style": "scss",
+          "skipTests": true
+        },
+        "@schematics/angular:class": {
+          "skipTests": true
+        },
+        "@schematics/angular:directive": {
+          "skipTests": true
+        },
+        "@schematics/angular:guard": {
+          "skipTests": true
+        },
+        "@schematics/angular:interceptor": {
+          "skipTests": true
+        },
+        "@schematics/angular:pipe": {
+          "skipTests": true
+        },
+        "@schematics/angular:resolver": {
+          "skipTests": true
+        },
+        "@schematics/angular:service": {
+          "skipTests": true
+        }
+      },
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "app",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "tsConfig": "tsconfig.app.json",
+            "inlineStyleLanguage": "scss",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              }
+            ],
+            "styles": [
+              "src/styles.scss",
+              "node_modules/@awesome.me/webawesome/dist/styles/layers.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/native.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/fouce.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/visually-hidden.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/scroll-lock.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/placeholder.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/align-items.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/justify-content.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/flex-wrap.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/border-radius.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/gap.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/text.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/layout.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/size.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/variants.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/themes/default.css"
+            ]
+          },
+          "configurations": {
+            "production": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.prod.ts"
+                }
+              ],
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "550kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "4kB",
+                  "maximumError": "8kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "buildTarget": "::development",
+            "tsConfig": "tsconfig.spec.json",
+            "runner": "vitest",
+            "include": ["src/**/*.spec.ts"]
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "production": {
+              "buildTarget": "planning-poker:build:production"
+            },
+            "development": {
+              "buildTarget": "planning-poker:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        }
+      }
+    }
+  }
+}

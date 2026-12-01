@@ -52,24 +52,39 @@ test("signing in with the emailed link creates the account and starts onboarding
   const email = await requestCodeThroughUi(page, user);
   const { link, code } = signInDetails(email);
 
+  // The link opens a confirm page that does nothing on its own (link
+  // scanners open links too), and the token leaves the address bar.
+  expect(link).toMatch(/\/auth\/confirm#token=/);
   await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Sign in to Tidemark" })).toBeVisible();
+  await expect(page.getByText(`as ${user.email}`)).toBeVisible();
+  await expect(page).toHaveURL(/\/auth\/confirm$/);
+  await page.waitForTimeout(500);
+  expect((await page.request.get("/api/me")).status()).toBe(401);
+
+  // A scanner's GET of the old-style verify URL doesn't use it either.
+  const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token") ?? "";
+  const scanned = await page.request.get(`/api/auth/magic-link/verify?token=${token}`, {
+    maxRedirects: 0,
+  });
+  expect(scanned.status()).toBe(302);
+  expect((await page.request.get("/api/me")).status()).toBe(401);
+
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/welcome$/);
   expect((await getMe(page.request)).user.email).toBe(user.email);
 
-  // The link works once.
+  // The link works once: the second time, the page offers the code instead.
   await page.context().clearCookies();
   await page.goto(link);
-  await expect(page).toHaveURL(/\/sign-in\?/);
-  await expect(
-    page.getByText("That link is invalid, has expired or has already been used."),
-  ).toBeVisible();
-
-  // Opening the link (as mail scanners do) doesn't burn the code.
-  const res = await page.request.post("/api/auth/sign-in/email-otp", {
-    headers: { Origin: baseURL() },
-    data: { email: user.email, otp: code },
-  });
-  expect(res.status()).toBe(200);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("This link has already been used or has expired.")).toBeVisible();
+  // (Signing in cleared the remembered address, so it's typed here.)
+  await page.getByLabel("Email").fill(user.email);
+  // Using the link didn't burn the code.
+  await page.getByLabel("Code").fill(code);
+  await page.getByRole("button", { name: "Sign in with the code" }).click();
+  await expect(page).toHaveURL(/\/welcome$/);
 });
 
 test("signing up with an existing email signs into the original account and keeps its name", async ({

@@ -1,5 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { safeNext, signInCodeErrorMessage } from "@workspace/accounts/client";
+import {
+  confirmSignInLink,
+  forgetLinkToken,
+  forgetPendingSignIn,
+  readPendingSignIn,
+  rememberPendingSignIn,
+  safeNext,
+  signInCodeErrorMessage,
+  takeLinkToken,
+} from "@workspace/accounts/client";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { otpSchema, signupSchema } from "../../shared/schemas";
@@ -16,14 +25,6 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
   for (const issue of issues) errors[String(issue.path[0])] ??= issue.message;
   return errors;
 }
-
-/** Messages for the `?error=` codes better-auth appends to redirect URLs. */
-const LINK_ERRORS: Record<string, string> = {
-  // better-auth 1.7 uses this for unknown, expired and already-used links.
-  INVALID_TOKEN: "That link is invalid, has expired or has already been used. Request a new one.",
-};
-const linkError = (code: string | null) =>
-  code ? (LINK_ERRORS[code] ?? "That link didn't work. Request a new one.") : null;
 
 function AuthShell({
   title,
@@ -55,11 +56,13 @@ function useAuthSuccess() {
   const next = safeNext(params.get("next"));
   return {
     next,
-    async done() {
+    /** After signing in: fresh caches, then `to` (default: the `next` param). */
+    async done(to: string = next) {
+      forgetPendingSignIn();
       // Nothing cached for a previous session may leak into this one.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] });
       await queryClient.invalidateQueries({ queryKey: keys.me });
-      navigate(next, { replace: true });
+      navigate(to, { replace: true });
     },
   };
 }
@@ -76,11 +79,11 @@ interface Recipient {
  */
 function useSendSignInEmail(captcha: TurnstileState, next: string) {
   return async (to: Recipient) => {
+    // The emailed link opens /auth/confirm, which can't carry these itself.
+    rememberPendingSignIn({ email: to.email, next });
     const { error } = await authClient.signIn.magicLink({
       email: to.email,
       ...(to.name ? { name: to.name } : {}),
-      callbackURL: next,
-      errorCallbackURL: paths.signIn(next === "/" ? undefined : next),
       fetchOptions: captcha.fetchOptions,
     });
     captcha.reset();
@@ -207,9 +210,8 @@ function CodeStep({
 /** The whole passwordless flow; `withName` adds the sign-up page's name field. */
 function EmailSignIn({ withName }: { withName: boolean }) {
   const { next, done } = useAuthSuccess();
-  const [params] = useSearchParams();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(linkError(params.get("error")));
+  const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<Recipient | null>(null);
   const captcha = useTurnstile(withName ? "sign-up" : "magic-link");
@@ -294,6 +296,115 @@ export function SignInPage() {
           Create an account
         </Link>
       </p>
+    </AuthShell>
+  );
+}
+
+/** Sign in with an already-emailed code (the confirm page's fallback). */
+function CodeEntry({ defaultEmail, onSignedIn }: { defaultEmail: string; onSignedIn: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const form = new FormData(e.currentTarget);
+    const email = signupSchema.shape.email.safeParse(form.get("email"));
+    if (!email.success) return setError(email.error.issues[0]?.message ?? "Check the email");
+    const code = otpSchema.safeParse(String(form.get("code") ?? "").replace(/\D/g, ""));
+    if (!code.success) return setError(code.error.issues[0]?.message ?? "Check the code");
+    setError(null);
+    setBusy(true);
+    const { error: failed } = await authClient.signIn.emailOtp({
+      email: email.data,
+      otp: code.data,
+    });
+    if (failed) {
+      setBusy(false);
+      return setError(signInCodeErrorMessage(failed));
+    }
+    onSignedIn();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+      <TextField
+        label="Email"
+        name="email"
+        type="email"
+        autoComplete="email"
+        defaultValue={defaultEmail}
+        required
+      />
+      <TextField
+        label="Code"
+        name="code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        required
+        hint="The 6-digit code from the same email."
+        className="text-center font-mono text-lg tracking-[0.4em]"
+      />
+      {error ? <ErrorNotice error={new Error(error)} /> : null}
+      <Button type="submit" variant="primary" busy={busy}>
+        Sign in with the code
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * Where the emailed link lands: /auth/confirm#token=…. Loading the page
+ * changes nothing (link scanners open links); the token is only used when
+ * the person presses "Sign in".
+ */
+export function ConfirmLinkPage() {
+  const { done } = useAuthSuccess();
+  // Read once: strips the fragment from the address bar and makes no request.
+  const [token] = useState(() => takeLinkToken());
+  const [pending] = useState(() => readPendingSignIn());
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const after = pending?.next ?? "/";
+
+  async function confirm() {
+    if (!token || busy) return;
+    setBusy(true);
+    const result = await confirmSignInLink(token);
+    forgetLinkToken();
+    if (result.ok) return done(after);
+    setBusy(false);
+    setFailure(result.message);
+  }
+
+  const showCode = !token || failure;
+  return (
+    <AuthShell
+      title="Sign in to Visual Diary"
+      subtitle={
+        pending?.email && !showCode ? (
+          <>
+            as <strong>{pending.email}</strong>
+          </>
+        ) : showCode && !failure ? (
+          "Enter the code from your sign-in email."
+        ) : null
+      }
+    >
+      {showCode ? (
+        <div className="flex flex-col gap-4">
+          {failure ? <ErrorNotice error={new Error(failure)} /> : null}
+          <CodeEntry defaultEmail={pending?.email ?? ""} onSignedIn={() => void done(after)} />
+          <Link to={paths.signIn()} className="text-center text-sm text-ink-2 underline">
+            Email me a new link
+          </Link>
+        </div>
+      ) : (
+        <Button variant="primary" busy={busy} onClick={() => void confirm()} className="w-full">
+          Sign in
+        </Button>
+      )}
     </AuthShell>
   );
 }

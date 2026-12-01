@@ -22,6 +22,7 @@ import { emailOTP, magicLink } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/d1";
 import { type Email, type EmailBindings, sendEmail } from "./email";
 import { type Branding, signInEmail } from "./email-templates";
+import { confirmLinkUrl } from "./routes";
 import * as schema from "./schema";
 
 /** Shared limits for account fields. */
@@ -91,6 +92,9 @@ export const DISABLED_AUTH_PATHS = [
   "/refresh-token",
   "/update-session",
   // The email-otp plugin's extras: codes only come from sendMagicLink.
+  // A GET that consumes the link token: link scanners would burn it. The
+  // confirm page's POST /auth/confirm-link calls auth.api.magicLinkVerify.
+  "/magic-link/verify",
   "/email-otp/send-verification-otp",
   "/email-otp/check-verification-otp",
   "/email-otp/verify-email",
@@ -283,7 +287,7 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
         expiresIn: SIGN_IN_TTL,
         // Only a hash of the token is stored, like session tokens.
         storeToken: "hashed",
-        sendMagicLink: async ({ email, url }, ctx) => {
+        sendMagicLink: async ({ email, url, token }, ctx) => {
           if (!ctx) throw new Error("sendMagicLink needs the endpoint context");
           const adapter = ctx.context.internalAdapter;
           const address = email.toLowerCase();
@@ -303,7 +307,10 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
           const code = locked
             ? null
             : await auth.api.createVerificationOTP({ body: { email: address, type: "sign-in" } });
-          sendInBackground(env, signInEmail(branding, address, url, code));
+          // Not better-auth's own GET-consumes link (`url`): our confirm page,
+          // on the same origin, which signs in only when its button is pressed.
+          const link = confirmLinkUrl(new URL(url).origin, token);
+          sendInBackground(env, signInEmail(branding, address, link, code));
         },
       }),
       // POST /sign-in/email-otp checks the code from that email.

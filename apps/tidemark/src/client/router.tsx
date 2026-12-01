@@ -2,7 +2,7 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { RequireAuth } from "./components/RequireAuth";
 import { RouteError } from "./components/RouteError";
 import { Shell } from "./components/Shell";
-import { SignInPage, SignUpPage } from "./pages/AuthPages";
+import { ConfirmLinkPage, SignInPage, SignUpPage } from "./pages/AuthPages";
 import { DayPage } from "./pages/DayPage";
 import { JournalPage } from "./pages/JournalPage";
 import { LandingPage } from "./pages/LandingPage";
@@ -19,6 +19,8 @@ export const router = createBrowserRouter([
       { path: "/", element: <LandingPage /> },
       { path: "/sign-in", element: <SignInPage /> },
       { path: "/sign-up", element: <SignUpPage /> },
+      // Emailed sign-in links land here (token in the fragment).
+      { path: "/auth/confirm", element: <ConfirmLinkPage /> },
       // Sign-in is passwordless; old password-reset links land on sign-in.
       { path: "/forgot-password", element: <Navigate to="/sign-in" replace /> },
       { path: "/reset-password", element: <Navigate to="/sign-in" replace /> },

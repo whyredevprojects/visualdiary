@@ -23,11 +23,24 @@ How sign-in works:
 - `POST /auth/sign-in/magic-link` (Turnstile-checked) stores a hashed link
   token and a hashed code, then emails both. Asking again replaces the code;
   earlier links stay valid until they expire.
-- The link (`GET /auth/magic-link/verify`) or the code
-  (`POST /auth/sign-in/email-otp`) signs in. Both expire after 15 minutes and
-  work once, independently: using one leaves the other working until it
-  expires (mail scanners that open links mustn't burn the code). A code
-  allows 5 wrong guesses, after which even the right one is refused.
+- The link opens the app's confirm page, `/auth/confirm#token=…` (the token
+  is in the fragment, so it never reaches server logs or a Referer). The page
+  makes no request on load and strips the token from the address bar; only
+  its **Sign in** button uses it, via `POST /auth/confirm-link`
+  (same-origin only, rate-limited), which calls better-auth's
+  `magicLinkVerify` server-side and returns just the session cookie. Link
+  scanners (Safe Links, Mimecast…) that open or render the link therefore
+  can't burn it. better-auth's own `GET /auth/magic-link/verify`, which
+  consumes on GET, is never reached: it redirects to the confirm page with
+  the token intact (so emails sent before this change still work).
+- Or the code (`POST /auth/sign-in/email-otp`) signs in. Link and code
+  expire after 15 minutes and work once, independently: using one leaves
+  the other working until it expires. A code allows 5 wrong guesses, after
+  which even the right one is refused. If the link fails, the confirm page
+  offers the code instead.
+- The sign-in page remembers the address and the post-sign-in destination
+  in `localStorage` for the confirm page (they can't ride on the link); the
+  confirm page works without them.
 - Abuse limits per address: at most 5 sign-in emails per 15 minutes (more
   requests get the same answer but send nothing), and at most 15 wrong codes
   per hour across resends. Past that, code sign-in for the address is

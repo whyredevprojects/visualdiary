@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { devMailboxEnabled, readDevMailbox } from "./email";
-import { notFound } from "./errors";
+import { badRequest, forbidden, HttpError, notFound } from "./errors";
 import { type AccountsEnv, authRateLimit } from "./middleware";
 import { requireTurnstile } from "./turnstile";
 
@@ -13,7 +13,28 @@ export function publicAccountsConfig(env: AccountsEnv["Bindings"]): AccountsPubl
   return { turnstileSiteKey: env.TURNSTILE_SECRET_KEY ? (env.TURNSTILE_SITE_KEY ?? null) : null };
 }
 
+/**
+ * The SPA page an emailed link opens. The token rides in the fragment, so it
+ * never reaches server logs or a Referer header, and the page consumes it
+ * only when the person presses "Sign in" (POST /auth/confirm-link). Link
+ * scanners (Safe Links, Mimecast…) that fetch or even render the page
+ * therefore can't burn it.
+ */
+export const CONFIRM_PAGE_PATH = "/auth/confirm";
+
+/** `${origin}/auth/confirm#token=…` for a magic-link token. */
+export function confirmLinkUrl(origin: string, token: string): string {
+  return `${origin}${CONFIRM_PAGE_PATH}#token=${encodeURIComponent(token)}`;
+}
+
+export const LINK_USED_MESSAGE = "This link has already been used or has expired.";
+
 const forward = (c: Context<AccountsEnv>) => c.var.auth.handler(c.req.raw);
+
+/** The app's own origin: BETTER_AUTH_URL when set, else the request's. */
+function appOrigin(c: Context<AccountsEnv>): string {
+  return new URL(c.env.BETTER_AUTH_URL || c.req.url).origin;
+}
 
 /**
  * Mounts better-auth under /auth/* (relative to the caller's base path).
@@ -34,7 +55,52 @@ export function accountsRoutes() {
       .post("/sign-in/*", authRateLimit)
       .post("/sign-in/magic-link", requireTurnstile, forward)
       .post("/sign-in/email-otp", forward)
-      .get("/magic-link/verify", forward)
+      // better-auth's GET verify would consume the token on a plain GET, which
+      // link scanners do. It is never forwarded: links from emails sent before
+      // the confirm page existed are sent on to it instead, token intact.
+      .get("/magic-link/verify", (c) => {
+        const token = c.req.query("token");
+        const location = token
+          ? confirmLinkUrl(appOrigin(c), token)
+          : `${appOrigin(c)}${CONFIRM_PAGE_PATH}`;
+        c.header("Cache-Control", "no-store");
+        c.header("Referrer-Policy", "no-referrer");
+        return c.redirect(location, 302);
+      })
+      // The confirm page's "Sign in" button: consumes the link's token and
+      // starts a session. Same-origin only.
+      .post("/confirm-link", authRateLimit, async (c) => {
+        if (c.req.header("Origin") !== appOrigin(c))
+          throw forbidden("Cross-origin request blocked");
+        const fetchSite = c.req.header("Sec-Fetch-Site");
+        if (fetchSite && fetchSite !== "same-origin") {
+          throw forbidden("Cross-site request blocked");
+        }
+        const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+        const token = body?.token;
+        if (typeof token !== "string" || token.length === 0 || token.length > 256) {
+          throw badRequest("Missing sign-in link token");
+        }
+        // No callbackURL: better-auth then answers 200 with a session cookie,
+        // or redirects with ?error=… when the token is unknown, expired or
+        // already used.
+        const res = await c.var.auth.api.magicLinkVerify({
+          query: { token },
+          headers: c.req.raw.headers,
+          asResponse: true,
+        });
+        c.header("Cache-Control", "no-store");
+        if (res.status !== 200) {
+          const location = res.headers.get("Location");
+          const code = location ? new URL(location, appOrigin(c)).searchParams.get("error") : null;
+          throw new HttpError(400, code ?? "INVALID_TOKEN", LINK_USED_MESSAGE);
+        }
+        // Only the cookie goes back: the JSON body holds the session token,
+        // which page scripts have no business seeing.
+        const out = c.json({ status: true });
+        for (const cookie of res.headers.getSetCookie()) out.headers.append("Set-Cookie", cookie);
+        return out;
+      })
       .get("/get-session", forward)
       .post("/sign-out", forward)
       .post("/update-user", forward)

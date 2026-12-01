@@ -51,6 +51,13 @@ const linkIn = (email: SentEmail) => {
   return match[1];
 };
 
+/** The token in the link's fragment (/auth/confirm#token=…). */
+const tokenIn = (email: SentEmail) => {
+  const token = new URLSearchParams(new URL(linkIn(email)).hash.slice(1)).get("token");
+  if (!token) throw new Error(`No token in link: ${linkIn(email)}`);
+  return token;
+};
+
 const codeIn = (email: SentEmail) => {
   const match = /Code: (\d{6})/.exec(email.text);
   if (!match?.[1]) throw new Error(`No code in email: ${email.text}`);
@@ -94,6 +101,14 @@ class Browser {
     });
   }
 
+  /** What the confirm page's "Sign in" button does with the emailed link. */
+  confirm(mail: SentEmail) {
+    return this.fetch("/api/auth/confirm-link", {
+      method: "POST",
+      body: { token: tokenIn(mail) },
+    });
+  }
+
   enterCode(email: string, otp: string) {
     return this.fetch("/api/auth/sign-in/email-otp", { method: "POST", body: { email, otp } });
   }
@@ -119,7 +134,8 @@ describe("the sign-in email", () => {
     expect(mail.subject).not.toContain(codeIn(mail));
     expect(mail.text).toContain("click the link, or enter this code");
     expect(mail.html).toContain("Click the button below, or enter this code in Visual Diary:");
-    expect(linkIn(mail)).toMatch(/\/api\/auth\/magic-link\/verify\?token=/);
+    // The confirm page, with the token in the fragment (never sent to a server).
+    expect(linkIn(mail)).toMatch(/^https:\/\/diary\.test\/auth\/confirm#token=[A-Za-z0-9]+$/);
     expect(mail.html).toContain(`${codeIn(mail).slice(0, 3)} ${codeIn(mail).slice(3)}`);
   });
 });
@@ -181,10 +197,7 @@ describe("signing in with the code", () => {
     }
     expect((await browser.enterCode(email, second)).status).toBe(200);
     // The first email's link still works until it expires.
-    const link = await new Browser().fetch(linkIn(sent[0] as SentEmail));
-    const location = new URL(link.headers.get("Location") ?? "", ORIGIN);
-    expect(location.pathname).toBe("/teams");
-    expect(location.searchParams.get("error")).toBeNull();
+    expect((await new Browser().confirm(sent[0] as SentEmail)).status).toBe(200);
   });
 
   it("refuses a wrong code, then locks the code after 5 wrong guesses", async () => {
@@ -252,7 +265,7 @@ describe("abuse limits per address", () => {
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ code: "TOO_MANY_ATTEMPTS" });
     // The link still works: it can't be guessed.
-    await browser.fetch(linkIn(mail));
+    expect((await browser.confirm(mail)).status).toBe(200);
     expect((await browser.me())?.user.email).toBe(email);
   });
 
@@ -282,34 +295,84 @@ describe("abuse limits per address", () => {
 });
 
 describe("signing in with the link", () => {
-  it("signs in and works once; the link and the code are independent", async () => {
+  it("signs in on the confirm page's POST, once; the link and the code are independent", async () => {
     const existing = await signUp("Mags");
     const browser = new Browser();
     await browser.requestEmail(existing.email);
     const mail = await nextEmail();
 
-    const verify = await browser.fetch(linkIn(mail));
-    expect(verify.status).toBe(302);
-    expect(new URL(verify.headers.get("Location") ?? "", ORIGIN).pathname).toBe("/teams");
+    const confirmed = await browser.confirm(mail);
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.headers.get("Cache-Control")).toBe("no-store");
+    // Only the cookie: the session token stays out of page scripts' reach.
+    expect(await confirmed.json()).toEqual({ status: true });
+    expect(confirmed.headers.getSetCookie().join()).toMatch(/session_token=/);
     expect((await browser.me())?.user.name).toBe("Mags");
 
     // Single use.
-    const reuse = await new Browser().fetch(linkIn(mail));
-    expect(
-      new URL(reuse.headers.get("Location") ?? "", ORIGIN).searchParams.get("error"),
-    ).toBeTruthy();
-    // Opening the link (as mail scanners do) leaves the code working…
-    const other = new Browser();
-    expect((await other.enterCode(existing.email, codeIn(mail))).status).toBe(200);
+    const reuse = await new Browser().confirm(mail);
+    expect(reuse.status).toBe(400);
+    expect(await reuse.json()).toMatchObject({
+      error: { code: "INVALID_TOKEN", message: "This link has already been used or has expired." },
+    });
+    expect(reuse.headers.getSetCookie()).toEqual([]);
+    // Using the link leaves the code working…
+    expect((await new Browser().enterCode(existing.email, codeIn(mail))).status).toBe(200);
     // …and the code, like the link, works once.
     expect((await new Browser().enterCode(existing.email, codeIn(mail))).status).toBe(400);
+  });
+
+  it("never consumes the token on a GET of the old verify URL; it redirects to the confirm page", async () => {
+    const email = unique("scanner");
+    await new Browser().requestEmail(email);
+    const mail = await nextEmail();
+    const token = tokenIn(mail);
+
+    // What a link scanner (or an email sent before the confirm page) does.
+    for (let i = 0; i < 2; i++) {
+      const res = await new Browser().fetch(
+        `/api/auth/magic-link/verify?token=${token}&callbackURL=%2F`,
+      );
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe(`${ORIGIN}/auth/confirm#token=${token}`);
+      expect(res.headers.getSetCookie()).toEqual([]);
+    }
+    // The token is still good.
+    const browser = new Browser();
+    expect((await browser.confirm(mail)).status).toBe(200);
+    expect((await browser.me())?.user.email).toBe(email);
+  });
+
+  it("refuses a cross-origin or cross-site confirm without using the token", async () => {
+    const email = unique("csrf");
+    await new Browser().requestEmail(email);
+    const mail = await nextEmail();
+    const post = (headers: Record<string, string>) =>
+      app.fetch(
+        new Request(`${ORIGIN}/api/auth/confirm-link`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": "10.9.9.9",
+            ...headers,
+          },
+          body: JSON.stringify({ token: tokenIn(mail) }),
+        }),
+        mailEnv,
+      );
+    expect((await post({ Origin: "https://evil.example" })).status).toBe(403);
+    expect((await post({})).status).toBe(403);
+    expect((await post({ Origin: ORIGIN, "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+    expect((await post({ Origin: ORIGIN, "Sec-Fetch-Site": "same-site" })).status).toBe(403);
+    // Still unused.
+    expect((await post({ Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
   });
 
   it("creates an account for a new email, naming it after the address", async () => {
     const email = `ada.lovelace-${crypto.randomUUID().slice(0, 4)}@example.com`;
     const browser = new Browser();
     await browser.requestEmail(email);
-    await browser.fetch(linkIn(await nextEmail()));
+    await browser.confirm(await nextEmail());
     const me = await browser.me();
     expect(me?.user.email).toBe(email);
     expect(me?.user.name).toMatch(/^Ada Lovelace/);

@@ -73,7 +73,8 @@ test/         unit/ and api/ (integration tests against the real Worker + D1)
 - **Sprints in a team can't overlap**, so "the current sprint" is never ambiguous.
 - **Passwordless sign-in.** One email holds a link and a code (both hashed at
   rest, 15 minutes, single use, 5 guesses per code), so there are no
-  passwords to leak, reuse or reset.
+  passwords to leak, reuse or reset. The link opens `/auth/confirm`, which
+  signs in only when its button is pressed, so link scanners can't burn it.
 - **Invariants are enforced in the write itself.** "A team keeps at least one
   admin", "sprints don't overlap" and "entries stay inside their sprint" are
   repeated as conditions on the SQL statement (`src/worker/guarded-writes.ts`),

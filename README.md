@@ -26,6 +26,9 @@ can't share a cookie), but it's **the same account**: the same email address
 signs you in everywhere. There are no passwords. You enter your email and get
 one email with both a sign-in link and a 6-digit code: click the link, or type
 the code into the page you're on. Both expire after 15 minutes and work once.
+The link opens a confirm page with a **Sign in** button, and nothing is used
+up until you press it, so email link scanners can't burn it (details in
+`packages/accounts/README.md`).
 
 How it works:
 

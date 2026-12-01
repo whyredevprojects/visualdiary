@@ -1,7 +1,9 @@
 import { emailOTPClient, magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
-export { safeNext } from "./safe-next";
+import { safeNext } from "./safe-next";
+
+export { safeNext };
 
 /** better-auth's browser client; it talks to /api/auth on the same origin. */
 export function createAccountsClient() {
@@ -36,8 +38,116 @@ export function signInCodeErrorMessage(error: {
     error.code === SIGN_IN_CODE_ERRORS.expired ||
     error.code === SIGN_IN_CODE_ERRORS.tooManyAttempts
   ) {
-    return "That code can't be used any more. Send a new one.";
+    return "That code can't be used any more. Use the link in the email, or send a new one.";
   }
   // e.g. the email-domain restriction, whose message explains itself.
   return error.message || "Couldn't sign you in. Try again.";
+}
+
+/* ── Emailed sign-in links ─────────────────────────────────────────────── */
+
+/**
+ * What the sign-in page remembers for the confirm page, since neither can
+ * ride on the emailed link: the address (shown on the page, and prefilled
+ * if the code is needed instead) and where to go after signing in.
+ */
+export interface PendingSignIn {
+  email: string;
+  next: string;
+}
+
+const PENDING_KEY = "accounts:pending-sign-in";
+
+/** Called when a sign-in email is requested. Storage may be unavailable. */
+export function rememberPendingSignIn(pending: PendingSignIn): void {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  } catch {
+    // Private mode or blocked storage: the confirm page just knows less.
+  }
+}
+
+export function readPendingSignIn(): PendingSignIn | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const { email, next } = parsed as Record<string, unknown>;
+    if (typeof email !== "string") return null;
+    return { email, next: safeNext(typeof next === "string" ? next : null) };
+  } catch {
+    return null;
+  }
+}
+
+export function forgetPendingSignIn(): void {
+  try {
+    localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // Nothing to do.
+  }
+}
+
+let heldToken: string | null = null;
+
+/**
+ * Reads the link token from the confirm page's URL fragment (#token=…) and
+ * strips it from the address bar and history, so it isn't left behind or
+ * shared by copying the URL. Makes no request.
+ *
+ * The token is also kept in memory until `forgetLinkToken()`, so a second
+ * call (React StrictMode renders twice) still gets it after the strip.
+ */
+export function takeLinkToken(): string | null {
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const token = params.get("token");
+  if (token) heldToken = token;
+  if (window.location.hash) {
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }
+  return heldToken;
+}
+
+/** Drops the in-memory token once it has been tried. */
+export function forgetLinkToken(): void {
+  heldToken = null;
+}
+
+export type ConfirmLinkResult =
+  | { ok: true }
+  | { ok: false; status: number; code: string | null; message: string };
+
+/** The confirm page's "Sign in": consumes the token and sets the session cookie. */
+export async function confirmSignInLink(token: string): Promise<ConfirmLinkResult> {
+  try {
+    const res = await fetch("/api/auth/confirm-link", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    if (res.ok) return { ok: true };
+    const body = (await res.json().catch(() => null)) as {
+      error?: { code?: string; message?: string };
+    } | null;
+    return {
+      ok: false,
+      status: res.status,
+      code: body?.error?.code ?? null,
+      message:
+        res.status === 429
+          ? "Too many attempts from your network; wait a minute."
+          : "This link has already been used or has expired.",
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      code: null,
+      message: "Couldn't reach the server. Check your connection and try again.",
+    };
+  }
 }

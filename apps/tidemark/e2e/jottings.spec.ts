@@ -188,7 +188,7 @@ test("/jot opens Today with the composer, once", async ({ page }) => {
   await expect(composer(page)).toBeHidden();
 });
 
-// Kept on its own: it depends on the sign-in UI (signInThroughUi), which is changing.
+// Signs in by the emailed code (signInThroughUi reads the dev mailbox); `next` survives it.
 test("/jot signed out goes through sign-in, then opens the composer", async ({ page }) => {
   const user = await createUser(page);
   await page.context().clearCookies();

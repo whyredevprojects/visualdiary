@@ -54,7 +54,22 @@
             ],
             "styles": [
               "src/styles.scss",
-              "node_modules/@awesome.me/webawesome/dist/styles/webawesome.css"
+              "node_modules/@awesome.me/webawesome/dist/styles/layers.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/native.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/fouce.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/visually-hidden.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/scroll-lock.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/placeholder.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/align-items.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/justify-content.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/flex-wrap.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/border-radius.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/gap.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/text.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/layout.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/size.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/utilities/variants.css",
+              "node_modules/@awesome.me/webawesome/dist/styles/themes/default.css"
             ]
           },
           "configurations": {
@@ -68,7 +83,7 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "500kB",
+                  "maximumWarning": "550kB",
                   "maximumError": "1MB"
                 },
                 {

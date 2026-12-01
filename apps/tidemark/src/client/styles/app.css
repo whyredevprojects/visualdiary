@@ -800,6 +800,18 @@ wa-card.tm-primary-card {
   overflow-wrap: anywhere;
 }
 
+.tm-jot-count-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  align-self: flex-start;
+}
+
+.tm-preread-jots {
+  font-family: var(--tm-font-prompt);
+  overflow-wrap: anywhere;
+}
+
 .tm-earlier-jots .tm-jot-list {
   margin-block: calc(-1 * var(--wa-space-2xs));
 }

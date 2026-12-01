@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import type { EntryDto, ReviewSummaryDto } from "../../shared/api";
+import type { EntryDto, JottingDto, ReviewSummaryDto } from "../../shared/api";
 import type { PeriodType } from "../../shared/domain";
 import { EntryCard, TypeLabel } from "../components/entries";
+import { JOTTING_META } from "../components/jottings";
 import { EmptyState, LoadError, PageHeader, Segmented, SkeletonCards } from "../components/ui";
 import { type DaySummary, monthGrid, summariseDays, timeline } from "../lib/calendar";
 import { addMonths, formatLongDate, formatMonth, monthKeyOf, monthRange } from "../lib/dates";
-import { useEntries, useReviews, useSearch, useToday } from "../lib/queries";
+import { jottingCountLabel } from "../lib/jottings";
+import { useEntries, useJottings, useReviews, useSearch, useToday } from "../lib/queries";
 import { stoneLabel } from "../lib/write-steps";
 import { paths } from "../paths";
 
@@ -110,6 +112,7 @@ function DaysView() {
     : currentMonth;
   const { from, to } = monthRange(month);
   const entries = useEntries(from, to);
+  const jottings = useJottings(from, to);
 
   const go = (key: string) => {
     const next = new URLSearchParams(params);
@@ -156,10 +159,14 @@ function DaysView() {
           message="Couldn't load your journal. Try again."
           onRetry={() => void entries.refetch()}
         />
-      ) : entries.data.length === 0 ? (
+      ) : entries.data.length === 0 && (jottings.data ?? []).length === 0 ? (
         <EmptyState icon="water">{EMPTY}</EmptyState>
       ) : (
-        <Timeline entries={entries.data} currentYear={todayDate.slice(0, 4)} />
+        <Timeline
+          entries={entries.data}
+          jottings={jottings.data ?? []}
+          currentYear={todayDate.slice(0, 4)}
+        />
       )}
     </div>
   );
@@ -235,10 +242,18 @@ function MonthCalendar({
   );
 }
 
-function Timeline({ entries, currentYear }: { entries: EntryDto[]; currentYear: string }) {
+function Timeline({
+  entries,
+  jottings,
+  currentYear,
+}: {
+  entries: EntryDto[];
+  jottings: JottingDto[];
+  currentYear: string;
+}) {
   return (
     <section className="wa-stack wa-gap-xl" aria-label="Entries this month">
-      {timeline(entries).map((group) => (
+      {timeline(entries, jottings).map((group) => (
         <article key={group.date} className="wa-stack wa-gap-s">
           <h3 className="wa-heading-s">
             <Link to={paths.day(group.date)} className="tm-date-link">
@@ -248,6 +263,12 @@ function Timeline({ entries, currentYear }: { entries: EntryDto[]; currentYear: 
           {group.entries.map((entry) => (
             <EntryCard key={entry.id} entry={entry} compact />
           ))}
+          {group.jottingCount > 0 ? (
+            <Link to={paths.day(group.date)} className="wa-caption-m tm-jot-count-link">
+              <wa-icon name={JOTTING_META.icon} variant={JOTTING_META.variant}></wa-icon>
+              {jottingCountLabel(group.jottingCount)}
+            </Link>
+          ) : null}
         </article>
       ))}
     </section>

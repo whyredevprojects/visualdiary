@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EntryDto } from "../../shared/api";
+import type { EntryDto, JottingDto } from "../../shared/api";
 import {
   feelLine,
   intentionShares,
@@ -70,6 +70,32 @@ describe("summaries and timeline", () => {
     const groups = timeline(entries);
     expect(groups.map((g) => g.date)).toEqual(["2026-11-30", "2026-11-27"]);
     expect(groups[1]?.entries.map((e) => e.type)).toEqual(["morning", "evening"]);
+    expect(groups.map((g) => g.jottingCount)).toEqual([0, 0]);
+  });
+
+  it("counts jottings per date, and lists days with only jottings", () => {
+    const jotting = (id: string, date: string): JottingDto => ({
+      id,
+      date,
+      localTime: "10:00",
+      occurredAt: 0,
+      text: "x",
+      private: false,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const groups = timeline(entries, [
+      jotting("a", "2026-11-27"),
+      jotting("b", "2026-11-28"),
+      jotting("c", "2026-11-28"),
+    ]);
+    expect(groups.map((g) => [g.date, g.entries.length, g.jottingCount])).toEqual([
+      ["2026-11-30", 1, 0],
+      ["2026-11-28", 0, 2],
+      ["2026-11-27", 2, 1],
+    ]);
+    // A jotting-only day isn't reflected: the calendar summary ignores jottings.
+    expect(summariseDays(entries).has("2026-11-28")).toBe(false);
   });
 });
 

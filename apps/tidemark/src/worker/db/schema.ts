@@ -68,9 +68,6 @@ export const settings = sqliteTable("settings", {
   /** The last POST /push/test, to throttle test notifications. */
   lastPushTestAt: integer("last_push_test_at"),
   onboardedAt: integer("onboarded_at"),
-  /** Whether Today shows the open weekly/monthly review card. */
-  showWeeklyReview: integer("show_weekly_review", { mode: "boolean" }).notNull().default(true),
-  showMonthlyReview: integer("show_monthly_review", { mode: "boolean" }).notNull().default(true),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
 });
@@ -121,6 +118,27 @@ export const reviews = sqliteTable(
   (t) => [
     uniqueIndex("reviews_user_period_idx").on(t.userId, t.periodType, t.periodKey),
     check("reviews_type_check", sql`${t.periodType} in ('week', 'month')`),
+  ],
+);
+
+/**
+ * Review periods the user skipped from Today ("not this one"): no card, no
+ * nudge. Separate from `reviews` so a skip never creates or touches a review
+ * (the Journal, exports and the coach only see real reviews), and the review
+ * can still be written later. A skip also covers older open periods of the
+ * same kind; the next period is unaffected.
+ */
+export const reviewSkips = sqliteTable(
+  "review_skips",
+  {
+    userId: text("user_id").notNull(),
+    periodType: text("period_type").$type<PeriodType>().notNull(),
+    periodKey: text("period_key").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.periodType, t.periodKey] }),
+    check("review_skips_type_check", sql`${t.periodType} in ('week', 'month')`),
   ],
 );
 
@@ -399,6 +417,7 @@ export const jottings = sqliteTable(
 export type SettingsRow = typeof settings.$inferSelect;
 export type EntryRow = typeof entries.$inferSelect;
 export type ReviewRow = typeof reviews.$inferSelect;
+export type ReviewSkipRow = typeof reviewSkips.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type CoachCredentialRow = typeof coachCredentials.$inferSelect;
 export type CoachNoteRow = typeof coachNotes.$inferSelect;

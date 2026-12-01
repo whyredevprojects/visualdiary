@@ -126,8 +126,6 @@ export interface SettingsDto {
   /** True after 10 silent working days; cleared when the user next opens the app. */
   autoPaused: boolean;
   onboardedAt: number | null;
-  /** Whether Today shows the open weekly/monthly review card. */
-  reviewsOnToday: Record<PeriodType, boolean>;
 }
 
 export interface MeDto {

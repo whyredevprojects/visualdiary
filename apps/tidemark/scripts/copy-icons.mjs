@@ -19,7 +19,6 @@ const ICONS = {
     "bell-slash",
     "envelope",
     "eye",
-    "eye-slash",
     "trash-can",
     "life-ring",
     "pen-to-square",
@@ -44,6 +43,7 @@ const ICONS = {
     "key",
     "download",
     "circle-info",
+    "forward",
   ],
 };
 

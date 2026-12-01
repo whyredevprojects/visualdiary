@@ -64,7 +64,6 @@ export const updateSettingsSchema = z
     followUpEnabled: z.boolean(),
     quietHours: z.object({ start: localTime, end: localTime }),
     pausedUntil: isoDate.nullable(),
-    reviewsOnToday: z.object({ week: z.boolean(), month: z.boolean() }).partial(),
   })
   .partial();
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;

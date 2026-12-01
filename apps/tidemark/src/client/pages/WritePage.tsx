@@ -488,10 +488,9 @@ function Completion({
   const workingDays = me.settings.workingDays;
   const lastWorkingDay = Math.max(...workingDays, 0);
   const line = completionLine(type, {
+    // Skipped reviews aren't in openReviews, so they aren't mentioned.
     weekReviewOpen:
-      me.settings.reviewsOnToday.week &&
-      (today.data?.openReviews.some((r) => r.periodType === "week" && r.status !== "done") ??
-        false),
+      today.data?.openReviews.some((r) => r.periodType === "week" && r.status !== "done") ?? false,
     isLastWorkingDayOfWeek: isoWeekday(day.date) === lastWorkingDay,
   });
   return (

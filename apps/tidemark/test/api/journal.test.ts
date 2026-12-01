@@ -55,65 +55,22 @@ describe("settings", () => {
     expect(again.onboardedAt).toBe(Date.parse(NOW));
   });
 
-  it("shows both review cards on Today by default, and hides each on its own", async () => {
-    const c = await signUp();
-    const before = await c.json<MeDto>("GET", "/api/me");
-    expect(before.settings.reviewsOnToday).toEqual({ week: true, month: true });
-
-    const s = await c.json<SettingsDto>("PATCH", "/api/settings", {
-      reviewsOnToday: { week: false },
-    });
-    expect(s.reviewsOnToday).toEqual({ week: false, month: true });
-    // Nothing else moves, the review nudges included.
-    expect({ ...s, reviewsOnToday: before.settings.reviewsOnToday }).toEqual(before.settings);
-    const after = await c.json<MeDto>("GET", "/api/me");
-    expect(after.settings.reviewsOnToday).toEqual({ week: false, month: true });
-
-    await c.error("PATCH", "/api/settings", { reviewsOnToday: { week: "no" } }, 400);
-
-    // Today filters on the client: the open week is still listed.
-    const today = await c.json<TodayDto>("GET", "/api/today");
-    expect(today.openReviews).toContainEqual({
-      periodType: "week",
-      periodKey: "2026-W48",
-      status: "missing",
-    });
-  });
-
-  it("hides a review and turns off its nudge in one PATCH, and undoes both", async () => {
-    const c = await signUp();
-    const hidden = await c.json<SettingsDto>("PATCH", "/api/settings", {
-      reviewsOnToday: { month: false },
-      nudges: { monthly: { enabled: false, time: "16:00" } },
-    });
-    expect(hidden.reviewsOnToday).toEqual({ week: true, month: false });
-    expect(hidden.nudges.monthly).toEqual({ enabled: false, time: "16:00" });
-    expect(hidden.nudges.weekly).toEqual({ enabled: true, time: "16:00" });
-
-    const restored = await c.json<SettingsDto>("PATCH", "/api/settings", {
-      reviewsOnToday: { month: true },
-      nudges: { monthly: { enabled: true, time: "16:00" } },
-    });
-    expect(restored.reviewsOnToday).toEqual({ week: true, month: true });
-    expect(restored.nudges.monthly).toEqual({ enabled: true, time: "16:00" });
-    expect((await c.json<MeDto>("GET", "/api/me")).settings).toEqual(restored);
-  });
-
   it("keeps both of two concurrent PATCHes to different fields", async () => {
     const c = await signUp();
     await c.json<MeDto>("GET", "/api/me"); // creates the settings row
     await Promise.all([
       c.json<SettingsDto>("PATCH", "/api/settings", {
-        reviewsOnToday: { week: false },
+        followUpEnabled: false,
         nudges: { weekly: { enabled: false, time: "16:00" } },
       }),
       c.json<SettingsDto>("PATCH", "/api/settings", {
-        reviewsOnToday: { month: false },
+        pausedUntil: "2026-12-07",
         nudges: { monthly: { enabled: false, time: "16:00" } },
       }),
     ]);
     const { settings } = await c.json<MeDto>("GET", "/api/me");
-    expect(settings.reviewsOnToday).toEqual({ week: false, month: false });
+    expect(settings.followUpEnabled).toBe(false);
+    expect(settings.pausedUntil).toBe("2026-12-07");
     expect(settings.nudges.weekly.enabled).toBe(false);
     expect(settings.nudges.monthly.enabled).toBe(false);
   });

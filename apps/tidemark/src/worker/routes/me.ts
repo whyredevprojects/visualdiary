@@ -27,7 +27,6 @@ export const settingsRoutes = new Hono<AppEnv>()
     const input = await parseBody(c, updateSettingsSchema);
     const row = await ensureSettings(db, user.id, c.req.raw);
     const n = input.nudges ?? {};
-    const r = input.reviewsOnToday ?? {};
     // Only the columns this request names (plus updatedAt): writing back the
     // whole row would let two quick PATCHes to different fields undo each
     // other, and would revert activity and pause state written elsewhere.
@@ -45,8 +44,6 @@ export const settingsRoutes = new Hono<AppEnv>()
         ? { quietStart: input.quietHours.start, quietEnd: input.quietHours.end }
         : {}),
       ...(input.pausedUntil !== undefined ? { pausedUntil: input.pausedUntil } : {}),
-      ...(r.week !== undefined ? { showWeeklyReview: r.week } : {}),
-      ...(r.month !== undefined ? { showMonthlyReview: r.month } : {}),
       updatedAt: Date.now(),
     };
     // RETURNING gives the row as stored, including concurrent writes to other columns.

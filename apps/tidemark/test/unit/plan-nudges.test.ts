@@ -34,6 +34,7 @@ function state(overrides: Partial<NudgeState> = {}): NudgeState {
     entryKeys: new Set(),
     lastEntryDate: "2026-11-27",
     reviewKeys: new Set(),
+    skipped: {},
     log: [],
     ...overrides,
   };
@@ -249,6 +250,16 @@ describe("planNudges: reviews", () => {
     expect(kinds(`${FRIDAY}T11:00:00Z`, early)).toEqual([]);
   });
 
+  it("skips the weekly nudge for a skipped week, but not for the next one", () => {
+    const st = state({ skipped: { week: "2026-W49" } });
+    expect(kinds(`${FRIDAY}T16:00:00Z`, settings(), st)).toEqual([]);
+    // The next week's nudge goes out as normal (Friday 11 Dec).
+    expect(kinds("2026-12-11T16:00:00Z", settings(), st)).toEqual(["weekly:2026-W50"]);
+    // An older skip doesn't cover a newer week.
+    const older = state({ skipped: { week: "2026-W48" } });
+    expect(kinds(`${FRIDAY}T16:00:00Z`, settings(), older)).toEqual(["weekly:2026-W49"]);
+  });
+
   it("sends a review nudge set before noon when the window opens at 12:00", () => {
     const early = settings();
     early.nudges.weekly = { enabled: true, time: "09:00" };
@@ -304,6 +315,17 @@ describe("planNudges: reviews", () => {
     // …unless the monthly review is already started.
     const st = state({ reviewKeys: new Set(["month:2026-10"]) });
     expect(kinds("2026-10-30T16:00:00Z", settings(), st)).toEqual(["weekly:2026-W44"]);
+    // …or skipped.
+    const skipped = state({ skipped: { month: "2026-10" } });
+    expect(kinds("2026-10-30T16:00:00Z", settings(), skipped)).toEqual(["weekly:2026-W44"]);
+  });
+
+  it("skips the monthly nudge for a skipped month", () => {
+    const st = state({ skipped: { month: "2026-12" } });
+    expect(kinds("2026-12-31T16:00:00Z", settings(), st)).toEqual([]);
+    // A skipped week doesn't touch the month.
+    const week = state({ skipped: { week: "2026-W53" } });
+    expect(kinds("2026-12-31T16:00:00Z", settings(), week)).toEqual(["monthly:2026-12"]);
   });
 
   it("folds one repeat of a missed review into the next working morning", () => {
@@ -327,6 +349,11 @@ describe("planNudges: reviews", () => {
     expect(tuesday[0]?.alsoLog).toEqual([]);
     const answered = state({ log: [sent], reviewKeys: new Set(["week:2026-W48"]) });
     expect(planNudges(t(`${MONDAY}T08:30:00Z`), settings(), answered, 1)[0]?.alsoLog).toEqual([]);
+    // Skipped after the nudge: no repeat, and the morning reads as usual.
+    const skipped = state({ log: [sent], skipped: { week: "2026-W48" } });
+    const [n] = planNudges(t(`${MONDAY}T08:30:00Z`), settings(), skipped, 1);
+    expect(n?.alsoLog).toEqual([]);
+    expect(n?.payload.body).not.toContain("still there to review");
   });
 
   it("names the month when a monthly review is the one missed", () => {

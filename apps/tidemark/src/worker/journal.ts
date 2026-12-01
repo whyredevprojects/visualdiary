@@ -18,7 +18,13 @@ import {
 } from "../shared/dates";
 import type { EntryType, PeriodType, Weekday } from "../shared/domain";
 import { deriveIntention, type EntryFacts } from "../shared/insights";
-import { candidateReviewPeriods, periodRange, reviewWindow } from "../shared/periods";
+import {
+  candidateReviewPeriods,
+  isSkipped,
+  periodRange,
+  reviewWindow,
+  type SkippedThrough,
+} from "../shared/periods";
 import { isoDate } from "../shared/schemas";
 import type { Database } from "./db/client";
 import {
@@ -30,6 +36,7 @@ import {
   experiments,
   jottings,
   memories,
+  reviewSkips,
   reviews,
   talkToSuggestions,
 } from "./db/schema";
@@ -98,6 +105,35 @@ export function intentionFor(
   return deriveIntention(date, workingDays, factsOf(rows));
 }
 
+/** The user's skips among the given periods, as the newest skipped key per kind. */
+export async function skippedThrough(
+  db: Database,
+  userId: string,
+  periods: readonly { type: PeriodType; key: string }[],
+): Promise<SkippedThrough> {
+  if (periods.length === 0) return {};
+  const rows = await db
+    .select({ type: reviewSkips.periodType, key: reviewSkips.periodKey })
+    .from(reviewSkips)
+    .where(
+      and(
+        eq(reviewSkips.userId, userId),
+        inArray(
+          reviewSkips.periodKey,
+          periods.map((p) => p.key),
+        ),
+      ),
+    )
+    .all();
+  const out: SkippedThrough = {};
+  for (const r of rows) {
+    const current = out[r.type];
+    if (current === undefined || r.key > current) out[r.type] = r.key;
+  }
+  return out;
+}
+
+/** Review periods whose window is open now, leaving out the ones the user skipped. */
 export async function openReviewsFor(
   db: Database,
   userId: string,
@@ -106,9 +142,12 @@ export async function openReviewsFor(
   workingDays: readonly Weekday[],
   now: number,
 ): Promise<OpenReviewDto[]> {
-  const open = candidateReviewPeriods(today).filter(
+  const candidates = candidateReviewPeriods(today).filter(
     (p) => reviewWindow(p.type, p.key, timeZone, workingDays, now).state === "open",
   );
+  if (candidates.length === 0) return [];
+  const skipped = await skippedThrough(db, userId, candidates);
+  const open = candidates.filter((p) => !isSkipped(skipped, p.type, p.key));
   if (open.length === 0) return [];
   const rows = await db
     .select({ type: reviews.periodType, key: reviews.periodKey, status: reviews.status })

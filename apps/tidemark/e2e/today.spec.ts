@@ -1,64 +1,55 @@
-import { createUser, expect, getMe, test } from "./helpers";
+import { createUser, expect, getToday, test } from "./helpers";
 
-test("hiding the weekly review card turns its nudge off, with Undo and a way back", async ({
-  page,
-}) => {
+const openKinds = async (request: Parameters<typeof getToday>[0]) =>
+  (await getToday(request)).openReviews.map((r) => r.periodType);
+
+test("skipping this week's review, with Undo, until the next week", async ({ page }) => {
   await createUser(page);
   // Last week's review is open all of this week, so there is always one.
+  const before = await getToday(page.request);
+  const key = before.openReviews
+    .filter((r) => r.periodType === "week")
+    .map((r) => r.periodKey)
+    .sort()
+    .at(-1);
+  if (!key) throw new Error("Expected an open weekly review");
+
   await page.goto("/today");
   const reviewWeek = page.getByRole("button", { name: "Review the week" });
   await expect(reviewWeek).toBeVisible();
 
-  const hide = page.getByRole("button", { name: "Hide weekly reviews" });
-  await hide.click();
-  const hidden = page.locator(".tm-done-line", { hasText: "Weekly reviews are hidden" });
-  await expect(hidden).toBeVisible();
-  await expect(hidden).toBeFocused();
+  const skip = page.getByRole("button", { name: "Skip this week's review" });
+  await skip.click();
+  const line = page.locator(".tm-done-line", { hasText: "Skipped this week's review" });
+  await expect(line).toHaveText(
+    /Skipped this week's review\. The next one shows up after next week\./,
+  );
+  await expect(line).toBeFocused();
   await expect(reviewWeek).toHaveCount(0);
-  let settings = (await getMe(page.request)).settings;
-  expect(settings.reviewsOnToday.week).toBe(false);
-  expect(settings.reviewsOnToday.month).toBe(true);
-  expect(settings.nudges.weekly.enabled).toBe(false);
+  expect(await openKinds(page.request)).not.toContain("week");
 
-  // Undo restores the card and the nudge.
-  await hidden.getByRole("button", { name: "Undo" }).click();
+  // Undo brings the card back, with focus on its Skip button.
+  await line.getByRole("button", { name: "Undo" }).click();
   await expect(reviewWeek).toBeVisible();
-  await expect(hidden).toHaveCount(0);
-  // Focus lands on the restored card's Hide button, not the page body.
-  await expect(hide).toBeFocused();
-  settings = (await getMe(page.request)).settings;
-  expect(settings.reviewsOnToday.week).toBe(true);
-  expect(settings.nudges.weekly.enabled).toBe(true);
+  await expect(line).toHaveCount(0);
+  await expect(skip).toBeFocused();
+  expect(await openKinds(page.request)).toContain("week");
 
-  // Hidden again, it stays hidden after a reload, without the Undo line.
-  await hide.click();
-  await expect(hidden).toBeVisible();
+  // Skipped again, it stays skipped after a reload, without the Undo line.
+  await skip.click();
+  await expect(line).toBeFocused();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(hidden).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review the month" })).toBeVisible();
+  await expect(line).toHaveCount(0);
   await expect(reviewWeek).toHaveCount(0);
 
-  // Settings is where it comes back.
-  await page.goto("/settings#reviews");
-  const reviews = page.getByRole("region", { name: "Reviews" });
-  const weekly = reviews.getByRole("switch", { name: "Show the weekly review on Today" });
-  await expect(weekly).not.toBeChecked();
-  await expect(
-    reviews.getByRole("switch", { name: "Show the monthly review on Today" }),
-  ).toBeChecked();
-  await weekly.click({ force: true }); // wa-switch hides its own input
-  await expect(weekly).toBeChecked();
-  await expect
-    .poll(async () => (await getMe(page.request)).settings.reviewsOnToday.week)
-    .toBe(true);
-  // Turning the card back on leaves the nudge alone.
-  expect((await getMe(page.request)).settings.nudges.weekly.enabled).toBe(false);
-
-  await page.goto("/");
-  await expect(reviewWeek).toBeVisible();
+  // The review itself is still there to write.
+  await page.goto(`/review/week/${key}`);
+  await expect(page.getByRole("heading", { name: "What went well this week?" })).toBeVisible();
 });
 
-test("both kinds can be hidden, each with its own line and switch", async ({ page }) => {
+test("skipping this month's review leaves the week's alone", async ({ page }) => {
   await createUser(page);
   // Last month's review stays open all of this month, so both kinds show.
   await page.goto("/today");
@@ -67,30 +58,35 @@ test("both kinds can be hidden, each with its own line and switch", async ({ pag
   await expect(reviewWeek).toBeVisible();
   await expect(reviewMonth).toBeVisible();
 
-  await page.getByRole("button", { name: "Hide monthly reviews" }).click();
-  const monthly = page.locator(".tm-done-line", { hasText: "Monthly reviews are hidden" });
+  await page.getByRole("button", { name: "Skip this month's review" }).click();
+  const monthly = page.locator(".tm-done-line", { hasText: "Skipped this month's review" });
+  await expect(monthly).toHaveText(
+    /Skipped this month's review\. The next one shows up after next month\./,
+  );
   await expect(monthly).toBeFocused();
   await expect(reviewMonth).toHaveCount(0);
   await expect(reviewWeek).toBeVisible();
+  expect(await openKinds(page.request)).toEqual(expect.not.arrayContaining(["month"]));
+  expect(await openKinds(page.request)).toContain("week");
 
-  await page.getByRole("button", { name: "Hide weekly reviews" }).click();
-  const weekly = page.locator(".tm-done-line", { hasText: "Weekly reviews are hidden" });
-  await expect(weekly).toBeFocused();
-  await expect(monthly).toBeVisible();
-  await expect(reviewWeek).toHaveCount(0);
+  await page.reload();
+  await expect(reviewWeek).toBeVisible();
+  await expect(reviewMonth).toHaveCount(0);
+  await expect(monthly).toHaveCount(0);
+});
 
-  const { settings } = await getMe(page.request);
-  expect(settings.reviewsOnToday).toEqual({ week: false, month: false });
-  expect(settings.nudges.weekly.enabled).toBe(false);
-  expect(settings.nudges.monthly.enabled).toBe(false);
-
-  await monthly.getByRole("link", { name: "Settings" }).click();
-  await expect(page).toHaveURL(/\/settings#reviews$/);
-  const reviews = page.getByRole("region", { name: "Reviews" });
+test("a skip that fails to save keeps the card", async ({ page }) => {
+  await createUser(page);
+  await page.route("**/api/reviews/*/*/skip", (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
+  );
+  await page.goto("/today");
+  const reviewWeek = page.getByRole("button", { name: "Review the week" });
+  await expect(reviewWeek).toBeVisible();
+  await page.getByRole("button", { name: "Skip this week's review" }).click();
   await expect(
-    reviews.getByRole("switch", { name: "Show the weekly review on Today" }),
-  ).not.toBeChecked();
-  await expect(
-    reviews.getByRole("switch", { name: "Show the monthly review on Today" }),
-  ).not.toBeChecked();
+    page.locator("wa-toast-item", { hasText: "Couldn't skip that just now." }),
+  ).toBeVisible();
+  await expect(reviewWeek).toBeVisible();
+  await expect(page.locator(".tm-done-line", { hasText: "Skipped" })).toHaveCount(0);
 });

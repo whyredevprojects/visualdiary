@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ReviewDetailDto, ReviewDto, ReviewSummaryDto } from "../../src/shared/api";
-import { resetNow, saveEntry, setNow, signUp } from "../helpers";
+import type { ReviewDetailDto, ReviewDto, ReviewSummaryDto, TodayDto } from "../../src/shared/api";
+import { ORIGIN, rawFetch, resetNow, saveEntry, setNow, signUp } from "../helpers";
 
 const answers = (first: string): [string, string, string, string] => [first, "", "", ""];
 
@@ -159,5 +159,102 @@ describe("reviews", () => {
     expect(list[0]?.label).toBe("23–29 Nov 2026");
     expect(await c.json("GET", "/api/reviews?type=month")).toEqual([]);
     await c.error("GET", "/api/reviews", undefined, 400);
+  });
+});
+
+describe("skipping a review", () => {
+  const open = async (c: Awaited<ReturnType<typeof signUp>>) =>
+    (await c.json<TodayDto>("GET", "/api/today")).openReviews.map(
+      (r) => `${r.periodType}:${r.periodKey}`,
+    );
+
+  it("leaves the period (and older open ones of its kind) out of Today until undone", async () => {
+    const c = await signUp();
+    // Monday 30 Nov: W48 and W47 are open, November opens at noon, October is open.
+    expect(await open(c)).toEqual([
+      "week:2026-W48",
+      "week:2026-W47",
+      "month:2026-11",
+      "month:2026-10",
+    ]);
+
+    const res = await c.request("PUT", "/api/reviews/week/2026-W48/skip");
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+    // Idempotent.
+    expect((await c.request("PUT", "/api/reviews/week/2026-W48/skip")).status).toBe(204);
+    // Until the next week: W47 isn't surfaced in its place; months are untouched.
+    expect(await open(c)).toEqual(["month:2026-11", "month:2026-10"]);
+
+    // Undo, also idempotent.
+    expect((await c.request("DELETE", "/api/reviews/week/2026-W48/skip")).status).toBe(204);
+    expect((await c.request("DELETE", "/api/reviews/week/2026-W48/skip")).status).toBe(204);
+    expect(await open(c)).toEqual([
+      "week:2026-W48",
+      "week:2026-W47",
+      "month:2026-11",
+      "month:2026-10",
+    ]);
+  });
+
+  it("skips a month on its own", async () => {
+    const c = await signUp();
+    expect((await c.request("PUT", "/api/reviews/month/2026-11/skip")).status).toBe(204);
+    expect(await open(c)).toEqual(["week:2026-W48", "week:2026-W47"]);
+  });
+
+  it("doesn't touch the review, which can still be written and read", async () => {
+    const c = await signUp();
+    await c.json("PUT", "/api/reviews/week/2026-W48", {
+      answers: answers("Started"),
+      status: "draft",
+    });
+    await c.request("PUT", "/api/reviews/week/2026-W48/skip");
+    const detail = await c.json<ReviewDetailDto>("GET", "/api/reviews/week/2026-W48");
+    expect(detail.window.state).toBe("open");
+    expect(detail.review?.answers[0]).toBe("Started");
+    const done = await c.json<ReviewDto>("PUT", "/api/reviews/week/2026-W48", {
+      answers: answers("Wrote it anyway"),
+      status: "done",
+    });
+    expect(done.status).toBe("done");
+    const list = await c.json<ReviewSummaryDto[]>("GET", "/api/reviews?type=week");
+    expect(list.map((r) => r.periodKey)).toEqual(["2026-W48"]);
+    expect(await open(c)).toEqual(["month:2026-11", "month:2026-10"]);
+  });
+
+  it("shows the next week's review as normal", async () => {
+    const c = await signUp();
+    await c.request("PUT", "/api/reviews/week/2026-W48/skip");
+    // Friday 4 Dec, after noon: W49 opens; W48 stays skipped.
+    setNow("2026-12-04T13:00:00Z");
+    expect(await open(c)).toEqual(["week:2026-W49", "month:2026-11"]);
+  });
+
+  it("is per user", async () => {
+    const a = await signUp();
+    const b = await signUp();
+    await a.request("PUT", "/api/reviews/week/2026-W48/skip");
+    expect((await open(b))[0]).toBe("week:2026-W48");
+    // B's undo doesn't touch A's skip.
+    expect((await b.request("DELETE", "/api/reviews/week/2026-W48/skip")).status).toBe(204);
+    expect(await open(a)).toEqual(["month:2026-11", "month:2026-10"]);
+  });
+
+  it("only skips an open period with a valid key, and needs a session", async () => {
+    const c = await signUp();
+    await c.error("PUT", "/api/reviews/week/2026-11/skip", undefined, 400);
+    await c.error("PUT", "/api/reviews/month/2026-W48/skip", undefined, 400);
+    await c.error("PUT", "/api/reviews/year/2026/skip", undefined, 400);
+    await c.error("DELETE", "/api/reviews/week/2026-W99/skip", undefined, 400);
+    // Not open yet (W49 opens Friday), or closed (W46 closed on Sunday).
+    await c.error("PUT", "/api/reviews/week/2026-W49/skip", undefined, 403);
+    await c.error("PUT", "/api/reviews/week/2026-W46/skip", undefined, 403);
+    await c.error("PUT", "/api/reviews/week/2026-W48/nope", undefined, 404);
+    const anon = await rawFetch("/api/reviews/week/2026-W48/skip", {
+      method: "PUT",
+      headers: { Origin: ORIGIN },
+    });
+    expect(anon.status).toBe(401);
   });
 });

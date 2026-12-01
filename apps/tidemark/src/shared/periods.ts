@@ -104,6 +104,19 @@ export function candidateReviewPeriods(today: LocalDate): { type: PeriodType; ke
   ];
 }
 
+/**
+ * The newest review period of each kind the user skipped ("not this one").
+ * A skip lasts until the next period: it covers that period and any older
+ * one of the same kind, so skipping this week doesn't surface last week's.
+ */
+export type SkippedThrough = Partial<Record<PeriodType, string>>;
+
+/** Keys of one kind ("2026-W49", "2026-11") sort chronologically as strings. */
+export function isSkipped(skipped: SkippedThrough, type: PeriodType, key: string): boolean {
+  const through = skipped[type];
+  return through !== undefined && key <= through;
+}
+
 /** The ISO weeks overlapping a month, oldest first. */
 export function weeksOfMonth(monthKey: string): string[] {
   const { from, to } = monthRange(monthKey);

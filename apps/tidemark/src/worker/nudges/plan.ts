@@ -9,7 +9,8 @@
  *   entry is still missing; never after 5 silent working days.
  * - Weekly review nudge on the week's last working day from Friday on
  *   (Friday if none), monthly on the month's last working day; skipped when
- *   the review exists or its window isn't open yet. Same day → monthly only.
+ *   the review exists, the user skipped that period, or its window isn't open
+ *   yet. Same day → monthly only.
  * - A review nudge that went unanswered is repeated once, folded into the
  *   next working day's morning nudge.
  * - Quiet hours: anything whose slot falls inside them is dropped, not delayed.
@@ -48,7 +49,7 @@ import {
   QUIET_FOLLOW_UPS_AFTER_DAYS,
   type Weekday,
 } from "../../shared/domain";
-import { reviewWindow } from "../../shared/periods";
+import { isSkipped, reviewWindow, type SkippedThrough } from "../../shared/periods";
 import type { PushPayload } from "../../shared/push";
 
 export const DUE_WINDOW_MS = 15 * 60_000;
@@ -82,6 +83,8 @@ export interface NudgeState {
   lastEntryDate: LocalDate | null;
   /** "week:2026-W49" / "month:2026-11" for every review that exists, draft or done. */
   reviewKeys: ReadonlySet<string>;
+  /** Review periods the user skipped from Today: no nudge or repeat for them. */
+  skipped: SkippedThrough;
   /** Recent nudge log (≥ 2 weeks back). */
   log: readonly NudgeLogEntry[];
 }
@@ -181,7 +184,9 @@ export function planNudges(
   const logged = new Map(state.log.map((l) => [`${l.kind}|${l.targetKey}`, l.sentAt]));
   const isLogged = (kind: NudgeLogKind, key: string) => logged.has(`${kind}|${key}`);
   const hasEntry = (date: LocalDate, type: EntryType) => state.entryKeys.has(`${date}:${type}`);
-  const hasReview = (type: PeriodType, key: string) => state.reviewKeys.has(`${type}:${key}`);
+  // A written or skipped review needs no nudge.
+  const reviewHandled = (type: PeriodType, key: string) =>
+    state.reviewKeys.has(`${type}:${key}`) || isSkipped(state.skipped, type, key);
   const isDue = (at: number) => at <= now && now - at < DUE_WINDOW_MS;
   const quiet = (at: number) => inQuietHours(localMinutes(at, tz), settings.quietHours);
 
@@ -207,7 +212,7 @@ export function planNudges(
       const sentOn =
         type === "week" ? weeklyNudgeDate(l.targetKey, wd) : lastWorkingDayOfMonth(l.targetKey, wd);
       if (nextWorkingDayAfter(sentOn, wd) !== date) continue;
-      if (hasReview(type, l.targetKey) || isLogged("review_repeat", `${type}:${l.targetKey}`)) {
+      if (reviewHandled(type, l.targetKey) || isLogged("review_repeat", `${type}:${l.targetKey}`)) {
         continue;
       }
       if (reviewWindow(type, l.targetKey, tz, wd, now).state !== "open") continue;
@@ -299,7 +304,7 @@ export function planNudges(
     const monthlyToday =
       monthlySetting.enabled &&
       lastWorkingDayOfMonth(monthKey, wd) === calendarDay &&
-      !hasReview("month", monthKey);
+      !reviewHandled("month", monthKey);
 
     // The review window opens at 12:00 on the nudge day, so an earlier
     // configured time is sent when the window opens (noon at the earliest).
@@ -329,7 +334,7 @@ export function planNudges(
       weeklySetting.enabled &&
       !monthlyToday &&
       weeklyNudgeDate(weekKey, wd) === calendarDay &&
-      !hasReview("week", weekKey) &&
+      !reviewHandled("week", weekKey) &&
       !isLogged("weekly", weekKey) &&
       reviewDue("week", weekKey, weeklySetting.time)
     ) {

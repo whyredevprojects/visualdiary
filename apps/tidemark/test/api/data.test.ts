@@ -110,6 +110,7 @@ describe("delete all data", () => {
       "settings",
       "entries",
       "reviews",
+      "review_skips",
       "jottings",
       "push_subscriptions",
       "nudge_log",

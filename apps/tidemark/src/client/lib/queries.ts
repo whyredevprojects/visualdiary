@@ -335,6 +335,22 @@ export function invalidateAfterReview(qc: QueryClient, review: ReviewDto) {
   void qc.invalidateQueries({ queryKey: keys.today });
 }
 
+/**
+ * Skip one period's review from Today ("not this one"), or undo that. The
+ * caller refreshes Today (refreshToday) once it has put its own line or
+ * card in place, so the card never blinks out in between.
+ */
+export function useSkipReview() {
+  return useMutation({
+    mutationFn: ({ type, key, skip }: { type: PeriodType; key: string; skip: boolean }) =>
+      api<void>(skip ? "PUT" : "DELETE", `/reviews/${type}/${key}/skip`),
+  });
+}
+
+export function refreshToday(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: keys.today });
+}
+
 /* ── Insights ─────────────────────────────────────────────────────────── */
 
 export function useInsights() {

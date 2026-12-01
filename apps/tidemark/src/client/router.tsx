@@ -10,6 +10,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { SupportPage } from "./pages/SupportPage";
 import { TodayPage } from "./pages/TodayPage";
 import { WritePage } from "./pages/WritePage";
+import { paths } from "./paths";
 
 export const router = createBrowserRouter([
   {
@@ -33,6 +34,8 @@ export const router = createBrowserRouter([
             lazy: async () => ({ Component: (await import("./pages/WelcomePage")).WelcomePage }),
           },
           { path: "/write/:type/:date?", element: <WritePage /> },
+          // Route state, not a query string: a reload or Back doesn't reopen the composer.
+          { path: "/jot", element: <Navigate to={paths.today()} replace state={{ jot: true }} /> },
           {
             path: "/review/:type/:key",
             lazy: async () => ({ Component: (await import("./pages/ReviewPage")).ReviewPage }),

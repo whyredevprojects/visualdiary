@@ -15,6 +15,8 @@ import type {
   EntryDto,
   ExperimentDto,
   InsightsDto,
+  JottingDto,
+  JottingSavedDto,
   MeDto,
   PublicConfigDto,
   PushDeviceDto,
@@ -28,6 +30,7 @@ import type { EntryType, PeriodType } from "../../shared/domain";
 import type {
   AcceptExperimentInput,
   CheckinInput,
+  CreateJottingInput,
   PushSubscribeInput,
   RequestCoachNoteInput,
   SaveEntryInput,
@@ -35,6 +38,7 @@ import type {
   TalkToResponseInput,
   UpdateCoachSettingsInput,
   UpdateExperimentInput,
+  UpdateJottingInput,
   UpdateSettingsInput,
 } from "../../shared/schemas";
 import { ApiError, api } from "./api";
@@ -45,6 +49,7 @@ export const keys = {
   today: ["today"] as const,
   day: (date: string) => ["day", date] as const,
   entries: (from: string, to: string) => ["entries", from, to] as const,
+  jottings: (from: string, to: string) => ["jottings", from, to] as const,
   search: (q: string) => ["search", q] as const,
   reviews: (type: PeriodType) => ["reviews", type] as const,
   review: (type: PeriodType, key: string) => ["review", type, key] as const,
@@ -188,6 +193,92 @@ export function useDeleteEntry() {
       void qc.invalidateQueries({ queryKey: ["entries"] });
       void qc.invalidateQueries({ queryKey: keys.insights });
     },
+  });
+}
+
+/* ── Jottings ─────────────────────────────────────────────────────────── */
+
+export function useJottings(from: string, to: string) {
+  return useQuery({
+    queryKey: keys.jottings(from, to),
+    queryFn: () =>
+      api<JottingDto[]>(
+        "GET",
+        `/jottings?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      ),
+  });
+}
+
+/** Create-if-absent: replaying the same id returns the stored jotting. */
+export function putJotting(id: string, input: CreateJottingInput) {
+  return api<JottingSavedDto>("PUT", `/jottings/${id}`, input);
+}
+
+export function patchJotting(id: string, input: UpdateJottingInput) {
+  return api<JottingSavedDto>("PATCH", `/jottings/${id}`, input);
+}
+
+export function deleteJotting(id: string) {
+  return api<void>("DELETE", `/jottings/${id}`);
+}
+
+function upsertJotting(list: readonly JottingDto[], j: JottingDto): JottingDto[] {
+  return [...list.filter((x) => x.id !== j.id), j].sort((a, b) => a.occurredAt - b.occurredAt);
+}
+
+/**
+ * After a jotting is saved, edited or deleted: write it into Today and its
+ * day (only when Today still shows that date: a tab left open across 04:00
+ * would otherwise show it on the wrong day), and mark what lists or was
+ * built from jottings stale.
+ */
+export function invalidateAfterJotting(
+  qc: QueryClient,
+  j: JottingDto | { id: string; date: string },
+  removed = false,
+) {
+  const apply = (list: readonly JottingDto[]) =>
+    removed || !("text" in j) ? list.filter((x) => x.id !== j.id) : upsertJotting(list, j);
+  const today = qc.getQueryData<TodayDto>(keys.today);
+  if (today && today.date === j.date) {
+    qc.setQueryData<TodayDto>(keys.today, { ...today, jottings: apply(today.jottings) });
+  } else {
+    void qc.invalidateQueries({ queryKey: keys.today });
+  }
+  qc.setQueryData<DayDto>(keys.day(j.date), (day) =>
+    day ? { ...day, jottings: apply(day.jottings) } : day,
+  );
+  void qc.invalidateQueries({ queryKey: ["jottings"] });
+  void qc.invalidateQueries({ queryKey: ["search"] });
+  void qc.invalidateQueries({ queryKey: ["review"] });
+  void qc.invalidateQueries({ queryKey: ["coach-notes"] });
+}
+
+export function useSaveJotting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: CreateJottingInput & { id: string }) => putJotting(id, input),
+    // Fail at once when offline (not pause), so the composer can keep it on the device.
+    networkMode: "always",
+    onSuccess: (saved) => invalidateAfterJotting(qc, saved.jotting),
+  });
+}
+
+export function usePatchJotting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: UpdateJottingInput & { id: string }) => patchJotting(id, input),
+    networkMode: "always",
+    onSuccess: (saved) => invalidateAfterJotting(qc, saved.jotting),
+  });
+}
+
+export function useDeleteJotting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (j: { id: string; date: string }) => deleteJotting(j.id),
+    networkMode: "always",
+    onSuccess: (_v, j) => invalidateAfterJotting(qc, j, true),
   });
 }
 

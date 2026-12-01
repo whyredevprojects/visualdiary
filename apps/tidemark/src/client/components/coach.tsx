@@ -7,7 +7,7 @@
 
 import type WaDetails from "@awesome.me/webawesome/dist/components/details/details.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { CoachNoteDto, CoachTarget, ExperimentDto } from "../../shared/api";
 import type {
@@ -60,13 +60,22 @@ import { Chips } from "./ui";
  * is worse than none. Localised resources are to be added after review
  * (ai-coaching.md §4.3).
  */
-export function SupportCard({ standalone = false }: { standalone?: boolean }) {
+export function SupportCard({
+  standalone = false,
+  headingRef,
+}: {
+  standalone?: boolean;
+  /** Lets a caller move focus to the heading, so screen readers read the card. */
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
     <wa-card appearance="outlined" className="tm-support-card">
       <div className="wa-stack wa-gap-m">
         <div className="wa-cluster wa-gap-s tm-support-title">
           <wa-icon name="life-ring" variant="regular" className="tm-support-icon"></wa-icon>
-          <h2 className="wa-heading-m">You don't have to carry this alone</h2>
+          <h2 className="wa-heading-m" tabIndex={-1} ref={headingRef}>
+            You don't have to carry this alone
+          </h2>
         </div>
         {standalone ? (
           <p>

@@ -9,6 +9,8 @@ export const paths = {
   signUp: (next?: string) => withNext("/sign-up", next),
   welcome: () => "/welcome",
   today: () => "/today",
+  /** Opens Today with the jotting composer (manifest shortcut). */
+  jot: () => "/jot",
   write: (type: EntryType, date?: string) => (date ? `/write/${type}/${date}` : `/write/${type}`),
   journal: () => "/journal",
   day: (date: string) => `/journal/${date}`,

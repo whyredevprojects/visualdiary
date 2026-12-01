@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 import type { EntryDto, NudgeSettingDto, OpenReviewDto, TodayDto } from "../../shared/api";
 import type { EntryType, PeriodType } from "../../shared/domain";
 import { TYPE_META, TypeLabel } from "../components/entries";
+import { JottingsToday } from "../components/jottings";
 import { deviceTimeZone } from "../components/RequireAuth";
 import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
 import { useLocalFlag } from "../hooks/useLocalFlag";
@@ -367,6 +368,7 @@ export function TodayPage() {
       <PageHeader eyebrow={formatLongDate(t.date)} title={greeting(hour)} />
       <Notices today={t} />
       <IntentionStrip today={t} />
+      <JottingsToday today={t} />
       {primary === null ? (
         <div className="tm-all-done wa-stack wa-gap-s">
           <p className="tm-prompt tm-prompt-s">

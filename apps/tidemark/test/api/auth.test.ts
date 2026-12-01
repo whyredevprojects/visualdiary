@@ -29,6 +29,7 @@ const PROTECTED: [string, string][] = [
   ["PUT", "/api/jottings/00000000-0000-4000-8000-000000000000"],
   ["PATCH", "/api/jottings/00000000-0000-4000-8000-000000000000"],
   ["DELETE", "/api/jottings/00000000-0000-4000-8000-000000000000"],
+  ["GET", "/api/search?q=x"],
   ["GET", "/api/insights"],
   ["GET", "/api/push/subscriptions"],
   ["POST", "/api/push/subscriptions"],

@@ -85,7 +85,7 @@ test("delete all data clears the journal, and the account still signs in", async
   await expect(page.getByRole("dialog", { name: "Delete all Tidemark data?" })).toBeVisible();
   await expect(
     page.getByText(
-      "This removes every Tidemark entry and review, permanently. Your account stays.",
+      "This removes every Tidemark entry, jotting and review, permanently. Your account stays.",
     ),
   ).toBeVisible();
   await page.getByRole("button", { name: "Delete everything" }).click();

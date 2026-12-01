@@ -23,6 +23,7 @@ import type {
   ReviewDetailDto,
   ReviewDto,
   ReviewSummaryDto,
+  SearchResultDto,
   SettingsDto,
   TodayDto,
 } from "../../shared/api";
@@ -160,7 +161,8 @@ export function useEntries(from: string, to: string) {
 export function useSearch(q: string) {
   return useQuery({
     queryKey: keys.search(q),
-    queryFn: () => api<EntryDto[]>("GET", `/entries/search?q=${encodeURIComponent(q)}`),
+    // Entries and jottings (GET /entries/search stays entries-only).
+    queryFn: () => api<SearchResultDto[]>("GET", `/search?q=${encodeURIComponent(q)}`),
     enabled: q.trim().length >= 2,
     staleTime: 30_000,
   });

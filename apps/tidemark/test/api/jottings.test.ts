@@ -6,6 +6,7 @@ import type {
   JottingDto,
   JottingSavedDto,
   ReviewDetailDto,
+  SearchResultDto,
   TodayDto,
 } from "../../src/shared/api";
 import type { CreateJottingInput } from "../../src/shared/schemas";
@@ -260,5 +261,72 @@ describe("reading jottings", () => {
     expect(week.preRead.daysReflected).toBe(1);
     const month = await c.json<ReviewDetailDto>("GET", "/api/reviews/month/2026-11");
     expect(month.preRead.jottings).toEqual([]);
+  });
+});
+
+describe("search (/api/search)", () => {
+  const search = (c: TestClient, q: string) =>
+    c.json<SearchResultDto[]>("GET", `/api/search?q=${encodeURIComponent(q)}`);
+  const label = (r: SearchResultDto) =>
+    r.kind === "entry"
+      ? `${r.entry.date}:${r.entry.type}`
+      : `${r.jotting.date}@${r.jotting.localTime}`;
+
+  it("finds entries and jottings, newest first, evening then jottings then morning", async () => {
+    const c = await signUp();
+    await saveEntry(c, "2026-11-27", "morning", { wentWell: "Dana paired with me" });
+    await saveEntry(c, "2026-11-27", "evening", { wentWell: "Dana again" });
+    await put(c, { text: "lunch with dana", occurredAt: t("2026-11-27T12:00:00Z") });
+    await put(c, { text: "dana's demo", occurredAt: t("2026-11-27T15:30:00Z") });
+    await put(c, { text: "Dana today", occurredAt: t("2026-11-30T09:00:00Z") });
+    await saveEntry(c, "2026-11-26", "evening", { wentWell: "Nothing about her" });
+
+    const results = await search(c, "dana");
+    expect(results.map(label)).toEqual([
+      "2026-11-30@09:00",
+      "2026-11-27:evening",
+      "2026-11-27@15:30",
+      "2026-11-27@12:00",
+      "2026-11-27:morning",
+    ]);
+    const first = results[0];
+    expect(first?.kind).toBe("jotting");
+    if (first?.kind === "jotting") expect(first.jotting.text).toBe("Dana today");
+    // The old endpoint keeps its shape: entries only.
+    const old = await c.json<{ type: string }[]>("GET", "/api/entries/search?q=dana");
+    expect(old.map((e) => e.type)).toEqual(["morning", "evening"]);
+  });
+
+  it("matches wildcards literally, stays within the user, and validates the query", async () => {
+    const alice = await signUp("Alice");
+    const bob = await signUp("Bob");
+    await put(alice, { text: "Hit 50% of the plan" });
+    await put(alice, { text: "Hit 500 lines" });
+    await put(bob, { text: "Bob hit 50% too" });
+    expect((await search(alice, "50%")).map(label)).toEqual(["2026-11-30@12:00"]);
+    expect(await search(bob, "plan")).toEqual([]);
+    await alice.error("GET", "/api/search?q=", undefined, 400);
+    await alice.error("GET", "/api/search?q=%20%20", undefined, 400);
+    await alice.error("GET", `/api/search?q=${"x".repeat(101)}`, undefined, 400);
+  });
+
+  it("returns at most 50 results", async () => {
+    const c = await signUp();
+    const userId = await userIdOf(c);
+    await seed(
+      userId,
+      Array.from({ length: 30 }, () => ({ date: "2026-11-29", text: "needle" })),
+    );
+    for (const date of ["2026-11-24", "2026-11-25", "2026-11-26"]) {
+      await saveEntry(c, date, "evening", { wentWell: "needle" });
+    }
+    await seed(
+      userId,
+      Array.from({ length: 30 }, () => ({ date: "2026-11-28", text: "needle" })),
+    );
+    const results = await search(c, "needle");
+    expect(results).toHaveLength(50);
+    // Newest first: the 29th's 30, then 20 of the 28th's; no entries make the cut.
+    expect(results.every((r) => r.kind === "jotting")).toBe(true);
   });
 });

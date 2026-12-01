@@ -15,7 +15,7 @@ import { requireUser } from "../middleware";
 export const MAX_RANGE_DAYS = 400;
 export const SEARCH_LIMIT = 50;
 
-const searchQuery = z
+export const searchQuery = z
   .string()
   .trim()
   .min(1, "Type something to search for")

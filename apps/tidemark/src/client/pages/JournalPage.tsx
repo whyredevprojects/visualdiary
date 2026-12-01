@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import type { EntryDto, JottingDto, ReviewSummaryDto } from "../../shared/api";
 import type { PeriodType } from "../../shared/domain";
 import { EntryCard, TypeLabel } from "../components/entries";
-import { JOTTING_META } from "../components/jottings";
+import { JOTTING_META, JottingResultCard } from "../components/jottings";
 import { EmptyState, LoadError, PageHeader, Segmented, SkeletonCards } from "../components/ui";
 import { type DaySummary, monthGrid, summariseDays, timeline } from "../lib/calendar";
 import { addMonths, formatLongDate, formatMonth, monthKeyOf, monthRange } from "../lib/dates";
@@ -56,8 +56,8 @@ export function JournalPage() {
         />
         <wa-input
           type="search"
-          label="Search your entries"
-          placeholder="Search your entries"
+          label="Search your journal"
+          placeholder="Search your journal"
           value={query}
           with-clear
           className="tm-hide-label"
@@ -87,17 +87,23 @@ function SearchResults({ q }: { q: string }) {
         onRetry={() => void search.refetch()}
       />
     );
-  if (search.data.length === 0) return <EmptyState>No entries mention “{q}”.</EmptyState>;
+  if (search.data.length === 0) {
+    return <EmptyState>Nothing in your journal mentions “{q}”.</EmptyState>;
+  }
   return (
     <section className="wa-stack wa-gap-l" aria-label="Search results">
       <p className="wa-caption-m tm-quiet" aria-live="polite">
-        {search.data.length === 1 ? "One entry" : `${search.data.length} entries`}
+        {search.data.length === 1 ? "One result" : `${search.data.length} results`}
       </p>
-      {search.data.map((entry) => (
-        <Link key={entry.id} to={paths.day(entry.date)} className="tm-card-link">
-          <EntryCard entry={entry} showDate compact />
-        </Link>
-      ))}
+      {search.data.map((r) =>
+        r.kind === "jotting" ? (
+          <JottingResultCard key={`j-${r.jotting.id}`} jotting={r.jotting} />
+        ) : (
+          <Link key={r.entry.id} to={paths.day(r.entry.date)} className="tm-card-link">
+            <EntryCard entry={r.entry} showDate compact />
+          </Link>
+        ),
+      )}
     </section>
   );
 }

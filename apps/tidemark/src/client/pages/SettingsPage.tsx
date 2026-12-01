@@ -712,7 +712,9 @@ function DataSection() {
         }
       >
         <div className="wa-stack wa-gap-s">
-          <p>This removes every Tidemark entry and review, permanently. Your account stays.</p>
+          <p>
+            This removes every Tidemark entry, jotting and review, permanently. Your account stays.
+          </p>
           {del.isError ? <p role="alert">Couldn't delete just now. Try again.</p> : null}
         </div>
       </Dialog>

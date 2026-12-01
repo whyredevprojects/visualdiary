@@ -83,7 +83,15 @@ the server to hide them.
   migration to keep the pre-22 default; Angular 22 defaults to OnPush)
 - Web Awesome elements are registered by side-effect imports: ones the landing page uses in
   `src/main.ts`, room-only ones in `src/app/room/web-awesome.ts` (loaded by the room route), so
-  the initial bundle stays under the 500 kB budget
+  the initial bundle stays under the 550 kB budget. Most of the initial Web Awesome code is
+  `<wa-icon>` (its built-in system icon set and animation styles), which `wa-button` and
+  `wa-input` import too, so it can't be moved out of the initial bundle
+- Web Awesome (`^3.x`) uses the short size values (`size="s"`, `"m"`, `"l"`); `small` / `medium` /
+  `large` are deprecated and log a console warning
+- Web Awesome's global CSS is listed file by file in `angular.json` (`styles`): the parts of
+  `webawesome.css` (layers, native, utilities, default theme) minus `utilities/prose.css`, which
+  the app doesn't use and whose nested `& * + …` selectors the critical-CSS inliner can't parse
+  (build warning). When upgrading Web Awesome, check `dist/styles/utilities.css` for new files
 - Prettier: `printWidth: 100`, `singleQuote: true`
 - Specs live next to the code (`*.spec.ts`); party tests run via `party/vitest.config.ts`
 - Run `pnpm run format` (Prettier) before committing

@@ -24,7 +24,7 @@ import { RoomService } from '../../services/room.service';
           <div slot="end" class="wa-cluster wa-gap-xs">
             @if (room.timerState() === 'idle') {
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(-60)"
@@ -32,7 +32,7 @@ import { RoomService } from '../../services/room.service';
                 −1m
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(-30)"
@@ -40,7 +40,7 @@ import { RoomService } from '../../services/room.service';
                 −30s
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(30)"
@@ -48,25 +48,20 @@ import { RoomService } from '../../services/room.service';
                 +30s
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(60)"
               >
                 +1m
               </wa-button>
-              <wa-button
-                size="small"
-                variant="brand"
-                appearance="filled"
-                (click)="room.startTimer()"
-              >
+              <wa-button size="s" variant="brand" appearance="filled" (click)="room.startTimer()">
                 <wa-icon slot="start" name="play"></wa-icon>
                 Start
               </wa-button>
             } @else if (room.timerState() === 'running') {
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(-60)"
@@ -74,7 +69,7 @@ import { RoomService } from '../../services/room.service';
                 −1m
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(-30)"
@@ -82,7 +77,7 @@ import { RoomService } from '../../services/room.service';
                 −30s
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(30)"
@@ -90,7 +85,7 @@ import { RoomService } from '../../services/room.service';
                 +30s
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.adjustDuration(60)"
@@ -98,13 +93,13 @@ import { RoomService } from '../../services/room.service';
                 +1m
               </wa-button>
               @if (isFinished()) {
-                <wa-button size="small" variant="neutral" appearance="outlined" (click)="reset()">
+                <wa-button size="s" variant="neutral" appearance="outlined" (click)="reset()">
                   <wa-icon slot="start" name="arrow-rotate-left"></wa-icon>
                   Reset
                 </wa-button>
               } @else {
                 <wa-button
-                  size="small"
+                  size="s"
                   variant="neutral"
                   appearance="outlined"
                   (click)="room.pauseTimer()"
@@ -113,7 +108,7 @@ import { RoomService } from '../../services/room.service';
                   Pause
                 </wa-button>
                 <wa-button
-                  size="small"
+                  size="s"
                   variant="neutral"
                   appearance="outlined"
                   (click)="room.resetTimer()"
@@ -123,17 +118,12 @@ import { RoomService } from '../../services/room.service';
                 </wa-button>
               }
             } @else {
-              <wa-button
-                size="small"
-                variant="brand"
-                appearance="filled"
-                (click)="room.startTimer()"
-              >
+              <wa-button size="s" variant="brand" appearance="filled" (click)="room.startTimer()">
                 <wa-icon slot="start" name="play"></wa-icon>
                 Resume
               </wa-button>
               <wa-button
-                size="small"
+                size="s"
                 variant="neutral"
                 appearance="outlined"
                 (click)="room.resetTimer()"

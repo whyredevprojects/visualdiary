@@ -45,7 +45,7 @@ import { parseTicketUrl } from './ticket-url';
         @if (ticket(); as t) {
           <div>
             <wa-button
-              size="small"
+              size="s"
               variant="brand"
               appearance="outlined"
               pill
@@ -73,7 +73,7 @@ import { parseTicketUrl } from './ticket-url';
               }
             </p>
             @if (room.skipNotice()) {
-              <wa-callout variant="neutral" size="small" class="notice">
+              <wa-callout variant="neutral" size="s" class="notice">
                 <wa-icon slot="icon" name="forward"></wa-icon>
                 {{ room.skipNotice() }}
               </wa-callout>
@@ -87,7 +87,7 @@ import { parseTicketUrl } from './ticket-url';
               <!-- No live tally: a running count leads the witness. The server ends the check
                    early (with confetti) only once everyone is confident. -->
               <app-timer [endTime]="endTime()" [maxSeconds]="maxSeconds" />
-              <wa-callout variant="neutral" size="small">
+              <wa-callout variant="neutral" size="s">
                 <wa-icon slot="icon" name="eye-slash"></wa-icon>
                 @if (total() > 1) {
                   Answers stay hidden. If everyone is confident, the check ends early. If anyone is
@@ -100,7 +100,7 @@ import { parseTicketUrl } from './ticket-url';
                 <div class="wa-stack wa-gap-2xs">
                   <div class="toggle" role="group" aria-label="Your confidence">
                     <wa-button
-                      size="large"
+                      size="l"
                       variant="neutral"
                       [attr.appearance]="room.amConfident() ? 'outlined' : 'filled'"
                       [attr.aria-pressed]="!room.amConfident()"
@@ -110,7 +110,7 @@ import { parseTicketUrl } from './ticket-url';
                       Not confident
                     </wa-button>
                     <wa-button
-                      size="large"
+                      size="l"
                       variant="success"
                       [attr.appearance]="room.amConfident() ? 'filled' : 'outlined'"
                       [attr.aria-pressed]="room.amConfident()"

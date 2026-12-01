@@ -24,7 +24,7 @@ import { parseTicketUrl } from '../confidence-check/ticket-url';
                 <div class="wa-cluster wa-gap-xs" style="align-items: center">
                   <wa-input
                     class="story-name-input"
-                    size="small"
+                    size="s"
                     [value]="editingValue()"
                     (input)="editingValue.set($any($event.target).value)"
                     (keydown.enter)="saveEdit(entry.timestamp)"
@@ -67,9 +67,9 @@ import { parseTicketUrl } from '../confidence-check/ticket-url';
                 <span class="timestamp">{{ entry.timestamp | date: 'M/d/yyyy h:mm a' }}</span>
                 @if (entry.kind === 'confidence') {
                   @if (entry.result === 'confident') {
-                    <wa-tag variant="success" appearance="filled" size="small">Confident</wa-tag>
+                    <wa-tag variant="success" appearance="filled" size="s">Confident</wa-tag>
                   } @else {
-                    <wa-tag variant="warning" appearance="filled" size="small">
+                    <wa-tag variant="warning" appearance="filled" size="s">
                       Not confident (skipped)
                     </wa-tag>
                   }

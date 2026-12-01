@@ -73,7 +73,7 @@ import { ConfidenceCheckComponent } from './confidence-check/confidence-check';
           <div class="segmented" role="radiogroup" aria-label="Room mode">
             @for (m of modes; track m.value) {
               <wa-button
-                size="small"
+                size="s"
                 [attr.variant]="room.mode() === m.value ? 'brand' : 'neutral'"
                 [attr.appearance]="room.mode() === m.value ? 'filled' : 'outlined'"
                 role="radio"
@@ -111,7 +111,7 @@ import { ConfidenceCheckComponent } from './confidence-check/confidence-check';
             @if (room.isObserver()) {
               <wa-button
                 slot="end"
-                size="small"
+                size="s"
                 variant="neutral"
                 [attr.appearance]="room.timerVisible() ? 'filled' : 'outlined'"
                 (click)="room.toggleTimerVisible()"

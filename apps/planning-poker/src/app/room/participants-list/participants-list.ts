@@ -23,44 +23,40 @@ import { RoomService } from '../../services/room.service';
             ></wa-avatar>
             <span class="name">{{ player.name }}</span>
             @if (player.offline) {
-              <wa-tag variant="neutral" appearance="outlined" size="small" title="Left the session">
+              <wa-tag variant="neutral" appearance="outlined" size="s" title="Left the session">
                 Left
               </wa-tag>
             }
             <span class="status-badge">
               @if (player.observer) {
-                <wa-tag variant="neutral" appearance="outlined" size="small">
+                <wa-tag variant="neutral" appearance="outlined" size="s">
                   <wa-icon name="eye-slash"></wa-icon> Observer
                 </wa-tag>
               } @else if (room.mode() === 'confidence') {
                 @switch (checkStatus(player.peerId)) {
                   @case ('checking') {
-                    <wa-tag variant="neutral" appearance="outlined" size="small">
-                      Checking…
-                    </wa-tag>
+                    <wa-tag variant="neutral" appearance="outlined" size="s"> Checking… </wa-tag>
                   }
                   @case ('confident') {
-                    <wa-tag variant="success" appearance="filled" size="small">
+                    <wa-tag variant="success" appearance="filled" size="s">
                       <wa-icon name="circle-check"></wa-icon> Confident
                     </wa-tag>
                   }
                   @case ('not-confident') {
-                    <wa-tag variant="warning" appearance="filled" size="small">
-                      Not confident
-                    </wa-tag>
+                    <wa-tag variant="warning" appearance="filled" size="s"> Not confident </wa-tag>
                   }
                 }
               } @else if (statusClass(player.peerId) === 'waiting') {
-                <wa-tag variant="neutral" appearance="outlined" size="small">Waiting…</wa-tag>
+                <wa-tag variant="neutral" appearance="outlined" size="s">Waiting…</wa-tag>
               } @else if (statusClass(player.peerId) === 'voted') {
-                <wa-tag variant="success" appearance="filled" size="small">
+                <wa-tag variant="success" appearance="filled" size="s">
                   <wa-icon name="check"></wa-icon> Voted
                 </wa-tag>
               } @else {
                 <wa-tag
                   variant="brand"
                   appearance="filled"
-                  size="small"
+                  size="s"
                   style="font-size: 1rem; font-weight: 700"
                 >
                   {{ statusText(player.peerId) }}

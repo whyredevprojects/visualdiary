@@ -25,12 +25,12 @@ From the repo root run `pnpm install` once, then in this directory:
 pnpm run dev        # ng serve (:4200) + wrangler dev (:8787) together
 pnpm test           # Angular unit tests (Vitest + jsdom) + Durable Object tests
 pnpm run typecheck
-pnpm run lint       # Prettier check; `pnpm run format` fixes
 pnpm run preview    # production build served by wrangler dev on :8787
 ```
 
-This app keeps its own toolchain (TypeScript 6.0 for Angular 22, Prettier) and
-is excluded from the repo's Biome config.
+This app keeps its own TypeScript (6.0, which Angular 22 requires). Linting and
+formatting use the repo's Biome config: run `pnpm run lint` (or `lint:fix`)
+from the repo root.
 
 ## Deployment
 

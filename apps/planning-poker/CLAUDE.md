@@ -11,9 +11,12 @@ This app lives in `apps/planning-poker` of the work tools pnpm monorepo (see the
 `tsconfig.base.json`.
 
 - Package manager is **pnpm** (workspace root); run `pnpm install` at the repo root, never `npm`.
-- It keeps its own toolchain: TypeScript 6.0 (Angular 22 supports only `>=6.0 <6.1`; the rest of
-  the repo is on TS 7) and Prettier. Biome skips this directory; the root `pnpm run lint` runs this app's
-  `lint` script (`prettier --check`).
+- It keeps its own TypeScript: 6.0 (Angular 22 supports only `>=6.0 <6.1`; the rest of the repo
+  is on TS 7).
+- Linting and formatting use the repo's Biome config (`biome.jsonc` at the root); there is no
+  per-app lint script. Run `pnpm run lint` / `pnpm run lint:fix` from the root. One override for
+  this app turns off `useLiteralKeys`, because the tsconfig's `noPropertyAccessFromIndexSignature`
+  requires `obj["key"]` for index-signature types.
 - Run the commands below from `apps/planning-poker`, or from the root with
   `pnpm --filter planning-poker run <script>`.
 
@@ -24,7 +27,6 @@ pnpm run dev         # Run Angular dev server + local Worker (`wrangler dev`, po
 pnpm run build       # Production build
 pnpm test            # Angular unit tests (Vitest + jsdom) + party/ server tests
 pnpm run typecheck   # tsc for the app, its specs and party/
-pnpm run lint        # Prettier check (`pnpm run format` to fix)
 pnpm run preview     # Production build served by `wrangler dev` on :8787 (app + Durable Object)
 pnpm run deploy      # Build + `wrangler deploy` (normally done by CI, see below)
 ```
@@ -92,6 +94,8 @@ the server to hide them.
   `webawesome.css` (layers, native, utilities, default theme) minus `utilities/prose.css`, which
   the app doesn't use and whose nested `& * + …` selectors the critical-CSS inliner can't parse
   (build warning). When upgrading Web Awesome, check `dist/styles/utilities.css` for new files
-- Prettier: `printWidth: 100`, `singleQuote: true`
+- Biome (repo config): double quotes, `lineWidth: 100`; type-only imports use `import type`
+- Inject dependencies with `inject()`, not constructor parameters: Biome's `useImportType` would
+  turn a constructor-only DI import into `import type`, which Angular rejects (NG2003)
 - Specs live next to the code (`*.spec.ts`); party tests run via `party/vitest.config.ts`
-- Run `pnpm run format` (Prettier) before committing
+- Run `pnpm run lint:fix` (Biome, from the repo root) before committing

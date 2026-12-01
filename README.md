@@ -69,12 +69,10 @@ pnpm check        # typecheck + lint + all tests, every package
 Per-app instructions (local dev server, migrations, configuration) are in
 each app's README.
 
-**Planning Poker is the odd one out:** it's an Angular 22 app with its own
-toolchain (TypeScript 6.0, which Angular 22 requires, and Prettier instead of
-Biome). Biome skips `apps/planning-poker`; the root `pnpm run lint` runs Biome
-and then each package's own `lint` script, which for Planning Poker is
-`prettier --check`. It doesn't use `tsconfig.base.json`, the account system
-or D1.
+**Planning Poker is the odd one out:** it's an Angular 22 app on its own
+TypeScript (6.0, which Angular 22 requires; the rest of the repo is on TS 7).
+Biome lints and formats it like every other package. It doesn't use
+`tsconfig.base.json`, the account system or D1.
 
 ## Agent skills
 

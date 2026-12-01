@@ -276,7 +276,7 @@ export class VotingHistoryComponent {
   averageValue(votes: Record<string, string>): string | null {
     const nums = Object.values(votes)
       .map((v) => parseFloat(v))
-      .filter((v) => !isNaN(v));
+      .filter((v) => !Number.isNaN(v));
     if (nums.length === 0) return null;
     const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
     return avg % 1 === 0 ? avg.toString() : avg.toFixed(1);

@@ -164,11 +164,11 @@ export class VotingDeviationChartComponent {
 
         const voteStr = entry.votes[peerId];
         const vote = parseFloat(voteStr);
-        if (isNaN(vote)) return null;
+        if (Number.isNaN(vote)) return null;
 
         const numericVotes = Object.values(entry.votes)
           .map((v) => parseFloat(v))
-          .filter((v) => !isNaN(v));
+          .filter((v) => !Number.isNaN(v));
         if (numericVotes.length === 0) return null;
 
         const avg = numericVotes.reduce((a, b) => a + b, 0) / numericVotes.length;
@@ -199,7 +199,7 @@ export class VotingDeviationChartComponent {
           label: playerName,
           data: zScores,
           borderColor: color,
-          backgroundColor: color + "22",
+          backgroundColor: `${color}22`,
           pointBackgroundColor: color,
           pointRadius: 5,
           pointHoverRadius: 7,

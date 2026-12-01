@@ -277,8 +277,9 @@ export class RoomService {
     syncHistory();
 
     // Observe awareness for players
+    const awareness = this.provider.awareness;
     const syncPlayers = () => {
-      const states = this.provider!.awareness.getStates();
+      const states = awareness.getStates();
       const playerList: Player[] = [];
       states.forEach((state: Record<string, unknown>) => {
         if (state?.["name"] && state?.["peerId"]) {
@@ -291,7 +292,7 @@ export class RoomService {
       });
       this.players.set(playerList);
     };
-    this.provider.awareness.on("change", syncPlayers);
+    awareness.on("change", syncPlayers);
     syncPlayers();
 
     this.destroyRef.onDestroy(() => this.disconnect());
@@ -415,12 +416,12 @@ export class RoomService {
   }
 
   resetRound(): void {
-    if (!this.doc) return;
-    this.doc.transact(() => {
-      const votesMap = this.doc!.getMap("votes");
-      const keys = Array.from(votesMap.keys());
-      keys.forEach((k) => votesMap.delete(k));
-      this.doc!.getMap("session").set("phase", "voting");
+    const doc = this.doc;
+    if (!doc) return;
+    doc.transact(() => {
+      const votesMap = doc.getMap("votes");
+      for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
+      doc.getMap("session").set("phase", "voting");
     });
     this.resetTimer();
   }
@@ -432,8 +433,7 @@ export class RoomService {
 
     this.doc.transact(() => {
       // Clear votes
-      const keys = Array.from(votesMap.keys());
-      keys.forEach((k) => votesMap.delete(k));
+      for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
 
       // Reset
       sessionMap.set("phase", "voting");

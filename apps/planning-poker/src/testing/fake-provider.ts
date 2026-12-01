@@ -34,7 +34,7 @@ export class FakeProvider implements ProviderLike {
   }
 
   emit(event: string, ...args: unknown[]): void {
-    this.handlers.get(event)?.forEach((cb) => cb(...args));
+    for (const cb of this.handlers.get(event) ?? []) cb(...args);
   }
 
   status(s: "connected" | "disconnected" | "connecting"): void {

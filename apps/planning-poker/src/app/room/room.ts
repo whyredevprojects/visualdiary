@@ -248,7 +248,7 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.roomCode = this.route.snapshot.paramMap.get("code")!;
+    this.roomCode = this.route.snapshot.paramMap.get("code") ?? "";
     const name = localStorage.getItem("pp-name");
     if (!name) {
       this.awaitingName.set(true);

@@ -200,7 +200,7 @@ export class ActionBarComponent {
   readonly averageValue = computed(() => {
     const numericVotes = Object.values(this.room.votes())
       .map((v) => parseFloat(v))
-      .filter((v) => !isNaN(v));
+      .filter((v) => !Number.isNaN(v));
     if (numericVotes.length === 0) return null;
     const avg = numericVotes.reduce((a, b) => a + b, 0) / numericVotes.length;
     return avg % 1 === 0 ? avg.toString() : avg.toFixed(1);

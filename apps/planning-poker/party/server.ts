@@ -359,7 +359,7 @@ export class PlanningPoker extends YServer<Env> {
 
   private clearConfidence(): void {
     const confidence = this.document.getMap(CONFIDENCE_MAP);
-    Array.from(confidence.keys()).forEach((k) => confidence.delete(k));
+    for (const k of Array.from(confidence.keys())) confidence.delete(k);
   }
 
   private insertHistory(result: "confident" | "skipped"): void {

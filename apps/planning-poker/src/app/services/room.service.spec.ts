@@ -215,7 +215,9 @@ describe("connect / disconnect / observer", () => {
 
 describe("timer", () => {
   const setTimer = (values: Record<string, unknown>) =>
-    p.remote((d) => Object.entries(values).forEach(([k, v]) => session(d).set(k, v)));
+    p.remote((d) => {
+      for (const [k, v] of Object.entries(values)) session(d).set(k, v);
+    });
 
   beforeEach(() => {
     join();

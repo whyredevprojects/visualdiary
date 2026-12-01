@@ -31,7 +31,7 @@ describe("checkSummary", () => {
       checks: 2,
       attempts: [{ check: 1, notConfident: ["Dana", "Lee"] }],
     });
-    expect(c.checkSummary(e)).toBe("Checks: 2" + SEP + "Not confident on check 1: Dana, Lee");
+    expect(c.checkSummary(e)).toBe(`Checks: 2${SEP}Not confident on check 1: Dana, Lee`);
   });
 
   it("VH-02: confident with empty attempts", () => {
@@ -48,7 +48,7 @@ describe("checkSummary", () => {
         { check: 2, notConfident: ["Lee", "Kim"] },
       ],
     });
-    expect(c.checkSummary(e)).toBe("Checks: 2" + SEP + "Last check: Lee, Kim");
+    expect(c.checkSummary(e)).toBe(`Checks: 2${SEP}Last check: Lee, Kim`);
   });
 
   it("VH-04: skipped without attempts", () => {

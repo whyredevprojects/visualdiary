@@ -123,7 +123,8 @@ describe("chartData", () => {
 
 describe("chartOptions callbacks", () => {
   it("CHART-11: tooltip label", () => {
-    const label = c.chartOptions.plugins!.tooltip!.callbacks!.label!;
+    const label = c.chartOptions.plugins?.tooltip?.callbacks?.label;
+    if (!label) throw new Error("chartOptions has no tooltip label callback");
     const call = (y: number | null, name: string) =>
       label.call(
         {} as TooltipModel<"line">,

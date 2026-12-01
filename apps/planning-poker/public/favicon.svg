@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Planning Poker</title>
   <!-- Back card -->
   <rect x="4" y="5" width="16" height="22" rx="3" transform="rotate(-14 12 16)" fill="#4f46e5"/>
   <!-- Front card with a question mark -->

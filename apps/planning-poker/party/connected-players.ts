@@ -28,7 +28,9 @@ export function connectedPlayers(
     if (conn.readyState !== 1 /* OPEN */) continue;
     const state = isRecord(conn.state) ? conn.state : {};
     const ids = state[AWARENESS_IDS_KEY];
-    if (Array.isArray(ids)) ids.forEach((id) => typeof id === "number" && liveIds.add(id));
+    if (Array.isArray(ids)) {
+      for (const id of ids) if (typeof id === "number") liveIds.add(id);
+    }
     const hello = state[CLIENT_ID_KEY];
     if (isFiniteNumber(hello)) liveIds.add(hello);
   }

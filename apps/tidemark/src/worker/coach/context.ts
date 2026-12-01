@@ -8,6 +8,7 @@
  */
 
 import { weekdayName } from "../../shared/dates";
+import { LIMITS } from "../../shared/domain";
 
 export const TRIM_CHARS = 500;
 export const REVIEW_TRIM_CHARS = 800;
@@ -212,6 +213,10 @@ export function planTodayJottings(
   for (let i = list.length - 1; i >= 0; i--) {
     const j = list[i] as JottingText;
     const size = clean(j.text).length;
+    // Also capped in number, so the ids stay well inside D1's 100 bound
+    // parameters when the note's sources are checked (a racing save can
+    // make a day hold one or two more than the daily cap).
+    if (shown.length >= LIMITS.jottingsPerDay) break;
     if (shown.length > 0 && used + size > budget) break;
     shown.unshift(j);
     used += size;

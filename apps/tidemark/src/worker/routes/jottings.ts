@@ -33,21 +33,24 @@ import { requireUser } from "../middleware";
 import { ensureSettings } from "../settings";
 import { MAX_RANGE_DAYS } from "./entries";
 
-/** How far ahead of the server clock a device may stamp a jotting. */
-export const JOTTING_FUTURE_SKEW_MS = 5 * 60_000;
-
 const jottingDailyCap = () =>
   new HttpError(409, "jotting_daily_cap", "That's as many jottings as one day holds.");
 const jottingTooOld = () =>
   new HttpError(403, "jotting_too_old", "Jottings older than a week are kept as written.");
 const idTaken = () => new HttpError(409, "jotting_id_taken", "That id is already in use.");
 
+/** Test seam: runs between the checks and the insert, to stage a lost race. */
+export const jottingRuntime = {
+  beforeInsert: async (_id: string): Promise<void> => undefined,
+};
+
 /**
- * Where a jotting lands in time: the device's stamp, but never more than a
- * few minutes in the future and never before the oldest editable day.
+ * Where a jotting lands in time: the device's stamp, but never after the
+ * server's now (a fast device clock can't push it past 04:00 into
+ * tomorrow) and never before the oldest editable day.
  */
 export function clampOccurredAt(requested: number | undefined, now: number, timeZone: string) {
-  if (requested === undefined || requested > now + JOTTING_FUTURE_SKEW_MS) return now;
+  if (requested === undefined || requested > now) return now;
   const earliest = dayStart(addDays(localDate(now, timeZone), -LIMITS.editableDaysBack), timeZone);
   return Math.max(requested, earliest);
 }
@@ -106,6 +109,7 @@ export const jottingRoutes = new Hono<AppEnv>()
       .get();
     if ((taken?.n ?? 0) >= LIMITS.jottingsPerDay) throw jottingDailyCap();
 
+    await jottingRuntime.beforeInsert(id);
     const [row] = await db
       .insert(jottings)
       .values({

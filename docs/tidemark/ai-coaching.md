@@ -893,6 +893,8 @@ Requests go from the Worker straight to the provider using the user's own key, s
 | Delete all AI data                             | Removes notes, memories, themes, suggestion history and older months' usage; keeps entries, accepted experiments (those are theirs) and the current month's spend ledger, so the monthly ceiling can't be reset by deleting.                 |
 | Remove key                                     | Deletes the ciphertext immediately and turns AI off.                                                                                                                                                                                         |
 
+When a note is deleted this way (an entry or jotting deleted or hidden), a confirmed experiment check-in for that evening keeps its outcome but loses the phrase it quoted from the note (`experiment_checkins.evidence` is cleared), since that phrase may quote the hidden text. Memories marked stale are the source's ISO week and every month that week overlaps, because a monthly synthesis reads the weekly memories of all overlapping weeks.
+
 ### 7.3 Transparency (**UI contract**)
 
 - Every AI-written element carries a small "Coach · AI" label and is visually distinct from the user's writing.

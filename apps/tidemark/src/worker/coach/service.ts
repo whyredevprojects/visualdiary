@@ -341,12 +341,13 @@ async function prepare(
       }
       const morning = sameDay.find((e) => e.type === "morning") ?? null;
       if (morning) sourceEntries.add(morning.id);
-      // Today's jottings count toward the minimum (§2.1).
+      // The entry is measured exactly as before jottings; today's jottings
+      // then add their own length toward the minimum (§2.1).
+      const collapsed = (s: string) => s.replace(/\s+/g, " ").trim().length;
       thin =
-        [entry.wentWell, entry.didntGo, entry.doDifferently, ...todayText]
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim().length < EVENING_MIN_CHARS;
+        collapsed(entry.wentWell + entry.didntGo + entry.doDifferently) +
+          todayText.reduce((sum, t) => sum + collapsed(t), 0) <
+        EVENING_MIN_CHARS;
       user = renderEvening(common(), {
         weeklyMemories: weekly.reverse().map((m) => ({ key: m.periodKey, text: m.text })),
         recent: recent.map(textOf),

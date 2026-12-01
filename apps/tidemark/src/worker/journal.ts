@@ -14,6 +14,7 @@ import {
   MIN_YEAR,
   monthKeyOf,
   weekKeyOf,
+  weekRange,
 } from "../shared/dates";
 import type { EntryType, PeriodType, Weekday } from "../shared/domain";
 import { deriveIntention, type EntryFacts } from "../shared/insights";
@@ -25,6 +26,7 @@ import {
   coachNotes,
   type EntryRow,
   entries,
+  experimentCheckins,
   experiments,
   jottings,
   memories,
@@ -173,6 +175,30 @@ function deleteNotesFrom(
   source: SourceRef,
 ) {
   return [
+    // A check-in keeps the phrase the evening note relied on (routes/coach.ts
+    // POST /experiments/:id/checkins copies it from the note targeting that
+    // date). That phrase may quote the source, so it goes with the note.
+    db
+      .update(experimentCheckins)
+      .set({ evidence: null })
+      .where(
+        and(
+          eq(experimentCheckins.userId, userId),
+          inArray(
+            experimentCheckins.date,
+            db
+              .select({ date: coachNotes.targetDate })
+              .from(coachNotes)
+              .where(
+                and(
+                  eq(coachNotes.userId, userId),
+                  eq(coachNotes.touchpoint, "evening"),
+                  inArray(coachNotes.id, notesFrom(db, userId, targetKey, source)),
+                ),
+              ),
+          ),
+        ),
+      ),
     db
       .update(experiments)
       .set({ sourceNoteId: null })
@@ -203,6 +229,18 @@ function deleteNotesFrom(
 }
 
 /**
+ * The memory periods whose synthesis may have read something dated `date`:
+ * its ISO week, and every month that week overlaps (a monthly synthesis
+ * reads the weekly memories of all weeks overlapping the month), plus the
+ * date's own month.
+ */
+export function coveringMemoryKeys(date: LocalDate): string[] {
+  const week = weekKeyOf(date);
+  const { from, to } = weekRange(week);
+  return [...new Set([week, monthKeyOf(from), monthKeyOf(to), monthKeyOf(date)])];
+}
+
+/**
  * An entry was deleted or hidden from the coach: the statements that delete
  * the notes built from it and mark the weekly and monthly memories that
  * covered it stale (§3.2, §7.2). Callers run them in one db.batch with the
@@ -221,7 +259,7 @@ export function forgetEntryStatements(
       .where(
         and(
           eq(memories.userId, userId),
-          inArray(memories.periodKey, [weekKeyOf(entry.date), monthKeyOf(entry.date)]),
+          inArray(memories.periodKey, coveringMemoryKeys(entry.date)),
         ),
       ),
   ] as const;
@@ -266,7 +304,7 @@ export function forgetJottingStatements(
       .where(
         and(
           eq(memories.userId, userId),
-          inArray(memories.periodKey, [weekKeyOf(jotting.date), monthKeyOf(jotting.date)]),
+          inArray(memories.periodKey, coveringMemoryKeys(jotting.date)),
         ),
       ),
   ] as const;

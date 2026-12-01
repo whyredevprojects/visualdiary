@@ -1233,4 +1233,40 @@ describe("jottings (§5.8, §7.2)", () => {
     expect(await sourceCount(c, "jotting")).toBe(56);
     expect(await sourceCount(c, "entry")).toBe(3);
   });
+
+  it("a check-in's quoted evidence goes with the note when its jotting is deleted", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    const first = (await (await eveningNote(c)).json()) as CoachNoteDto;
+    const exp = await c.json<ExperimentDto>(
+      "POST",
+      "/api/coach/experiments",
+      { noteId: first.id },
+      201,
+    );
+
+    setNow("2026-11-11T18:00:00Z");
+    const { jotting } = await jot(c, "Closed Slack after lunch, felt calm", "2026-11-11T13:00:00Z");
+    await saveEntry(c, "2026-11-11", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push({
+      ...FIXTURE_1_EVENING,
+      experiment: null,
+      experimentCheckins: [
+        { experimentId: "x1", outcome: "did", evidence: "Closed Slack after lunch" },
+      ],
+    });
+    expect((await eveningNote(c, "2026-11-11")).status).toBe(200);
+    const checked = await c.json<ExperimentDto>(
+      "POST",
+      `/api/coach/experiments/${exp.id}/checkins`,
+      { date: "2026-11-11", outcome: "did" },
+    );
+    expect(checked.checkins[0]?.evidence).toBe("Closed Slack after lunch");
+
+    expect((await c.request("DELETE", `/api/jottings/${jotting.id}`)).status).toBe(204);
+    const [after] = await c.json<ExperimentDto[]>("GET", "/api/coach/experiments");
+    // The tap stays (it's theirs); the quote of the deleted jotting doesn't.
+    expect(after?.checkins).toEqual([{ date: "2026-11-11", outcome: "did", evidence: null }]);
+  });
 });

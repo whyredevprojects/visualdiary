@@ -85,7 +85,7 @@ Design principles: one question on screen at a time; nothing is red; the app goe
 A jotting is a short, timestamped note made during the day: how it's going, how you're feeling, something that just happened. Jottings are raw material for the evening reflection and the weekly review, not a separate notes surface: no titles, folders, tags or mood dial.
 
 - **Capture:** only on Today, with a quiet **Jot something down** control under the intention (or the `/jot` link, which the installed app offers as a shortcut). Text only, up to 1,000 characters; feelings are welcome as words. Saving never calls the coach.
-- **Time:** the device's clock, which the server clamps (no more than 5 minutes ahead, never before the editing window). The date and "HH:MM" are fixed at creation in the stored time zone, with the same 04:00 rollover as entries.
+- **Time:** the device's clock, which the server clamps (never later than its own clock, never before the editing window). The date and "HH:MM" are fixed at creation in the stored time zone, with the same 04:00 rollover as entries.
 - **Limits:** 50 a day. Edits within the same 7-day window as entries; delete at any time. Each jotting can be kept from the coach, like an entry.
 - **Where they show:** Today (latest three, "Show N earlier"), the day view between morning and evening, read-only above the evening questions ("Earlier today you jotted"), the weekly review's pre-read under their day, Journal search, and the exports.
 - **Not reflected:** a day with only jottings is listed in the Journal but doesn't count as reflected. Insights, nudges and going-quiet ignore jottings.

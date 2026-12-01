@@ -105,6 +105,10 @@ describe("planning jottings", () => {
       TODAY_JOTTINGS_BUDGET,
     );
     expect(planTodayJottings([])).toBeNull();
+    // Short ones are capped in number too (an over-cap day can't flood the prompt).
+    const many = planTodayJottings(Array.from({ length: 60 }, () => jotting({ text: "ok" })));
+    expect(many?.shown).toHaveLength(50);
+    expect(many?.omitted).toBe(10);
     const few = planTodayJottings([jotting(), jotting()]);
     expect(few?.omitted).toBe(0);
     expect(few?.shown).toHaveLength(2);

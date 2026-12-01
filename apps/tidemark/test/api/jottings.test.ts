@@ -10,6 +10,7 @@ import type {
   TodayDto,
 } from "../../src/shared/api";
 import type { CreateJottingInput } from "../../src/shared/schemas";
+import { jottingRuntime } from "../../src/worker/routes/jottings";
 import { resetNow, saveEntry, setNow, signUp, type TestClient, userIdOf } from "../helpers";
 
 // Monday 30 November 2026, midday UTC.
@@ -92,12 +93,12 @@ describe("creating jottings", () => {
     expect(max.jotting.text).toHaveLength(1000);
   });
 
-  it("clamps the device clock: a little ahead is kept, far ahead is now, far back is the window's start", async () => {
+  it("clamps the device clock: anything ahead is now, far back is the window's start", async () => {
     const c = await signUp();
     const ahead = await put(c, { text: "ahead", occurredAt: t(NOW) + 60 * 60_000 });
     expect(ahead.jotting.occurredAt).toBe(t(NOW));
     const skew = await put(c, { text: "skew", occurredAt: t(NOW) + 4 * 60_000 });
-    expect(skew.jotting).toMatchObject({ occurredAt: t(NOW) + 4 * 60_000, localTime: "12:04" });
+    expect(skew.jotting).toMatchObject({ occurredAt: t(NOW), localTime: "12:00" });
     const old = await put(c, { text: "old", occurredAt: t(NOW) - 10 * 86_400_000 });
     expect(old.jotting).toMatchObject({
       date: "2026-11-23",
@@ -118,6 +119,58 @@ describe("creating jottings", () => {
       occurredAt: t("2026-11-30T02:30:00Z"),
     });
     expect(jotting).toMatchObject({ date: "2026-11-29", localTime: "03:30" });
+  });
+
+  it("never lets a fast device clock push a jotting past 04:00 into tomorrow", async () => {
+    setNow("2026-12-01T02:58:00Z"); // 03:58 in Amsterdam: still the 30th
+    const c = await signUp();
+    await c.json("PATCH", "/api/settings", { timeZone: "Europe/Amsterdam" });
+    const { jotting } = await put(c, { text: "late", occurredAt: t("2026-12-01T03:02:00Z") });
+    expect(jotting).toMatchObject({ date: "2026-11-30", localTime: "03:58" });
+  });
+
+  it("clamps an old stamp to 04:00 local on the oldest editable day, outside UTC", async () => {
+    const c = await signUp();
+    await c.json("PATCH", "/api/settings", { timeZone: "Europe/Amsterdam" });
+    const { jotting } = await put(c, { text: "old", occurredAt: t(NOW) - 10 * 86_400_000 });
+    // 04:00 in Amsterdam (UTC+1 in November) is 03:00Z.
+    expect(jotting).toMatchObject({
+      date: "2026-11-23",
+      localTime: "04:00",
+      occurredAt: t("2026-11-23T03:00:00Z"),
+    });
+  });
+
+  it("loses a race to a replay of the same id gracefully: the stored row, 200", async () => {
+    const c = await signUp();
+    const id = crypto.randomUUID();
+    // Another request (a sync replay) inserts the row after this one's checks.
+    jottingRuntime.beforeInsert = async (racing) => {
+      await env.DB.prepare(
+        "insert into jottings (id, user_id, date, local_time, occurred_at, text, private, created_at, updated_at) values (?, ?, ?, '11:00', ?, 'the other one', 0, ?, ?)",
+      )
+        .bind(racing, await userIdOf(c), TODAY, t(NOW) - 3_600_000, t(NOW), t(NOW))
+        .run();
+    };
+    try {
+      const res = await put(c, { text: "this one" }, id, 200);
+      expect(res.jotting).toMatchObject({ id, text: "the other one", localTime: "11:00" });
+      // …and someone else's racing row is still refused, never returned.
+      const other = await signUp();
+      const otherId = crypto.randomUUID();
+      jottingRuntime.beforeInsert = async (racing) => {
+        await env.DB.prepare(
+          "insert into jottings (id, user_id, date, local_time, occurred_at, text, private, created_at, updated_at) values (?, ?, ?, '11:00', 0, 'not yours', 0, 0, 0)",
+        )
+          .bind(racing, await userIdOf(c), TODAY)
+          .run();
+      };
+      const taken = await other.error("PUT", `/api/jottings/${otherId}`, { text: "x" }, 409);
+      expect(taken.error.code).toBe("jotting_id_taken");
+    } finally {
+      jottingRuntime.beforeInsert = async () => undefined;
+    }
+    expect(await list(c)).toHaveLength(2);
   });
 
   it("caps a day at 50, but still answers replays at the cap", async () => {
@@ -328,5 +381,76 @@ describe("search (/api/search)", () => {
     expect(results).toHaveLength(50);
     // Newest first: the 29th's 30, then 20 of the 28th's; no entries make the cut.
     expect(results.every((r) => r.kind === "jotting")).toBe(true);
+  });
+
+  it("cuts at 50 in day order when one date has both entries and jottings", async () => {
+    const c = await signUp();
+    await saveEntry(c, "2026-11-29", "morning", { wentWell: "needle in the morning" });
+    await saveEntry(c, "2026-11-29", "evening", { wentWell: "needle in the evening" });
+    await seed(
+      await userIdOf(c),
+      Array.from({ length: 49 }, (_, i) => ({ date: "2026-11-29", text: `needle ${i}` })),
+    );
+    await saveEntry(c, "2026-11-28", "evening", { wentWell: "needle the day before" });
+    const results = await search(c, "needle");
+    expect(results).toHaveLength(50);
+    // The evening, then the 49 jottings latest first; the morning and the 28th fall off.
+    expect(label(results[0] as SearchResultDto)).toBe("2026-11-29:evening");
+    const texts = results
+      .slice(1)
+      .map((r) => (r.kind === "jotting" ? r.jotting.text : `entry:${r.entry.type}`));
+    expect(texts).toEqual(Array.from({ length: 49 }, (_, i) => `needle ${48 - i}`));
+  });
+});
+
+describe("forgetting what the coach drew from (§7.2)", () => {
+  async function memory(userId: string, kind: "weekly" | "monthly", key: string) {
+    await env.DB.prepare(
+      "insert into memories (id, user_id, kind, period_key, text, stale, edited_by_user, headline, updated_at) values (?, ?, ?, ?, 'memory', 0, 0, null, 0)",
+    )
+      .bind(crypto.randomUUID(), userId, kind, key)
+      .run();
+  }
+  const staleness = async (userId: string) =>
+    Object.fromEntries(
+      (
+        await env.DB.prepare("select period_key, stale from memories where user_id = ?")
+          .bind(userId)
+          .all<{ period_key: string; stale: number }>()
+      ).results.map((r) => [r.period_key, r.stale === 1]),
+    );
+
+  it("a deleted jotting stales every month its week overlaps", async () => {
+    setNow("2026-12-03T12:00:00Z");
+    const c = await signUp();
+    const userId = await userIdOf(c);
+    // 2026-12-02 is in W49 (30 Nov – 6 Dec), so November's synthesis read it too.
+    const { jotting } = await put(c, { text: "Wednesday", occurredAt: t("2026-12-02T10:00:00Z") });
+    for (const [kind, key] of [
+      ["weekly", "2026-W49"],
+      ["monthly", "2026-11"],
+      ["monthly", "2026-12"],
+      ["monthly", "2026-10"],
+    ] as const) {
+      await memory(userId, kind, key);
+    }
+    expect((await c.request("DELETE", `/api/jottings/${jotting.id}`)).status).toBe(204);
+    expect(await staleness(userId)).toEqual({
+      "2026-W49": true,
+      "2026-11": true,
+      "2026-12": true,
+      "2026-10": false,
+    });
+  });
+
+  it("so does a deleted entry", async () => {
+    setNow("2026-12-03T12:00:00Z");
+    const c = await signUp();
+    const userId = await userIdOf(c);
+    await saveEntry(c, "2026-12-02", "evening");
+    await memory(userId, "monthly", "2026-11");
+    await memory(userId, "weekly", "2026-W48");
+    expect((await c.request("DELETE", "/api/days/2026-12-02/evening")).status).toBe(204);
+    expect(await staleness(userId)).toEqual({ "2026-11": true, "2026-W48": false });
   });
 });

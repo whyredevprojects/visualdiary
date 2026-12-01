@@ -1,4 +1,10 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, signal, ChangeDetectionStrategy } from '@angular/core';
+import {
+  Component,
+  CUSTOM_ELEMENTS_SCHEMA,
+  inject,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 
@@ -92,7 +98,7 @@ export class LandingComponent {
   name = signal(localStorage.getItem('pp-name') ?? '');
   roomCode = signal('');
 
-  constructor(private router: Router) {}
+  private readonly router = inject(Router);
 
   createSession(): void {
     this.saveName();

@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p scripts/tsconfig.json && pnpm -r --workspace-concurrency=1 run typecheck",
-    "lint": "biome check . && pnpm -r --if-present run lint",
-    "lint:fix": "biome check --write . && pnpm -r --if-present run lint:fix",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
     "test": "pnpm -r --workspace-concurrency=1 run test",
     "build": "pnpm -r run build",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run test",

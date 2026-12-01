@@ -9,8 +9,7 @@
       "!**/.wrangler",
       "!pnpm-lock.yaml",
       "!.claude/skills",
-      "!skills-lock.json",
-      "!apps/planning-poker"
+      "!skills-lock.json"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
@@ -20,5 +19,13 @@
     }
   },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
-  "css": { "parser": { "tailwindDirectives": true } }
+  "css": { "parser": { "tailwindDirectives": true } },
+  "overrides": [
+    {
+      // Planning Poker's tsconfig sets noPropertyAccessFromIndexSignature (Angular's default), so
+      // TypeScript requires obj["key"] for index-signature types; useLiteralKeys would undo that.
+      "includes": ["apps/planning-poker/**"],
+      "linter": { "rules": { "complexity": { "useLiteralKeys": "off" } } }
+    }
+  ]
 }

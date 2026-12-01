@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { safeNext, signInCodeErrorMessage } from "@workspace/accounts/client";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { z } from "zod";
 import { Wordmark } from "../components/Shell";
@@ -24,9 +24,8 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
 
 /** Messages for the `?error=` codes better-auth appends to redirect URLs. */
 const LINK_ERRORS: Record<string, string> = {
-  INVALID_TOKEN: "That link is invalid or has already been used.",
-  EXPIRED_TOKEN: "That link has expired.",
-  ATTEMPTS_EXCEEDED: "That link has already been used.",
+  // better-auth 1.7 uses this for unknown, expired and already-used links.
+  INVALID_TOKEN: "That link is invalid, has expired or has already been used.",
 };
 const linkError = (code: string | null) =>
   code ? (LINK_ERRORS[code] ?? "That link didn't work.") : null;
@@ -106,10 +105,15 @@ function CodeStep({
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
+  // A ref, not just state: auto-submit and Enter can fire in the same tick,
+  // before a state update would be visible, and each try costs an attempt.
+  const inFlight = useRef(false);
 
   async function verify(value: string) {
+    if (inFlight.current) return;
     const parsed = codeSchema.safeParse(value);
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the code.");
+    inFlight.current = true;
     setError(null);
     setResent(false);
     setBusy(true);
@@ -119,6 +123,7 @@ function CodeStep({
       ...(to.name ? { name: to.name } : {}),
     });
     if (failed) {
+      inFlight.current = false;
       setBusy(false);
       return setError(signInCodeErrorMessage(failed));
     }
@@ -126,6 +131,7 @@ function CodeStep({
   }
 
   async function resend() {
+    if (resending) return;
     setError(null);
     setResent(false);
     setResending(true);
@@ -162,7 +168,7 @@ function CodeStep({
           maxlength={6}
           required
           value={code}
-          hint={error ?? "It expires in 15 minutes."}
+          hint="It expires in 15 minutes."
           className={`tm-code-input${error ? " tm-invalid" : ""}`}
           onInput={(e) => {
             const input = e.target as HTMLInputElement;
@@ -170,9 +176,13 @@ function CodeStep({
             if (digits !== input.value) input.value = digits;
             setCode(digits);
             // Pasting or autofilling all six digits signs in straight away.
-            if (digits.length === 6 && !busy) void verify(digits);
+            if (digits.length === 6) void verify(digits);
           }}
         ></wa-input>
+        {/* Always mounted, so screen readers announce each new error. */}
+        <p className="wa-body-s" role="alert">
+          {error}
+        </p>
         {resent ? (
           <p className="wa-body-s" role="status">
             A new code is on its way. Earlier codes no longer work.
@@ -188,7 +198,7 @@ function CodeStep({
           appearance="plain"
           variant="neutral"
           loading={resending}
-          disabled={captcha.blocking}
+          disabled={resending || captcha.blocking}
           onClick={() => void resend()}
         >
           Send a new code

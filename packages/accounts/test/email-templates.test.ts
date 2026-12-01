@@ -42,4 +42,13 @@ describe("sign-in email", () => {
     expect(evil.html).not.toContain("<b>x</b>");
     expect(evil.html).not.toContain("<i>1</i>");
   });
+
+  it("carries only the link while codes are locked for the address", () => {
+    const linkOnly = signInEmail(brand, "a@example.com", LINK, null);
+    expect(linkOnly.text).toContain(`Link: ${LINK}`);
+    expect(linkOnly.text).not.toContain("Code:");
+    expect(linkOnly.text).toContain("no code this time");
+    expect(linkOnly.html).not.toContain("enter this code");
+    expect(linkOnly.text).toContain("The link expires in 15 minutes and works once.");
+  });
 });

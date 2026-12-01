@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { safeNext, signInCodeErrorMessage } from "@workspace/accounts/client";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { otpSchema, signupSchema } from "../../shared/schemas";
 import { Button } from "../components/ui/Button";
@@ -19,9 +19,8 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
 
 /** Messages for the `?error=` codes better-auth appends to redirect URLs. */
 const LINK_ERRORS: Record<string, string> = {
-  INVALID_TOKEN: "That link is invalid or has already been used. Request a new one.",
-  EXPIRED_TOKEN: "That link has expired. Request a new one.",
-  ATTEMPTS_EXCEEDED: "That link has already been used. Request a new one.",
+  // better-auth 1.7 uses this for unknown, expired and already-used links.
+  INVALID_TOKEN: "That link is invalid, has expired or has already been used. Request a new one.",
 };
 const linkError = (code: string | null) =>
   code ? (LINK_ERRORS[code] ?? "That link didn't work. Request a new one.") : null;
@@ -111,10 +110,15 @@ function CodeStep({
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
+  // A ref, not just state: auto-submit and Enter can fire in the same tick,
+  // before a state update would be visible, and each try costs an attempt.
+  const inFlight = useRef(false);
 
   async function verify(value: string) {
+    if (inFlight.current) return;
     const parsed = otpSchema.safeParse(value);
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the code");
+    inFlight.current = true;
     setError(null);
     setBusy(true);
     const { error: failed } = await authClient.signIn.emailOtp({
@@ -123,6 +127,7 @@ function CodeStep({
       ...(to.name ? { name: to.name } : {}),
     });
     if (failed) {
+      inFlight.current = false;
       setBusy(false);
       return setError(signInCodeErrorMessage(failed));
     }
@@ -168,7 +173,7 @@ function CodeStep({
             const digits = e.currentTarget.value.replace(/\D/g, "").slice(0, 6);
             setCode(digits);
             // Pasting or autofilling all six digits signs in straight away.
-            if (digits.length === 6 && !busy) void verify(digits);
+            if (digits.length === 6) void verify(digits);
           }}
         />
         {error ? <ErrorNotice error={new Error(error)} /> : null}

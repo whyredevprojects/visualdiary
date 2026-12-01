@@ -42,12 +42,24 @@ function groupCode(code: string): string {
  * lock-screen notifications. No display name in the greeting either: a name
  * is whatever whoever first used the address typed, so it could carry
  * phishing text into a genuine email from our sender.
+ *
+ * `code` is null while the address is locked out of codes (too many wrong
+ * guesses); the email then carries only the link.
  */
-export function signInEmail(branding: Branding, to: string, url: string, code: string): Email {
+export function signInEmail(
+  branding: Branding,
+  to: string,
+  url: string,
+  code: string | null,
+): Email {
   const product = branding.productName;
-  const footnote = `The link and code expire in 15 minutes and work once. If you didn't ask for this, ignore this email.${accountNote(branding)}`;
+  const footnote = `The ${code ? "link and code expire" : "link expires"} in 15 minutes and ${code ? "work" : "works"} once. If you didn't ask for this, ignore this email.${accountNote(branding)}`;
   const safeProduct = escapeHtml(product);
   const safeUrl = escapeHtml(url);
+  const intro = code
+    ? `<p style="margin:0 0 16px;line-height:1.5;color:#52514e">Click the button below, or enter this code in ${safeProduct}:</p>
+          <p style="margin:0 0 24px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:4px">${escapeHtml(groupCode(code))}</p>`
+    : `<p style="margin:0 0 24px;line-height:1.5;color:#52514e">Click the button below to sign in. (There's no code this time: too many wrong codes were entered for this address recently.)</p>`;
   const html = `<!doctype html>
 <html><body style="margin:0;background:#f7f6f3;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0b0b0b">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px">
@@ -56,8 +68,7 @@ export function signInEmail(branding: Branding, to: string, url: string, code: s
         <tr><td>
           <p style="margin:0 0 24px;font-weight:600">${safeProduct}</p>
           <h1 style="margin:0 0 12px;font-size:20px">Sign in to ${safeProduct}</h1>
-          <p style="margin:0 0 16px;line-height:1.5;color:#52514e">Click the button below, or enter this code in ${safeProduct}:</p>
-          <p style="margin:0 0 24px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:4px">${escapeHtml(groupCode(code))}</p>
+          ${intro}
           <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:#1a1a19;color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Sign in</a></p>
           <p style="margin:0 0 8px;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>
           <p style="margin:16px 0 0;font-size:12px;color:#77756f">${escapeHtml(footnote)}</p>
@@ -70,6 +81,8 @@ export function signInEmail(branding: Branding, to: string, url: string, code: s
     to,
     subject: `Sign in to ${product}`,
     html,
-    text: `Sign in to ${product}: click the link, or enter this code.\n\nLink: ${url}\nCode: ${code}\n\n${footnote}\n`,
+    text: code
+      ? `Sign in to ${product}: click the link, or enter this code.\n\nLink: ${url}\nCode: ${code}\n\n${footnote}\n`
+      : `Sign in to ${product}: click the link. (There's no code this time: too many wrong codes were entered for this address recently.)\n\nLink: ${url}\n\n${footnote}\n`,
   };
 }

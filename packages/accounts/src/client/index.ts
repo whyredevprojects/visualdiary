@@ -29,7 +29,8 @@ export function signInCodeErrorMessage(error: {
 }): string {
   if (error.status === 429) return "Too many attempts from your network; wait a minute.";
   if (error.code === SIGN_IN_CODE_ERRORS.invalid) {
-    return "That code isn't right. Check it and try again.";
+    // better-auth also answers INVALID_OTP once a code has been used up.
+    return "That code isn't right, or it has expired.";
   }
   if (
     error.code === SIGN_IN_CODE_ERRORS.expired ||

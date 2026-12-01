@@ -36,7 +36,7 @@ test("sign out, then sign in again", async ({ page }) => {
 
   // A wrong code is refused in place; six digits submit on their own.
   await page.getByLabel("Code").fill(code === "000000" ? "111111" : "000000");
-  await expect(page.getByText("That code isn't right. Check it and try again.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("That code isn't right, or it has expired.");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fjournal$/);
 
   await page.getByLabel("Code").fill(code);
@@ -56,18 +56,20 @@ test("signing in with the emailed link creates the account and starts onboarding
   await expect(page).toHaveURL(/\/welcome$/);
   expect((await getMe(page.request)).user.email).toBe(user.email);
 
-  // Using the link used up the code from the same email.
+  // The link works once.
+  await page.context().clearCookies();
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/sign-in\?/);
+  await expect(
+    page.getByText("That link is invalid, has expired or has already been used."),
+  ).toBeVisible();
+
+  // Opening the link (as mail scanners do) doesn't burn the code.
   const res = await page.request.post("/api/auth/sign-in/email-otp", {
     headers: { Origin: baseURL() },
     data: { email: user.email, otp: code },
   });
-  expect(res.status()).toBe(400);
-
-  // And the link itself works once.
-  await page.context().clearCookies();
-  await page.goto(link);
-  await expect(page).toHaveURL(/\/sign-in\?/);
-  await expect(page.getByText("That link is invalid or has already been used.")).toBeVisible();
+  expect(res.status()).toBe(200);
 });
 
 test("signing up with an existing email signs into the original account and keeps its name", async ({

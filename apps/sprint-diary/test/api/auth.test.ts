@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { DISABLED_AUTH_PATHS } from "@workspace/accounts/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeDto } from "../../src/shared/api-types";
 import { app } from "../../src/worker/app";
@@ -114,8 +115,55 @@ describe("auth", () => {
     expect(res.status).toBe(404);
   });
 
+  it("keeps every disabled path shut even when better-auth is called directly", async () => {
+    const auth = getAuth(env);
+    for (const path of DISABLED_AUTH_PATHS) {
+      for (const method of ["GET", "POST"]) {
+        const res = await auth.handler(
+          new Request(`${ORIGIN}/api/auth${path}`, {
+            method,
+            headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+            ...(method === "POST" ? { body: JSON.stringify({ email: "x@example.com" }) } : {}),
+          }),
+        );
+        expect(res.status, `${method} ${path}`).toBe(404);
+      }
+    }
+  });
+
   it("still issues codes server-side with those endpoints off", async () => {
     expect(await issueSignInCode(uniqueEmail("server"))).toMatch(/^\d{6}$/);
+  });
+
+  it("rate-limits IPv6 clients by /64, so rotating addresses doesn't help", async () => {
+    const statuses: number[] = [];
+    for (let i = 1; i <= 25; i++) {
+      const res = await rawFetch("/api/auth/sign-in/email-otp", {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": `2001:db8:5:6::${i.toString(16)}`,
+        },
+        body: JSON.stringify({ email: uniqueEmail("v6"), otp: "123456" }),
+      });
+      statuses.push(res.status);
+      await res.text();
+    }
+    expect(statuses).toContain(429);
+  });
+
+  it("treats a session of an unverified (password-era) user as no session", async () => {
+    const user = await signUp("Unproven");
+    expect((await user.request("GET", "/api/me")).status).toBe(200);
+    // E.g. a password session minted by a not-yet-updated Worker after the
+    // passwordless migration ran.
+    await env.DB.prepare("update users set email_verified = 0 where email = ?")
+      .bind(user.email)
+      .run();
+    const res = await user.request("GET", "/api/me");
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: { code: "unauthorized" } });
   });
 
   it("has no dev mailbox outside local development", async () => {

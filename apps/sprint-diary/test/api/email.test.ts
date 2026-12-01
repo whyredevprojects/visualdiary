@@ -214,12 +214,75 @@ describe("signing in with the code", () => {
       .run();
     const res = await browser.enterCode(email, code);
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: "OTP_EXPIRED" });
+    // Usually INVALID_OTP: better-auth sweeps expired rows whenever it reads
+    // one (our guess-cap check does, first), so the code is simply gone.
+    // The browser's message covers both ("isn't right, or it has expired").
+    const { code: reason } = (await res.json()) as { code: string };
+    expect(["INVALID_OTP", "OTP_EXPIRED"]).toContain(reason);
+  });
+});
+
+describe("abuse limits per address", () => {
+  const guessesOf = (email: string) =>
+    env.DB.prepare("select value from verifications where identifier = ?")
+      .bind(`sign-in-guesses-${email}`)
+      .first<{ value: string }>();
+
+  it("caps wrong codes across resends, then emails only the link", async () => {
+    const email = unique("brute");
+    // Three emails, five wrong guesses each (each code's own limit), each
+    // batch from a fresh IP so the per-IP limiter isn't what stops it.
+    for (let round = 1; round <= 3; round++) {
+      await new Browser().requestEmail(email);
+      const code = codeIn(await nextEmail(round));
+      const wrong = code === "000000" ? "111111" : "000000";
+      const guesser = new Browser();
+      for (let i = 0; i < 5; i++) {
+        expect((await guesser.enterCode(email, wrong)).status).toBe(400);
+      }
+    }
+    expect((await guessesOf(email))?.value).toBe("15");
+
+    // Now even a fresh email carries no code, and code sign-in is refused.
+    const browser = new Browser();
+    expect((await browser.requestEmail(email)).status).toBe(200);
+    const mail = await nextEmail(4);
+    expect(mail.text).not.toMatch(/Code: \d{6}/);
+    const refused = await browser.enterCode(email, "123456");
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "TOO_MANY_ATTEMPTS" });
+    // The link still works: it can't be guessed.
+    await browser.fetch(linkIn(mail));
+    expect((await browser.me())?.user.email).toBe(email);
+  });
+
+  it("clears the wrong-code count on a successful sign-in", async () => {
+    const email = unique("typo");
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    const code = codeIn(await nextEmail());
+    await browser.enterCode(email, code === "000000" ? "111111" : "000000");
+    expect((await guessesOf(email))?.value).toBe("1");
+    expect((await browser.enterCode(email, code)).status).toBe(200);
+    expect(await guessesOf(email)).toBeNull();
+  });
+
+  it("sends at most 5 sign-in emails per address per 15 minutes, answering the same", async () => {
+    const email = unique("flood");
+    const answers = new Set<string>();
+    for (let i = 0; i < 7; i++) {
+      const res = await new Browser().requestEmail(email);
+      answers.add(`${res.status} ${await res.text()}`);
+    }
+    await nextEmail(5);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent).toHaveLength(5);
+    expect([...answers]).toEqual(['200 {"status":true}']);
   });
 });
 
 describe("signing in with the link", () => {
-  it("signs in, works once, and uses up the code from the same email", async () => {
+  it("signs in and works once; the link and the code are independent", async () => {
     const existing = await signUp("Mags");
     const browser = new Browser();
     await browser.requestEmail(existing.email);
@@ -235,7 +298,10 @@ describe("signing in with the link", () => {
     expect(
       new URL(reuse.headers.get("Location") ?? "", ORIGIN).searchParams.get("error"),
     ).toBeTruthy();
-    // The code went with it.
+    // Opening the link (as mail scanners do) leaves the code working…
+    const other = new Browser();
+    expect((await other.enterCode(existing.email, codeIn(mail))).status).toBe(200);
+    // …and the code, like the link, works once.
     expect((await new Browser().enterCode(existing.email, codeIn(mail))).status).toBe(400);
   });
 

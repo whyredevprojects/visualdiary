@@ -25,9 +25,18 @@ How sign-in works:
   earlier links stay valid until they expire.
 - The link (`GET /auth/magic-link/verify`) or the code
   (`POST /auth/sign-in/email-otp`) signs in. Both expire after 15 minutes and
-  work once. Using the link also invalidates the code; using the code leaves
-  the link working until it expires. A code allows 5 wrong guesses, after
-  which even the right one is refused.
+  work once, independently: using one leaves the other working until it
+  expires (mail scanners that open links mustn't burn the code). A code
+  allows 5 wrong guesses, after which even the right one is refused.
+- Abuse limits per address: at most 5 sign-in emails per 15 minutes (more
+  requests get the same answer but send nothing), and at most 15 wrong codes
+  per hour across resends. Past that, code sign-in for the address is
+  refused and its emails carry only the link until the hour is up. Someone
+  can therefore lock an address out of codes (not out of links) by guessing.
+  Sign-in requests are also throttled per IP (per /64 for IPv6).
+- Only sessions of users with a verified email count (`requireUser`): every
+  sign-in proves the address, so an unverified user's session is a leftover
+  from password sign-in.
 - An email with no account gets one, named from the address unless a name
   was given on the sign-up page.
 

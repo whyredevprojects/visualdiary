@@ -42,18 +42,55 @@ export const SIGN_IN_CODE_ATTEMPTS = 5;
 export const signInCodeIdentifier = (email: string) => `sign-in-otp-${email.toLowerCase()}`;
 
 /**
- * better-auth endpoints we don't use. accountsRoutes() only forwards an
- * allowlist anyway; this also keeps them shut if `auth.handler` is ever
- * mounted directly. Server-side `auth.api.*` calls are unaffected.
+ * Wrong codes allowed per email address across resends, within
+ * GUESS_WINDOW. Asking for a new email resets a code's own 5 attempts, so
+ * without this cap each resend would buy an attacker 5 more guesses.
+ */
+export const SIGN_IN_GUESS_CAP = 15;
+/** Seconds the per-address guess count lives, from the first wrong code. */
+export const GUESS_WINDOW = 60 * 60;
+/** Sign-in emails sent to one address per SEND_WINDOW; more are dropped. */
+export const SIGN_IN_SEND_CAP = 5;
+/** Seconds the per-address send count lives, from the first email. */
+export const SEND_WINDOW = 15 * 60;
+
+/** Verification row counting wrong codes for an address. */
+export const signInGuessesIdentifier = (email: string) => `sign-in-guesses-${email.toLowerCase()}`;
+/** Verification row counting sign-in emails sent to an address. */
+export const signInSendsIdentifier = (email: string) => `sign-in-sends-${email.toLowerCase()}`;
+
+/**
+ * better-auth endpoints we don't use (names checked against better-auth
+ * 1.7.15). accountsRoutes() only forwards an allowlist anyway; this also
+ * keeps them shut if `auth.handler` is ever mounted directly. Server-side
+ * `auth.api.*` calls are unaffected. better-auth matches these exactly, so
+ * parameterised routes (e.g. GET /reset-password/:token) rely on the
+ * allowlist alone.
  */
 export const DISABLED_AUTH_PATHS = [
+  // Passwords.
   "/sign-up/email",
   "/sign-in/email",
   "/request-password-reset",
   "/reset-password",
   "/change-password",
-  "/set-password",
   "/verify-password",
+  // Account changes and email verification we don't offer.
+  "/change-email",
+  "/delete-user",
+  "/delete-user/callback",
+  "/send-verification-email",
+  "/verify-email",
+  // Social sign-in and linked accounts (none configured).
+  "/sign-in/social",
+  "/link-social",
+  "/unlink-account",
+  "/list-accounts",
+  "/account-info",
+  "/get-access-token",
+  "/refresh-token",
+  "/update-session",
+  // The email-otp plugin's extras: codes only come from sendMagicLink.
   "/email-otp/send-verification-otp",
   "/email-otp/check-verification-otp",
   "/email-otp/verify-email",
@@ -63,6 +100,48 @@ export const DISABLED_AUTH_PATHS = [
   "/email-otp/request-email-change",
   "/email-otp/change-email",
 ];
+
+/** better-auth's internal adapter, as hooks and plugin callbacks see it. */
+type InternalAdapter = Parameters<
+  Parameters<typeof createAuthMiddleware>[0]
+>[0]["context"]["internalAdapter"];
+
+/**
+ * A count kept in a verification row (`value` is the number) that expires
+ * `windowSeconds` after it was first incremented. Not atomic: concurrent
+ * requests can undercount by a few, which is fine for an abuse cap.
+ */
+async function readCount(adapter: InternalAdapter, identifier: string): Promise<number> {
+  const row = await adapter.findVerificationValue(identifier);
+  if (!row || row.expiresAt < new Date()) return 0;
+  return Number.parseInt(row.value, 10) || 0;
+}
+
+async function incrementCount(
+  adapter: InternalAdapter,
+  identifier: string,
+  windowSeconds: number,
+): Promise<number> {
+  const row = await adapter.findVerificationValue(identifier);
+  if (row && row.expiresAt >= new Date()) {
+    const next = (Number.parseInt(row.value, 10) || 0) + 1;
+    await adapter.updateVerificationByIdentifier(identifier, { value: String(next) });
+    return next;
+  }
+  if (row) await adapter.deleteVerificationByIdentifier(identifier);
+  await adapter.createVerificationValue({
+    identifier,
+    value: "1",
+    expiresAt: new Date(Date.now() + windowSeconds * 1000),
+  });
+  return 1;
+}
+
+const tooManyGuesses = () =>
+  new APIError("FORBIDDEN", {
+    code: "TOO_MANY_ATTEMPTS",
+    message: "Too many wrong codes for this address. Use the link in the email, or try later.",
+  });
 
 /** Requests that prove control of the mailbox (and may create the user). */
 const EMAIL_PROOF_PATHS = new Set(["/magic-link/verify", "/sign-in/email-otp"]);
@@ -205,15 +284,25 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
         // Only a hash of the token is stored, like session tokens.
         storeToken: "hashed",
         sendMagicLink: async ({ email, url }, ctx) => {
+          if (!ctx) throw new Error("sendMagicLink needs the endpoint context");
+          const adapter = ctx.context.internalAdapter;
           const address = email.toLowerCase();
+          // At most SIGN_IN_SEND_CAP emails per address per window. Beyond
+          // that, nothing is sent (and no code issued), but the response is
+          // unchanged, so the cap reveals nothing about the address.
+          const sends = signInSendsIdentifier(address);
+          if ((await readCount(adapter, sends)) >= SIGN_IN_SEND_CAP) return;
+          await incrementCount(adapter, sends, SEND_WINDOW);
           // A resend replaces the previous code (and its attempt count).
           // Earlier links stay valid until they expire.
-          await ctx?.context.internalAdapter.deleteVerificationByIdentifier(
-            signInCodeIdentifier(address),
-          );
-          const code = await auth.api.createVerificationOTP({
-            body: { email: address, type: "sign-in" },
-          });
+          await adapter.deleteVerificationByIdentifier(signInCodeIdentifier(address));
+          // After too many wrong codes for this address, the email carries
+          // only the link (which can't be guessed) until the window ends.
+          const locked =
+            (await readCount(adapter, signInGuessesIdentifier(address))) >= SIGN_IN_GUESS_CAP;
+          const code = locked
+            ? null
+            : await auth.api.createVerificationOTP({ body: { email: address, type: "sign-in" } });
           sendInBackground(env, signInEmail(branding, address, url, code));
         },
       }),
@@ -284,25 +373,45 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
         // created on a product with an open sign-up must not get into one
         // restricted to certain domains.
         assertDomainAllowed(body.email, domains);
-        const { name, image: _image, ...rest } = body;
-        const next: Record<string, unknown> = { ...rest };
+        const email = typeof body.email === "string" ? body.email.toLowerCase() : undefined;
+        if (
+          ctx.path === "/sign-in/email-otp" &&
+          email &&
+          (await readCount(ctx.context.internalAdapter, signInGuessesIdentifier(email))) >=
+            SIGN_IN_GUESS_CAP
+        ) {
+          throw tooManyGuesses();
+        }
+        // better-auth merges what we return over the original body (keys we
+        // leave out are kept), so this can only override values, not drop
+        // them. The name and image a new account ends up with are enforced
+        // in databaseHooks.user.create.before; a blank name falls back to
+        // nameFromEmail there.
+        const next: Record<string, unknown> = {};
         // Codes are stored per lower-cased address; links must match them.
-        if (typeof body.email === "string") next.email = body.email.toLowerCase();
-        // The name only matters when this creates the account. A blank one
-        // falls back to nameFromEmail (see databaseHooks).
-        if (typeof name === "string" && name.trim()) next.name = normalizeName(name);
+        if (email) next.email = email;
+        if (typeof body.name === "string" && body.name.trim()) {
+          next.name = normalizeName(body.name);
+        }
         return { context: { body: next } };
       }),
-      // Using the link also uses up the code from the same email. (Using the
-      // code leaves the link working until it expires: better-auth keys the
-      // link by its token, which can't be found from the email address.)
+      // Count wrong codes per address across resends (see SIGN_IN_GUESS_CAP);
+      // a successful sign-in clears the count. The link and the code are
+      // independent: each works once until it expires, and using one leaves
+      // the other alone (mail scanners that open links mustn't burn the code).
       after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/magic-link/verify") return;
-        const email = ctx.context.newSession?.user.email;
-        if (email) {
-          await ctx.context.internalAdapter.deleteVerificationByIdentifier(
-            signInCodeIdentifier(email),
-          );
+        if (ctx.path !== "/sign-in/email-otp") return;
+        const body = ctx.body as Record<string, unknown> | undefined;
+        if (typeof body?.email !== "string") return;
+        const guesses = signInGuessesIdentifier(body.email);
+        const adapter = ctx.context.internalAdapter;
+        if (ctx.context.newSession) {
+          await adapter.deleteVerificationByIdentifier(guesses);
+          return;
+        }
+        const returned = ctx.context.returned as { body?: { code?: string } } | undefined;
+        if (returned?.body?.code === "INVALID_OTP") {
+          await incrementCount(adapter, guesses, GUESS_WINDOW);
         }
       }),
     },

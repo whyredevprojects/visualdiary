@@ -197,6 +197,21 @@ describe("skipping a review", () => {
     ]);
   });
 
+  it("skips an older week without touching the newer one", async () => {
+    const c = await signUp();
+    expect((await c.request("PUT", "/api/reviews/week/2026-W47/skip")).status).toBe(204);
+    expect(await open(c)).toEqual(["week:2026-W48", "month:2026-11", "month:2026-10"]);
+  });
+
+  it("keeps an older skip when a newer one is undone", async () => {
+    const c = await signUp();
+    await c.request("PUT", "/api/reviews/week/2026-W47/skip");
+    await c.request("PUT", "/api/reviews/week/2026-W48/skip");
+    expect(await open(c)).toEqual(["month:2026-11", "month:2026-10"]);
+    expect((await c.request("DELETE", "/api/reviews/week/2026-W48/skip")).status).toBe(204);
+    expect(await open(c)).toEqual(["week:2026-W48", "month:2026-11", "month:2026-10"]);
+  });
+
   it("skips a month on its own", async () => {
     const c = await signUp();
     expect((await c.request("PUT", "/api/reviews/month/2026-11/skip")).status).toBe(204);

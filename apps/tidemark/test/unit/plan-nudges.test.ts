@@ -320,6 +320,21 @@ describe("planNudges: reviews", () => {
     expect(kinds("2026-10-30T16:00:00Z", settings(), skipped)).toEqual(["weekly:2026-W44"]);
   });
 
+  it("sends no weekly on the shared day once the monthly went out, even if then skipped", () => {
+    // Fri 30 Oct 2026: October's and week 44's nudge day. Weekly set later than monthly.
+    const s = settings();
+    s.nudges.weekly = { enabled: true, time: "17:00" };
+    const sent = log("monthly", "2026-10", "2026-10-30T16:00:00Z");
+    const skippedAfter = state({ log: [sent], skipped: { month: "2026-10" } });
+    expect(kinds("2026-10-30T17:00:00Z", s, skippedAfter)).toEqual([]);
+    const writtenAfter = state({ log: [sent], reviewKeys: new Set(["month:2026-10"]) });
+    expect(kinds("2026-10-30T17:00:00Z", s, writtenAfter)).toEqual([]);
+    // Skipped before the monthly went out: the weekly takes its place.
+    expect(kinds("2026-10-30T17:00:00Z", s, state({ skipped: { month: "2026-10" } }))).toEqual([
+      "weekly:2026-W44",
+    ]);
+  });
+
   it("skips the monthly nudge for a skipped month", () => {
     const st = state({ skipped: { month: "2026-12" } });
     expect(kinds("2026-12-31T16:00:00Z", settings(), st)).toEqual([]);

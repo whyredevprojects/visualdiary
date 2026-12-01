@@ -28,7 +28,7 @@ import {
   zonedTimeToUtc,
 } from "../../src/shared/dates";
 import { DEFAULT_WORKING_DAYS } from "../../src/shared/domain";
-import { reviewWindow, weeksOfMonth } from "../../src/shared/periods";
+import { isSkipped, reviewWindow, weeksOfMonth } from "../../src/shared/periods";
 
 const t = (iso: string) => Date.parse(iso);
 const MON_FRI = DEFAULT_WORKING_DAYS;
@@ -252,5 +252,23 @@ describe("review windows", () => {
   it("follows the user's zone", () => {
     const tokyo = reviewWindow("week", "2026-W48", "Asia/Tokyo", MON_FRI, 0);
     expect(tokyo.opensAt).toBe(t("2026-11-27T03:00:00Z"));
+  });
+});
+
+describe("skipped review periods", () => {
+  it("covers the skipped period and older ones of its kind, across year ends", () => {
+    const skipped = { week: "2026-W53", month: "2026-12" } as const;
+    expect(isSkipped(skipped, "week", "2026-W53")).toBe(true);
+    expect(isSkipped(skipped, "week", "2026-W52")).toBe(true);
+    expect(isSkipped(skipped, "week", "2027-W01")).toBe(false);
+    expect(isSkipped(skipped, "month", "2026-12")).toBe(true);
+    expect(isSkipped(skipped, "month", "2026-11")).toBe(true);
+    expect(isSkipped(skipped, "month", "2027-01")).toBe(false);
+    // A skip in the new year covers the old year's last period.
+    expect(isSkipped({ week: "2027-W01" }, "week", "2026-W53")).toBe(true);
+    expect(isSkipped({ month: "2027-01" }, "month", "2026-12")).toBe(true);
+    // Kinds don't mix, and no skip covers nothing.
+    expect(isSkipped({ week: "2027-W01" }, "month", "2026-12")).toBe(false);
+    expect(isSkipped({}, "week", "2026-W01")).toBe(false);
   });
 });

@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { EntryDto, OpenReviewDto, TodayDto } from "../../shared/api";
-import type { EntryType, PeriodType } from "../../shared/domain";
+import type { EntryType, PeriodType, Weekday } from "../../shared/domain";
+import { reviewOpenDate, reviewWindow, shiftPeriod } from "../../shared/periods";
 import { TYPE_META, TypeLabel } from "../components/entries";
 import { JottingsToday } from "../components/jottings";
 import { deviceTimeZone } from "../components/RequireAuth";
@@ -156,8 +157,30 @@ function EntryCardToday({
   );
 }
 
-/** "this week's review" / "this month's review". */
-const thisReview = (type: PeriodType) => `this ${type === "week" ? "week" : "month"}'s review`;
+/** The card's own title: "Week 48 · 23–29 Nov" / "November 2026". */
+const reviewTitle = (r: OpenReviewDto) =>
+  r.periodType === "week" ? formatWeekTitle(r.periodKey) : formatMonth(r.periodKey);
+
+/**
+ * When the review after a skipped one turns up. The card on Today may be
+ * last week's (or month's), so this says when the next period opens rather
+ * than assuming "next week".
+ */
+function nextReviewSentence(
+  review: OpenReviewDto,
+  today: string,
+  timeZone: string,
+  workingDays: readonly Weekday[],
+): string {
+  const type = review.periodType;
+  const next = shiftPeriod(type, review.periodKey, 1);
+  if (reviewWindow(type, next, timeZone, workingDays, Date.now()).state !== "not_open") {
+    return "The next one is already open.";
+  }
+  const opens = reviewOpenDate(type, next, workingDays);
+  if (opens <= today) return "The next one opens today at noon.";
+  return `The next one opens ${formatLongDate(opens, today.slice(0, 4))}.`;
+}
 
 function ReviewCard({
   review,
@@ -182,7 +205,7 @@ function ReviewCard({
   }, [focusSkip]);
   const type = review.periodType;
   const isWeek = type === "week";
-  const title = isWeek ? formatWeekTitle(review.periodKey) : formatMonth(review.periodKey);
+  const title = reviewTitle(review);
 
   // Not optimistic: the card stays put if the save fails.
   const skipThis = async () => {
@@ -219,7 +242,7 @@ function ReviewCard({
             >
               <wa-icon slot="start" name="forward"></wa-icon>
               Skip
-              <span className="wa-visually-hidden"> {thisReview(type)}</span>
+              <span className="wa-visually-hidden"> the review of {title}</span>
             </wa-button>
           </div>
           <h2 className="wa-heading-m">{title}</h2>
@@ -253,11 +276,15 @@ function ReviewCard({
 /** Stands in for a review card the user just skipped, with Undo. */
 function ReviewSkippedLine({
   review,
+  today,
   onRestored,
 }: {
   review: OpenReviewDto;
+  /** Today's journal date. */
+  today: string;
   onRestored: () => void;
 }) {
+  const { settings } = useMeData();
   const ref = useRef<HTMLDivElement>(null);
   const skip = useSkipReview();
   const busy = useRef(false);
@@ -285,8 +312,8 @@ function ReviewSkippedLine({
     <div ref={ref} className="tm-done-line" tabIndex={-1}>
       <wa-icon name="forward"></wa-icon>
       <span>
-        Skipped {thisReview(type)}. The next one shows up after next{" "}
-        {type === "week" ? "week" : "month"}.
+        Skipped the review of {reviewTitle(review)}.{" "}
+        {nextReviewSentence(review, today, settings.timeZone, settings.workingDays)}
       </span>
       <wa-button
         size="s"
@@ -394,6 +421,7 @@ export function TodayPage() {
               <ReviewSkippedLine
                 key={`${type}-skipped`}
                 review={r}
+                today={t.date}
                 onRestored={() => {
                   setRestored({ review: r, stamp: today.dataUpdatedAt });
                   setSkippedHere(({ [type]: _, ...rest }) => rest);

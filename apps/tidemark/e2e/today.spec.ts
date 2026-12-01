@@ -1,28 +1,74 @@
-import { createUser, expect, getToday, test } from "./helpers";
+import type { Page } from "@playwright/test";
+import type { TodayDto } from "../src/shared/api";
+import type { PeriodType } from "../src/shared/domain";
+import { reviewOpenDate, reviewWindow, shiftPeriod } from "../src/shared/periods";
+import { ALL_DAYS, createUser, expect, getToday, TIME_ZONE, test } from "./helpers";
 
 const openKinds = async (request: Parameters<typeof getToday>[0]) =>
   (await getToday(request)).openReviews.map((r) => r.periodType);
 
-test("skipping this week's review, with Undo, until the next week", async ({ page }) => {
+/** The period Today's card shows for a kind: the newest open one not done. */
+function shownKey(today: TodayDto, type: PeriodType): string {
+  const key = today.openReviews.find(
+    (r) => r.periodType === type && r.status !== "done",
+  )?.periodKey;
+  if (!key) throw new Error(`Expected an open ${type} review`);
+  return key;
+}
+
+/** "Friday 4 December" (with the year when it isn't this year). */
+function longDate(iso: string, today: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(iso.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}),
+    timeZone: "UTC",
+  })
+    .format(new Date(`${iso}T00:00:00Z`))
+    .replace(",", "");
+}
+
+/**
+ * What the skipped line says about the next period, worked out from the
+ * clock (the test user's zone and every day working), so the assertion
+ * holds whatever day the suite runs.
+ */
+function nextSentence(type: PeriodType, key: string, today: string): string {
+  const next = shiftPeriod(type, key, 1);
+  if (reviewWindow(type, next, TIME_ZONE, ALL_DAYS, Date.now()).state !== "not_open") {
+    return "The next one is already open.";
+  }
+  const opens = reviewOpenDate(type, next, ALL_DAYS);
+  if (opens <= today) return "The next one opens today at noon.";
+  return `The next one opens ${longDate(opens, today)}.`;
+}
+
+const card = (page: Page, review: "Review the week" | "Review the month") =>
+  page.locator("wa-card", { has: page.getByRole("button", { name: review }) });
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+test("skipping a week's review, with Undo, until the next week", async ({ page }) => {
   await createUser(page);
   // Last week's review is open all of this week, so there is always one.
   const before = await getToday(page.request);
-  const key = before.openReviews
-    .filter((r) => r.periodType === "week")
-    .map((r) => r.periodKey)
-    .sort()
-    .at(-1);
-  if (!key) throw new Error("Expected an open weekly review");
+  const key = shownKey(before, "week");
 
   await page.goto("/today");
   const reviewWeek = page.getByRole("button", { name: "Review the week" });
   await expect(reviewWeek).toBeVisible();
+  // The card's own period, which may be last week's, names the button.
+  const title = (await card(page, "Review the week").getByRole("heading").textContent()) ?? "";
+  expect(title).toMatch(/^Week \d+ · /);
 
-  const skip = page.getByRole("button", { name: "Skip this week's review" });
+  const skip = page.getByRole("button", { name: `Skip the review of ${title}` });
   await skip.click();
-  const line = page.locator(".tm-done-line", { hasText: "Skipped this week's review" });
+  const line = page.locator(".tm-done-line", { hasText: `Skipped the review of ${title}` });
   await expect(line).toHaveText(
-    /Skipped this week's review\. The next one shows up after next week\./,
+    new RegExp(
+      `Skipped the review of ${escapeRe(title)}\\. ${escapeRe(nextSentence("week", key, before.date))}`,
+    ),
   );
   await expect(line).toBeFocused();
   await expect(reviewWeek).toHaveCount(0);
@@ -49,19 +95,25 @@ test("skipping this week's review, with Undo, until the next week", async ({ pag
   await expect(page.getByRole("heading", { name: "What went well this week?" })).toBeVisible();
 });
 
-test("skipping this month's review leaves the week's alone", async ({ page }) => {
+test("skipping a month's review leaves the week's alone", async ({ page }) => {
   await createUser(page);
   // Last month's review stays open all of this month, so both kinds show.
+  const before = await getToday(page.request);
+  const key = shownKey(before, "month");
   await page.goto("/today");
   const reviewWeek = page.getByRole("button", { name: "Review the week" });
   const reviewMonth = page.getByRole("button", { name: "Review the month" });
   await expect(reviewWeek).toBeVisible();
   await expect(reviewMonth).toBeVisible();
+  const title = (await card(page, "Review the month").getByRole("heading").textContent()) ?? "";
+  expect(title).toMatch(/^[A-Z][a-z]+ \d{4}$/);
 
-  await page.getByRole("button", { name: "Skip this month's review" }).click();
-  const monthly = page.locator(".tm-done-line", { hasText: "Skipped this month's review" });
+  await page.getByRole("button", { name: `Skip the review of ${title}` }).click();
+  const monthly = page.locator(".tm-done-line", { hasText: `Skipped the review of ${title}` });
   await expect(monthly).toHaveText(
-    /Skipped this month's review\. The next one shows up after next month\./,
+    new RegExp(
+      `Skipped the review of ${escapeRe(title)}\\. ${escapeRe(nextSentence("month", key, before.date))}`,
+    ),
   );
   await expect(monthly).toBeFocused();
   await expect(reviewMonth).toHaveCount(0);
@@ -83,7 +135,9 @@ test("a skip that fails to save keeps the card", async ({ page }) => {
   await page.goto("/today");
   const reviewWeek = page.getByRole("button", { name: "Review the week" });
   await expect(reviewWeek).toBeVisible();
-  await page.getByRole("button", { name: "Skip this week's review" }).click();
+  await card(page, "Review the week")
+    .getByRole("button", { name: /^Skip the review of / })
+    .click();
   await expect(
     page.locator("wa-toast-item", { hasText: "Couldn't skip that just now." }),
   ).toBeVisible();

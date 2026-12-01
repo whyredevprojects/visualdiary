@@ -301,10 +301,11 @@ export function planNudges(
     // Reviews.
     const monthKey = monthKeyOf(calendarDay);
     const monthlySetting = settings.nudges.monthly;
-    const monthlyToday =
-      monthlySetting.enabled &&
-      lastWorkingDayOfMonth(monthKey, wd) === calendarDay &&
-      !reviewHandled("month", monthKey);
+    const monthDay = lastWorkingDayOfMonth(monthKey, wd) === calendarDay;
+    const monthlyToday = monthlySetting.enabled && monthDay && !reviewHandled("month", monthKey);
+    // One review nudge a day: once the monthly went out, no weekly that day,
+    // even if the month is written or skipped afterwards.
+    const monthlySentToday = monthDay && isLogged("monthly", monthKey);
 
     // The review window opens at 12:00 on the nudge day, so an earlier
     // configured time is sent when the window opens (noon at the earliest).
@@ -333,6 +334,7 @@ export function planNudges(
     if (
       weeklySetting.enabled &&
       !monthlyToday &&
+      !monthlySentToday &&
       weeklyNudgeDate(weekKey, wd) === calendarDay &&
       !reviewHandled("week", weekKey) &&
       !isLogged("weekly", weekKey) &&

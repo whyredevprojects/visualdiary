@@ -15,8 +15,8 @@ import {
 } from "../../shared/periods";
 import { periodType, saveReviewSchema } from "../../shared/schemas";
 import type { Database } from "../db/client";
-import { type ReviewRow, reviews } from "../db/schema";
-import { toEntryDto, toReviewDto, toReviewSummaryDto } from "../dto";
+import { type JottingRow, type ReviewRow, reviewSkips, reviews } from "../db/schema";
+import { toEntryDto, toJottingDto, toReviewDto, toReviewSummaryDto } from "../dto";
 import type { AppEnv } from "../env";
 import {
   entriesBetween,
@@ -24,6 +24,7 @@ import {
   findEntry,
   forgetReviewStatements,
   hasText,
+  jottingsBetween,
   readOnly,
 } from "../journal";
 import { newId } from "../lib/ids";
@@ -79,7 +80,7 @@ export const reviewRoutes = new Hono<AppEnv>()
     const today = localDate(now, s.timeZone);
     const { from, to } = periodRange(type, key);
 
-    const [review, rows, weekly] = await Promise.all([
+    const [review, rows, weekly, jottingRows] = await Promise.all([
       findReview(db, user.id, type, key),
       // A week of lead-in so the first day's intention can be derived.
       entriesBetween(db, user.id, addDays(from, -7), to),
@@ -97,6 +98,10 @@ export const reviewRoutes = new Hono<AppEnv>()
             .orderBy(asc(reviews.periodKey))
             .all()
         : Promise.resolve([] as ReviewRow[]),
+      // Monthly reviews see jottings only through the weekly memory.
+      type === "week"
+        ? jottingsBetween(db, user.id, from, to)
+        : Promise.resolve([] as JottingRow[]),
     ]);
 
     const inPeriod = rows.filter((r) => r.date >= from && r.date <= to);
@@ -127,6 +132,7 @@ export const reviewRoutes = new Hono<AppEnv>()
         daysReflected: new Set(inPeriod.filter((r) => r.status === "done").map((r) => r.date)).size,
         intentions,
         feel,
+        jottings: jottingRows.map(toJottingDto),
       },
       prevKey: shiftPeriod(type, key, -1),
       nextKey: periodRange(type, next).from <= today ? next : null,
@@ -185,4 +191,37 @@ export const reviewRoutes = new Hono<AppEnv>()
     const saved = savedRows[0];
     if (!saved) throw notFound("Review");
     return c.json<ReviewDto>(toReviewDto(saved));
+  })
+
+  // Skip one open period's review ("not this one"): Today leaves it (and any
+  // older open one of that kind) out and its nudge doesn't fire. The review
+  // itself is untouched and can still be written. Idempotent.
+  .put("/:type/:key/skip", async (c) => {
+    const { db, user } = c.var;
+    const { type, key } = parsePeriod(c.req.param("type"), c.req.param("key"));
+    const s = await ensureSettings(db, user.id, c.req.raw);
+    const now = Date.now();
+    const window = reviewWindow(type, key, s.timeZone, parseWorkingDays(s.workingDays), now);
+    if (window.state !== "open") throw readOnly("Only an open review can be skipped.");
+    await db
+      .insert(reviewSkips)
+      .values({ userId: user.id, periodType: type, periodKey: key, createdAt: now })
+      .onConflictDoNothing();
+    return c.body(null, 204);
+  })
+
+  // Undo a skip. Idempotent, and allowed after the window closes.
+  .delete("/:type/:key/skip", async (c) => {
+    const { db, user } = c.var;
+    const { type, key } = parsePeriod(c.req.param("type"), c.req.param("key"));
+    await db
+      .delete(reviewSkips)
+      .where(
+        and(
+          eq(reviewSkips.userId, user.id),
+          eq(reviewSkips.periodType, type),
+          eq(reviewSkips.periodKey, key),
+        ),
+      );
+    return c.body(null, 204);
   });

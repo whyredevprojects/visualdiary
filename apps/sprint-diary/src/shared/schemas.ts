@@ -13,21 +13,18 @@ const id = z.string().min(1).max(64);
 
 export const isoDate = z.string().refine(isIsoDate, "Expected a date like 2026-03-02");
 
+/**
+ * Sign-in and sign-up: the address to email a link and code to. Sign-up
+ * is the same flow with an optional name for a new account.
+ */
 export const signupSchema = z.object({
   email,
-  name,
-  password: z
-    .string()
-    .min(LIMITS.passwordMin, `Use at least ${LIMITS.passwordMin} characters`)
-    .max(LIMITS.passwordMax),
+  name: z.string().trim().max(LIMITS.nameMax).optional(),
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
-export const loginSchema = z.object({
-  email,
-  password: z.string().min(1, "Required").max(LIMITS.passwordMax),
-});
-export type LoginInput = z.infer<typeof loginSchema>;
+/** The 6-digit code from the sign-in email. */
+export const otpSchema = z.string().regex(/^\d{6}$/, "Enter the 6-digit code from the email");
 
 export const createTeamSchema = z.object({ name });
 export type CreateTeamInput = z.infer<typeof createTeamSchema>;

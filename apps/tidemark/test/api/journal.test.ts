@@ -54,6 +54,26 @@ describe("settings", () => {
     const again = await c.json<SettingsDto>("POST", "/api/settings/onboarded");
     expect(again.onboardedAt).toBe(Date.parse(NOW));
   });
+
+  it("keeps both of two concurrent PATCHes to different fields", async () => {
+    const c = await signUp();
+    await c.json<MeDto>("GET", "/api/me"); // creates the settings row
+    await Promise.all([
+      c.json<SettingsDto>("PATCH", "/api/settings", {
+        followUpEnabled: false,
+        nudges: { weekly: { enabled: false, time: "16:00" } },
+      }),
+      c.json<SettingsDto>("PATCH", "/api/settings", {
+        pausedUntil: "2026-12-07",
+        nudges: { monthly: { enabled: false, time: "16:00" } },
+      }),
+    ]);
+    const { settings } = await c.json<MeDto>("GET", "/api/me");
+    expect(settings.followUpEnabled).toBe(false);
+    expect(settings.pausedUntil).toBe("2026-12-07");
+    expect(settings.nudges.weekly.enabled).toBe(false);
+    expect(settings.nudges.monthly.enabled).toBe(false);
+  });
 });
 
 describe("entries: saving", () => {

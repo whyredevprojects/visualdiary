@@ -17,7 +17,7 @@ apps/
   planning-poker/   Real-time planning poker (Angular SPA + Durable Object with Yjs)
 packages/
   accounts/         The shared account system (better-auth config, identity schema,
-                    auth middleware, email, Turnstile, password hashing)
+                    auth middleware, sign-in email, Turnstile)
 docs/tidemark/      Product spec and AI coaching design
 scripts/            CI helpers (secret bootstrap)
 ```
@@ -25,33 +25,40 @@ scripts/            CI helpers (secret bootstrap)
 ## One account, every product
 
 You sign in to each product separately (they're different domains, so they
-can't share a cookie), but it's **the same account**: the same email,
-password and magic-link sign-in work everywhere.
+can't share a cookie), but it's **the same account**: the same email address
+signs you in everywhere. There are no passwords. You enter your email and get
+one email with both a sign-in link and a 6-digit code: click the link, or type
+the code into the page you're on. Both expire after 15 minutes and work once.
+The link opens a confirm page with a **Sign in** button, and nothing is used
+up until you press it, so email link scanners can't burn it (details in
+`packages/accounts/README.md`).
 
 How it works:
 
 - **One identity database.** The tables better-auth owns (`users`,
-  `accounts` (password hashes), `sessions`, `verifications`) live in a single
+  `accounts` (linked providers; unused for now), `sessions`, `verifications`
+  (hashed link tokens and codes)) live in a single
   D1 database. Every product's Worker binds it. It's the database Sprint
   Diary started with, so its migrations live in
   `apps/sprint-diary/migrations`, and Sprint Diary's tables keep real foreign
   keys to `users`.
 - **One auth configuration.** `packages/accounts` builds the better-auth
-  instance (`createAccountsAuth`) with the same password hashing (PBKDF2),
-  session rules, magic links, email-domain rules and anti-enumeration
+  instance (`createAccountsAuth`) with the same passwordless sign-in (magic
+  link + email code), session rules, email-domain rules and anti-enumeration
   behaviour for every product. Each product only supplies its identity DB
   binding and its name for emails.
 - **Per-product sessions and secrets.** Each Worker runs its own better-auth
   on its own origin with its own `BETTER_AUTH_SECRET`, so a session cookie
   for one product is useless on another. Session _rows_ are shared, so
-  "reset password" or "sign out everywhere" ends sessions in every product.
+  "sign out everywhere" ends sessions in every product.
 - **Product data stays separate.** Each newer product keeps its own data in
   its own D1 database (Tidemark: `tidemark`) and refers to users by id. SQLite
   can't enforce a foreign key across databases, so products scope every
   query by the signed-in user's id and clean up their own rows when asked.
-- **Signing up in a second product** with an existing email behaves exactly
-  like signing up with any taken email (better-auth's duplicate masking): the
-  follow-up sign-in uses your existing password.
+- **Signing up in a second product** with an existing email just signs you in
+  to your existing account (its name is kept): sign-in and sign-up are the
+  same request, answered the same way whether or not the email has an
+  account.
 
 True single sign-on (one sign-in for all products) would need either a
 shared parent-domain cookie or an OAuth/OIDC flow between products. Both are

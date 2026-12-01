@@ -36,6 +36,8 @@ import {
   coachUsage,
   type EntryRow,
   entries,
+  type JottingRow,
+  jottings,
   reviews,
   type SettingsRow,
   safetyEvents,
@@ -43,16 +45,23 @@ import {
 } from "../db/schema";
 import { parseAnswers } from "../dto";
 import type { Env } from "../env";
+import { jottingsBetween } from "../journal";
 import { newId } from "../lib/ids";
 import { parseWorkingDays } from "../settings";
 import { anthropicModel } from "./anthropic";
 import {
   type CommonContext,
   type EntryText,
+  type JottingDay,
+  type JottingText,
+  planJottingDays,
+  planTodayJottings,
+  RECENT_JOTTINGS_PER_DAY,
   renderEvening,
   renderMonthly,
   renderMorning,
   renderWeekly,
+  WEEK_JOTTINGS_PER_DAY,
 } from "./context";
 import { CoachError, coachKindOf } from "./errors";
 import { KeyVaultError, openKey } from "./key-vault";
@@ -183,9 +192,25 @@ interface Prepared {
   thin: boolean;
   /** The person's own text, for the safety backstop. */
   ownText: string[];
-  /** The entries and reviews whose text is in `user` (coach_note_sources). */
-  sources: { entries: string[]; reviews: string[] };
+  /** The entries, reviews and jottings whose text is in `user` (coach_note_sources). */
+  sources: { entries: string[]; reviews: string[]; jottings: string[] };
 }
+
+/** D1 binds at most 100 parameters per statement; source rows take 4 each. */
+const SOURCE_ROWS_PER_INSERT = 20;
+
+function chunks<T>(list: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+const jottingTextOf = (j: JottingRow): JottingText => ({
+  id: j.id,
+  date: j.date,
+  localTime: j.localTime,
+  text: j.text,
+});
 
 const textOf = (e: EntryRow): EntryText => ({
   date: e.date,
@@ -224,6 +249,11 @@ async function prepare(
         .all(),
     );
 
+  const loadJottings = async (from: LocalDate, to: LocalDate) =>
+    (await jottingsBetween(db, userId, from, to))
+      .filter((j) => !j.private && j.text.trim())
+      .map(jottingTextOf);
+
   let touchpoint: CoachTouchpoint;
   let targetDate: LocalDate;
   let experiments: Awaited<ReturnType<typeof experimentContext>>;
@@ -233,6 +263,16 @@ async function prepare(
   const ownText: string[] = [];
   const sourceEntries = new Set<string>();
   const sourceReviews = new Set<string>();
+  const sourceJottings = new Set<string>();
+  /** Records jottings that made it into the prompt; returns their text. */
+  const recordJottings = (days: readonly (JottingDay | null)[]): string[] =>
+    days.flatMap((d) =>
+      (d?.shown ?? []).map((j) => {
+        sourceJottings.add(j.id);
+        dates.add(j.date);
+        return j.text;
+      }),
+    );
   const common = (): CommonContext => ({
     today,
     feedbackStyle: "balanced",
@@ -282,25 +322,39 @@ async function prepare(
         entry: textOf(entry),
       });
     } else {
-      const [recent, sameDay, weekly] = await Promise.all([
+      const [recent, sameDay, weekly, sameDayJ, recentJ] = await Promise.all([
         loadEntries(addDays(entry.date, -3), addDays(entry.date, -1)),
         loadEntries(entry.date, entry.date),
         freshMemories(db, userId, "weekly", { limit: 2 }),
+        loadJottings(entry.date, entry.date),
+        loadJottings(addDays(entry.date, -3), addDays(entry.date, -1)),
       ]);
+      const jottingsToday = planTodayJottings(sameDayJ);
+      const recentJottings = planJottingDays(recentJ, RECENT_JOTTINGS_PER_DAY);
+      // Like recent entries, recent jottings aren't the person's text tonight.
+      recordJottings(recentJottings);
+      const todayText = recordJottings([jottingsToday]);
+      ownText.push(...todayText);
       for (const e of recent) {
         dates.add(e.date);
         sourceEntries.add(e.id);
       }
       const morning = sameDay.find((e) => e.type === "morning") ?? null;
       if (morning) sourceEntries.add(morning.id);
+      // The entry is measured exactly as before jottings; today's jottings
+      // then add their own length toward the minimum (§2.1).
+      const collapsed = (s: string) => s.replace(/\s+/g, " ").trim().length;
       thin =
-        (entry.wentWell + entry.didntGo + entry.doDifferently).replace(/\s+/g, " ").trim().length <
+        collapsed(entry.wentWell + entry.didntGo + entry.doDifferently) +
+          todayText.reduce((sum, t) => sum + collapsed(t), 0) <
         EVENING_MIN_CHARS;
       user = renderEvening(common(), {
         weeklyMemories: weekly.reverse().map((m) => ({ key: m.periodKey, text: m.text })),
         recent: recent.map(textOf),
         morning: morning ? textOf(morning) : null,
         entry: textOf(entry),
+        jottingsToday,
+        recentJottings,
       });
     }
   } else {
@@ -328,7 +382,7 @@ async function prepare(
 
     if (periodType === "week") {
       touchpoint = "weekly";
-      const [weekEntries, strain, monthly, earlier] = await Promise.all([
+      const [weekEntries, strain, monthly, earlier, weekJ] = await Promise.all([
         loadEntries(from, to),
         db
           .selectDistinct({ date: safetyEvents.date })
@@ -337,7 +391,10 @@ async function prepare(
           .all(),
         freshMemories(db, userId, "monthly", { limit: 1 }),
         freshMemories(db, userId, "weekly", { before: periodKey, limit: 4 }),
+        loadJottings(from, to),
       ]);
+      const weekJottings = planJottingDays(weekJ, WEEK_JOTTINGS_PER_DAY);
+      ownText.push(...recordJottings(weekJottings));
       experiments = await experimentContext(db, userId, tz);
       for (const e of weekEntries) {
         dates.add(e.date);
@@ -354,6 +411,7 @@ async function prepare(
         monthlyMemory: m ? { key: m.periodKey, text: m.text } : null,
         earlierWeeks: earlier.reverse().map((w) => ({ key: w.periodKey, text: w.text })),
         entries: weekEntries.map(textOf),
+        jottings: weekJottings,
         review: reviewText,
       });
     } else {
@@ -423,7 +481,11 @@ async function prepare(
     user,
     thin,
     ownText,
-    sources: { entries: [...sourceEntries], reviews: [...sourceReviews] },
+    sources: {
+      entries: [...sourceEntries],
+      reviews: [...sourceReviews],
+      jottings: [...sourceJottings],
+    },
     aliases: Object.fromEntries(experiments.map((e) => [e.alias, e.id])),
     normalise: {
       aliases: new Set(experiments.map((e) => e.alias)),
@@ -623,10 +685,13 @@ export async function requestNote(
   const sourceRows = [
     ...prepared.sources.entries.map((id) => ({ sourceKind: "entry" as const, sourceId: id })),
     ...prepared.sources.reviews.map((id) => ({ sourceKind: "review" as const, sourceId: id })),
+    ...prepared.sources.jottings.map((id) => ({ sourceKind: "jotting" as const, sourceId: id })),
   ].map((r) => ({ noteId, userId, ...r }));
-  if (sourceRows.length > 0) {
-    await db.insert(coachNoteSources).values(sourceRows).onConflictDoNothing();
-  }
+  // Chunked: a week with many jottings would pass D1's 100-parameter limit.
+  const [firstPart, ...moreParts] = chunks(sourceRows, SOURCE_ROWS_PER_INSERT).map((part) =>
+    db.insert(coachNoteSources).values(part).onConflictDoNothing(),
+  );
+  if (firstPart) await db.batch([firstPart, ...moreParts]);
 
   let apiKey: string;
   try {
@@ -662,7 +727,7 @@ export async function requestNote(
   }
 }
 
-/** An entry or review the prompt used was deleted or hidden while the call ran. */
+/** An entry, review or jotting the prompt used was deleted or hidden while the call ran. */
 class SourcesChanged extends Error {}
 
 /**
@@ -709,7 +774,7 @@ async function sourcesStillVisible(
   noteId: string,
   sources: Prepared["sources"],
 ): Promise<boolean> {
-  const [note, entryCount, reviewCount] = await Promise.all([
+  const [note, entryCount, reviewCount, jottingCount] = await Promise.all([
     db
       .select({ id: coachNotes.id })
       .from(coachNotes)
@@ -741,11 +806,25 @@ async function sourcesStillVisible(
             ),
           )
           .get(),
+    sources.jottings.length === 0
+      ? Promise.resolve({ n: 0 })
+      : db
+          .select({ n: count() })
+          .from(jottings)
+          .where(
+            and(
+              eq(jottings.userId, userId),
+              inArray(jottings.id, sources.jottings),
+              eq(jottings.private, false),
+            ),
+          )
+          .get(),
   ]);
   return (
     note !== undefined &&
     (entryCount?.n ?? 0) === sources.entries.length &&
-    (reviewCount?.n ?? 0) === sources.reviews.length
+    (reviewCount?.n ?? 0) === sources.reviews.length &&
+    (jottingCount?.n ?? 0) === sources.jottings.length
   );
 }
 

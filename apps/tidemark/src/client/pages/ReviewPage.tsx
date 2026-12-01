@@ -14,7 +14,14 @@ import { saveStateText, useAutosave } from "../hooks/useAutosave";
 import { useLocalFlag } from "../hooks/useLocalFlag";
 import { useDesktop } from "../hooks/useMediaQuery";
 import { ApiError } from "../lib/api";
-import { addDays, formatMonth, formatShortDate, formatWeekTitle, weekKeyOf } from "../lib/dates";
+import {
+  addDays,
+  formatMonth,
+  formatShortDate,
+  formatTime,
+  formatWeekTitle,
+  weekKeyOf,
+} from "../lib/dates";
 import { drafts, localWins, reviewDraftKey } from "../lib/local-drafts";
 import { invalidateAfterReview, saveReview, useMeData, useReview } from "../lib/queries";
 import { showCounter, stoneLabel } from "../lib/write-steps";
@@ -180,6 +187,9 @@ function ReviewScreen({ detail }: { detail: ReviewDetailDto }) {
   );
 }
 
+/** Jottings shown per day in the weekly pre-read; the rest are a link away. */
+const PRE_READ_JOTTINGS = 5;
+
 function PreRead({ detail }: { detail: ReviewDetailDto }) {
   const desktop = useDesktop();
   const isWeek = detail.periodType === "week";
@@ -193,6 +203,15 @@ function PreRead({ detail }: { detail: ReviewDetailDto }) {
     .sort((a, b) =>
       a.date === b.date ? (a.type === "morning" ? -1 : 1) : a.date < b.date ? -1 : 1,
     );
+  // "Day by day" groups each date's entries and jottings; a day with only
+  // jottings is listed too (it still isn't a reflected day).
+  const dayByDay = [...new Set([...lines, ...pre.jottings].map((x) => x.date))]
+    .sort()
+    .map((date) => ({
+      date,
+      entries: lines.filter((e) => e.date === date),
+      jottings: pre.jottings.filter((j) => j.date === date),
+    }));
 
   return (
     <div className="wa-stack wa-gap-m">
@@ -268,17 +287,38 @@ function PreRead({ detail }: { detail: ReviewDetailDto }) {
             </section>
           ) : null}
 
-          {isWeek && lines.length > 0 ? (
+          {isWeek && dayByDay.length > 0 ? (
             <section className="wa-stack wa-gap-xs">
               <h2 className="wa-caption-m tm-quiet">Day by day</h2>
-              <ul className="wa-stack wa-gap-s wa-list-plain">
-                {lines.map((e) => (
-                  <li key={e.id} className="wa-stack wa-gap-3xs">
-                    <Link to={paths.day(e.date)} className="wa-caption-m">
-                      {formatShortDate(e.date)} · {e.type === "morning" ? "Morning" : "Evening"}
+              <ul className="wa-stack wa-gap-m wa-list-plain">
+                {dayByDay.map((d) => (
+                  <li key={d.date} className="wa-stack wa-gap-2xs tm-preread-day">
+                    <Link to={paths.day(d.date)} className="wa-caption-m">
+                      {formatShortDate(d.date)}
                     </Link>
-                    {e.wentWell.trim() ? <p>Went well: {e.wentWell}</p> : null}
-                    {e.didntGo.trim() ? <p>Didn't go: {e.didntGo}</p> : null}
+                    {d.entries.map((e) => (
+                      <div key={e.id} className="wa-stack wa-gap-3xs">
+                        <span className="wa-caption-s tm-quiet">
+                          {e.type === "morning" ? "Morning" : "Evening"}
+                        </span>
+                        {e.wentWell.trim() ? <p>Went well: {e.wentWell}</p> : null}
+                        {e.didntGo.trim() ? <p>Didn't go: {e.didntGo}</p> : null}
+                      </div>
+                    ))}
+                    {d.jottings.length > 0 ? (
+                      <ul className="wa-stack wa-gap-3xs wa-list-plain tm-preread-jots">
+                        {d.jottings.slice(0, PRE_READ_JOTTINGS).map((j) => (
+                          <li key={j.id}>
+                            <span className="tm-quiet">{formatTime(j.localTime)}</span> {j.text}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {d.jottings.length > PRE_READ_JOTTINGS ? (
+                      <Link to={paths.day(d.date)} className="wa-caption-m">
+                        {d.jottings.length - PRE_READ_JOTTINGS} more that day
+                      </Link>
+                    ) : null}
                   </li>
                 ))}
               </ul>

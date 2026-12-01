@@ -23,9 +23,9 @@ export const app = new Hono<AppEnv>()
   // theirs from public/_headers).
   .use(secureHeaders())
   .use(withServices)
-  // better-auth handles everything under /api/auth (sign-up, sign-in,
-  // sessions, password reset, magic links) for the shared account system,
-  // with per-IP throttling and the Turnstile check (packages/accounts).
+  // better-auth handles everything under /api/auth (passwordless sign-in
+  // by emailed link or code, sessions, profile) for the shared account
+  // system, with per-IP throttling and the Turnstile check (packages/accounts).
   .route("/auth", accountsRoutes())
   .route("/config", configRoutes)
   .use(sameOriginOnly)

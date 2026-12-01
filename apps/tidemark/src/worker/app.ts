@@ -11,9 +11,11 @@ import { dataRoutes, exportRoutes } from "./routes/data";
 import { dayRoutes, todayRoutes } from "./routes/days";
 import { entryRoutes } from "./routes/entries";
 import { insightRoutes } from "./routes/insights";
+import { jottingRoutes } from "./routes/jottings";
 import { meRoutes, settingsRoutes } from "./routes/me";
 import { pushRoutes } from "./routes/push";
 import { reviewRoutes } from "./routes/reviews";
+import { searchRoutes } from "./routes/search";
 
 /*
  * Each router is mounted under its own prefix on purpose: in Hono, a
@@ -33,6 +35,8 @@ export const app = new Hono<AppEnv>()
   .route("/today", todayRoutes)
   .route("/entries", entryRoutes)
   .route("/days", dayRoutes)
+  .route("/jottings", jottingRoutes)
+  .route("/search", searchRoutes)
   .route("/reviews", reviewRoutes)
   .route("/insights", insightRoutes)
   .route("/push", pushRoutes)

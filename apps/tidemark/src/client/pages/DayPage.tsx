@@ -3,6 +3,7 @@ import type { DayDto, EntryDto } from "../../shared/api";
 import type { EntryType } from "../../shared/domain";
 import { CoachSlot } from "../components/coach";
 import { EntryCard } from "../components/entries";
+import { JottingsSection } from "../components/jottings";
 import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
 import { addDays, formatLongDate, isIsoDate } from "../lib/dates";
 import { useDay, useMeData, useToday } from "../lib/queries";
@@ -70,25 +71,35 @@ function DayBody({ day }: { day: DayDto }) {
   const { coach } = useMeData();
   const entries = [day.morning, day.evening].filter((e): e is EntryDto => e !== null);
 
+  // Jottings sit between the morning and the evening; a day with only
+  // jottings still shows them (it just isn't a reflected day).
+  const jottings = <JottingsSection date={day.date} jottings={day.jottings} />;
+
   if (entries.length === 0) {
     return day.editable ? (
-      <div className="wa-stack wa-gap-m wa-align-items-start">
-        <p className="tm-quiet">Nothing written yet.</p>
-        <div className="wa-cluster wa-gap-s">
-          <wa-button variant="brand" onClick={() => navigate(paths.write("evening", day.date))}>
-            Write this day
-          </wa-button>
-          <wa-button
-            appearance="plain"
-            variant="neutral"
-            onClick={() => navigate(paths.write("morning", day.date))}
-          >
-            Write the morning instead
-          </wa-button>
+      <div className="wa-stack wa-gap-l">
+        {jottings}
+        <div className="wa-stack wa-gap-m wa-align-items-start">
+          <p className="tm-quiet">Nothing written yet.</p>
+          <div className="wa-cluster wa-gap-s">
+            <wa-button variant="brand" onClick={() => navigate(paths.write("evening", day.date))}>
+              Write this day
+            </wa-button>
+            <wa-button
+              appearance="plain"
+              variant="neutral"
+              onClick={() => navigate(paths.write("morning", day.date))}
+            >
+              Write the morning instead
+            </wa-button>
+          </div>
         </div>
       </div>
     ) : (
-      <p className="tm-empty-line tm-quiet">Nothing written this day.</p>
+      <div className="wa-stack wa-gap-l">
+        {jottings}
+        <p className="tm-empty-line tm-quiet">Nothing written this day.</p>
+      </div>
     );
   }
 
@@ -137,6 +148,7 @@ function DayBody({ day }: { day: DayDto }) {
           </wa-button>
         </div>
       ) : null}
+      {jottings}
       {day.evening ? (
         <div className="wa-stack wa-gap-m">
           <EntryCard entry={day.evening} actions={edit("evening")} />

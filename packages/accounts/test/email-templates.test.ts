@@ -1,30 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { magicLinkEmail, passwordResetEmail } from "../src/server/email-templates";
+import { signInEmail } from "../src/server/email-templates";
 
 const brand = { productName: "Tidemark", accountName: "Yehudar Development" };
+const LINK = "https://t.example/api/auth/magic-link/verify?token=abc";
 
-describe("email templates", () => {
-  it("brands the subject, heading and text with the product", () => {
-    const email = magicLinkEmail(brand, "a@example.com", "https://t.example/x?token=1");
-    expect(email.subject).toBe("Your Tidemark sign-in link");
+describe("sign-in email", () => {
+  const email = signInEmail(brand, "a@example.com", LINK, "123456");
+
+  it("brands the subject and heading, and keeps the code out of the subject", () => {
+    expect(email.to).toBe("a@example.com");
+    expect(email.subject).toBe("Sign in to Tidemark");
+    expect(email.subject).not.toMatch(/\d/);
     expect(email.html).toContain(">Tidemark<");
-    expect(email.text).toContain("https://t.example/x?token=1");
-    expect(email.text).toContain("Yehudar Development account works in all of its apps");
+    expect(email.html).toContain("Sign in to Tidemark");
   });
 
-  it("omits the shared-account note when no account name is given", () => {
-    const email = passwordResetEmail({ productName: "Sprint Diary" }, "a@example.com", "https://x");
-    expect(email.subject).toBe("Reset your Sprint Diary password");
-    expect(email.text).not.toContain("account works");
+  it("carries both the link and the code, and says either works", () => {
+    expect(email.text).toContain("click the link, or enter this code");
+    expect(email.text).toContain(`Link: ${LINK}`);
+    expect(email.text).toContain("Code: 123456");
+    expect(email.html).toContain("Click the button below, or enter this code in Tidemark:");
+    expect(email.html).toContain("123 456");
+    expect(email.html).toContain(`href="${LINK}"`);
+    expect(email.text).toContain("expire in 15 minutes");
+  });
+
+  it("mentions the shared account only when there is one", () => {
+    expect(email.text).toContain("Yehudar Development account works in all of its apps");
+    const plain = signInEmail({ productName: "Sprint Diary" }, "a@example.com", LINK, "123456");
+    expect(plain.text).not.toContain("account works");
   });
 
   it("escapes interpolated values", () => {
-    const email = magicLinkEmail(
+    const evil = signInEmail(
       { productName: "<b>x</b>" },
       "a@example.com",
       'https://x/"><script>',
+      "<i>1</i>",
     );
-    expect(email.html).not.toContain("<script>");
-    expect(email.html).not.toContain("<b>x</b>");
+    expect(evil.html).not.toContain("<script>");
+    expect(evil.html).not.toContain("<b>x</b>");
+    expect(evil.html).not.toContain("<i>1</i>");
+  });
+
+  it("carries only the link while codes are locked for the address", () => {
+    const linkOnly = signInEmail(brand, "a@example.com", LINK, null);
+    expect(linkOnly.text).toContain(`Link: ${LINK}`);
+    expect(linkOnly.text).not.toContain("Code:");
+    expect(linkOnly.text).toContain("no code this time");
+    expect(linkOnly.html).not.toContain("enter this code");
+    expect(linkOnly.text).toContain("The link expires in 15 minutes and works once.");
   });
 });

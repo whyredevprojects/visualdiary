@@ -21,6 +21,7 @@ const ICONS = {
     "eye",
     "trash-can",
     "life-ring",
+    "pen-to-square",
   ],
   solid: [
     "calendar-week",
@@ -42,6 +43,7 @@ const ICONS = {
     "key",
     "download",
     "circle-info",
+    "forward",
   ],
 };
 

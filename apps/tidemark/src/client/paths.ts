@@ -7,10 +7,10 @@ export const paths = {
   landing: () => "/",
   signIn: (next?: string) => withNext("/sign-in", next),
   signUp: (next?: string) => withNext("/sign-up", next),
-  forgotPassword: () => "/forgot-password",
-  resetPassword: () => "/reset-password",
   welcome: () => "/welcome",
   today: () => "/today",
+  /** Opens Today with the jotting composer (manifest shortcut). */
+  jot: () => "/jot",
   write: (type: EntryType, date?: string) => (date ? `/write/${type}/${date}` : `/write/${type}`),
   journal: () => "/journal",
   day: (date: string) => `/journal/${date}`,

@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { EntryDto, ReviewDto } from "../../shared/api";
+import type { EntryDto, JottingDto, ReviewDto } from "../../shared/api";
 import { localDate, weekdayName } from "../../shared/dates";
 import { PROMPTS } from "../../shared/domain";
 import { periodLabel } from "../../shared/periods";
@@ -15,16 +15,18 @@ import {
   entries,
   experimentCheckins,
   experiments,
+  jottings,
   memories,
   nudgeLog,
   pushSubscriptions,
+  reviewSkips,
   reviews,
   safetyEvents,
   settings,
   talkToSuggestions,
   themes,
 } from "../db/schema";
-import { toEntryDto, toReviewDto } from "../dto";
+import { toEntryDto, toJottingDto, toReviewDto } from "../dto";
 import type { AppEnv } from "../env";
 import { parseValue } from "../lib/validation";
 import { requireUser } from "../middleware";
@@ -39,17 +41,31 @@ function section(title: string, text: string): string {
   return text.trim() ? `**${title}**\n\n${text.trim()}\n` : "";
 }
 
+/** "- 14:05 text", continuation lines indented under the bullet. */
+function jottingLine(j: JottingDto): string {
+  return `- ${j.localTime} ${j.text.trim().replace(/\r?\n/g, "\n  ")}`;
+}
+
 export function entriesToMarkdown(
   list: readonly EntryDto[],
   reviewList: readonly ReviewDto[],
+  jottingList: readonly JottingDto[] = [],
 ): string {
   const out: string[] = ["# Tidemark journal", ""];
-  if (list.length > 0) out.push("## Days", "");
+  if (list.length > 0 || jottingList.length > 0) out.push("## Days", "");
   const byDate = new Map<string, EntryDto[]>();
   for (const e of list) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
+  const jottingsByDate = new Map<string, JottingDto[]>();
+  for (const j of jottingList) {
+    jottingsByDate.set(j.date, [...(jottingsByDate.get(j.date) ?? []), j]);
+    if (!byDate.has(j.date)) byDate.set(j.date, []);
+  }
   for (const [date, dayEntries] of [...byDate].sort(([a], [b]) => (a < b ? 1 : -1))) {
     out.push(`### ${weekdayName(date)} ${date}`, "");
-    for (const e of [...dayEntries].sort((a, b) => a.type.localeCompare(b.type) * -1)) {
+    const dayJottings = [...(jottingsByDate.get(date) ?? [])].sort(
+      (a, b) => a.occurredAt - b.occurredAt,
+    );
+    const entry = (e: EntryDto) => {
       const later = e.backfilled ? " (written later)" : "";
       const draft = e.status === "draft" ? " (draft)" : "";
       out.push(`#### ${e.type === "morning" ? "Morning" : "Evening"}${later}${draft}`, "");
@@ -65,7 +81,13 @@ export function entriesToMarkdown(
       }
       if (e.intentionOutcome) out.push(`Intention: ${OUTCOME_LABEL[e.intentionOutcome]}\n`);
       if (e.feel !== null) out.push(`How the day felt: ${e.feel} of 5\n`);
+    };
+    // The day in order: morning, what was jotted during it, evening.
+    for (const e of dayEntries.filter((x) => x.type === "morning")) entry(e);
+    if (dayJottings.length > 0) {
+      out.push("#### Jottings", "", ...dayJottings.map(jottingLine), "");
     }
+    for (const e of dayEntries.filter((x) => x.type === "evening")) entry(e);
   }
   for (const type of ["week", "month"] as const) {
     const items = reviewList.filter((r) => r.periodType === type);
@@ -108,7 +130,9 @@ export async function deleteAllData(db: Database, userId: string): Promise<void>
     db.delete(coachCredentials).where(eq(coachCredentials.userId, userId)),
     db.delete(nudgeLog).where(eq(nudgeLog.userId, userId)),
     db.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),
+    db.delete(reviewSkips).where(eq(reviewSkips.userId, userId)),
     db.delete(reviews).where(eq(reviews.userId, userId)),
+    db.delete(jottings).where(eq(jottings.userId, userId)),
     db.delete(entries).where(eq(entries.userId, userId)),
     db.delete(settings).where(eq(settings.userId, userId)),
   ]);
@@ -118,7 +142,7 @@ export const exportRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (
   const { db, user } = c.var;
   const format = parseValue(formatSchema, c.req.query("format"));
   const s = await ensureSettings(db, user.id, c.req.raw);
-  const [entryRows, reviewRows] = await Promise.all([
+  const [entryRows, reviewRows, jottingRows] = await Promise.all([
     db.select().from(entries).where(eq(entries.userId, user.id)).orderBy(asc(entries.date)).all(),
     db
       .select()
@@ -126,16 +150,23 @@ export const exportRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (
       .where(eq(reviews.userId, user.id))
       .orderBy(asc(reviews.periodKey))
       .all(),
+    db
+      .select()
+      .from(jottings)
+      .where(eq(jottings.userId, user.id))
+      .orderBy(asc(jottings.date), asc(jottings.occurredAt))
+      .all(),
   ]);
   const entryList = entryRows.map(toEntryDto);
   const reviewList = reviewRows.map(toReviewDto);
+  const jottingList = jottingRows.map(toJottingDto);
   const stamp = localDate(Date.now(), s.timeZone);
   c.header("Cache-Control", "no-store");
 
   if (format === "markdown") {
     c.header("Content-Type", "text/markdown; charset=utf-8");
     c.header("Content-Disposition", `attachment; filename="tidemark-${stamp}.md"`);
-    return c.body(entriesToMarkdown(entryList, reviewList));
+    return c.body(entriesToMarkdown(entryList, reviewList, jottingList));
   }
 
   const [experimentList, noteRows, memoryRows] = await Promise.all([
@@ -146,11 +177,13 @@ export const exportRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (
   c.header("Content-Disposition", `attachment; filename="tidemark-${stamp}.json"`);
   return c.json({
     format: "tidemark-export",
-    version: 1,
+    // 2: adds `jottings`.
+    version: 2,
     exportedAt: Date.now(),
     account: { email: user.email, name: user.name },
     settings: toSettingsDto(s),
     entries: entryList,
+    jottings: jottingList,
     reviews: reviewList,
     experiments: experimentList,
     coach: {

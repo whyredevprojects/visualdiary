@@ -313,6 +313,24 @@ describe("scheduler", () => {
     expect(log.results).toEqual([{ kind: "morning", target_key: "2026-11-30", delivered: 2 }]);
   });
 
+  it("doesn't send the review nudge for a skipped period", async () => {
+    // Monday 30 Nov is November's last working day: its review opens at noon.
+    setNow("2026-11-30T12:30:00Z");
+    const skipper = await signUp();
+    await subscribe(skipper);
+    expect((await skipper.request("PUT", "/api/reviews/month/2026-11/skip")).status).toBe(204);
+    const other = await signUp();
+    await subscribe(other);
+    const service = pushService();
+    expect(
+      await runScheduler(env, Date.parse("2026-11-30T16:00:00Z"), { fetch: service.fetch }),
+    ).toEqual({ users: 2, sent: 1 });
+    const log = await env.DB.prepare("select user_id, kind, target_key from nudge_log").all();
+    expect(log.results).toEqual([
+      { user_id: await userIdOf(other), kind: "monthly", target_key: "2026-11" },
+    ]);
+  });
+
   it("skips users whose entry exists, and users without devices", async () => {
     const writer = await signUp();
     await subscribe(writer);

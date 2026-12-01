@@ -1,14 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { safeNext } from "@workspace/accounts/client";
-import { type FormEvent, type ReactNode, useState } from "react";
+import {
+  confirmSignInLink,
+  forgetLinkToken,
+  forgetPendingSignIn,
+  readPendingSignIn,
+  rememberPendingSignIn,
+  safeNext,
+  signInCodeErrorMessage,
+  takeLinkToken,
+} from "@workspace/accounts/client";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
-import { z } from "zod";
-import { LIMITS } from "../../shared/domain";
-import { loginSchema, signupSchema } from "../../shared/schemas";
+import { otpSchema, signupSchema } from "../../shared/schemas";
 import { Button } from "../components/ui/Button";
 import { ErrorNotice } from "../components/ui/Feedback";
 import { TextField } from "../components/ui/Field";
-import { useTurnstile } from "../hooks/useTurnstile";
+import { type TurnstileState, useTurnstile } from "../hooks/useTurnstile";
 import { authClient } from "../lib/auth-client";
 import { keys, useMe } from "../lib/queries";
 import { paths } from "../router";
@@ -18,21 +25,6 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
   for (const issue of issues) errors[String(issue.path[0])] ??= issue.message;
   return errors;
 }
-
-const emailOnly = z.object({ email: loginSchema.shape.email });
-const newPassword = z
-  .string()
-  .min(LIMITS.passwordMin, `Use at least ${LIMITS.passwordMin} characters`)
-  .max(LIMITS.passwordMax);
-
-/** Messages for the `?error=` codes better-auth appends to redirect URLs. */
-const LINK_ERRORS: Record<string, string> = {
-  INVALID_TOKEN: "That link is invalid or has already been used. Request a new one.",
-  EXPIRED_TOKEN: "That link has expired. Request a new one.",
-  ATTEMPTS_EXCEEDED: "That link has already been used. Request a new one.",
-};
-const linkError = (code: string | null) =>
-  code ? (LINK_ERRORS[code] ?? "That link didn't work. Request a new one.") : null;
 
 function AuthShell({
   title,
@@ -64,165 +56,237 @@ function useAuthSuccess() {
   const next = safeNext(params.get("next"));
   return {
     next,
-    async done() {
+    /** After signing in: fresh caches, then `to` (default: the `next` param). */
+    async done(to: string = next) {
+      forgetPendingSignIn();
       // Nothing cached for a previous session may leak into this one.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] });
       await queryClient.invalidateQueries({ queryKey: keys.me });
-      navigate(next, { replace: true });
+      navigate(to, { replace: true });
     },
   };
 }
 
-function SentNotice({ email, what, onBack }: { email: string; what: string; onBack: () => void }) {
+interface Recipient {
+  email: string;
+  /** Only sent from the sign-up page; names a new account. */
+  name?: string | undefined;
+}
+
+/**
+ * Asks better-auth to email a sign-in link and a 6-digit code (one email).
+ * The same request signs in an existing account or creates a new one.
+ */
+function useSendSignInEmail(captcha: TurnstileState, next: string) {
+  return async (to: Recipient) => {
+    // The emailed link opens /auth/confirm, which can't carry these itself.
+    rememberPendingSignIn({ email: to.email, next });
+    const { error } = await authClient.signIn.magicLink({
+      email: to.email,
+      ...(to.name ? { name: to.name } : {}),
+      fetchOptions: captcha.fetchOptions,
+    });
+    captcha.reset();
+    if (!error) return null;
+    return error.status === 429
+      ? "Too many attempts from your network; wait a minute."
+      : (error.message ?? "Couldn't send the email");
+  };
+}
+
+/** Second step: the email is on its way; click the link or type the code. */
+function CodeStep({
+  to,
+  captcha,
+  onResend,
+  onBack,
+  onSignedIn,
+}: {
+  to: Recipient;
+  captcha: TurnstileState;
+  onResend: () => Promise<string | null>;
+  onBack: () => void;
+  onSignedIn: () => Promise<void>;
+}) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  // A ref, not just state: auto-submit and Enter can fire in the same tick,
+  // before a state update would be visible, and each try costs an attempt.
+  const inFlight = useRef(false);
+
+  async function verify(value: string) {
+    if (inFlight.current) return;
+    const parsed = otpSchema.safeParse(value);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the code");
+    inFlight.current = true;
+    setError(null);
+    setBusy(true);
+    const { error: failed } = await authClient.signIn.emailOtp({
+      email: to.email,
+      otp: parsed.data,
+      ...(to.name ? { name: to.name } : {}),
+    });
+    if (failed) {
+      inFlight.current = false;
+      setBusy(false);
+      return setError(signInCodeErrorMessage(failed));
+    }
+    await onSignedIn();
+  }
+
+  async function resend() {
+    setError(null);
+    setResent(false);
+    setResending(true);
+    const failed = await onResend();
+    setResending(false);
+    if (failed) return setError(failed);
+    setCode("");
+    setResent(true);
+  }
+
   return (
-    <div role="status" className="flex flex-col gap-3 text-center">
-      <p className="text-sm">
-        If <strong>{email}</strong> {what}, an email is on its way. Check your inbox (and spam).
+    <div className="flex flex-col gap-4">
+      <p role="status" className="text-sm">
+        We sent a link and a 6-digit code to <strong>{to.email}</strong>. Click the link, or enter
+        the code here.
       </p>
-      <button type="button" onClick={onBack} className="text-sm text-ink-2 underline">
-        Use a different email
-      </button>
+      <form
+        onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault();
+          void verify(code);
+        }}
+        className="flex flex-col gap-4"
+        noValidate
+      >
+        <TextField
+          label="Code"
+          name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]*"
+          maxLength={6}
+          required
+          value={code}
+          className="text-center font-mono text-lg tracking-[0.4em]"
+          onChange={(e) => {
+            const digits = e.currentTarget.value.replace(/\D/g, "").slice(0, 6);
+            setCode(digits);
+            // Pasting or autofilling all six digits signs in straight away.
+            if (digits.length === 6) void verify(digits);
+          }}
+        />
+        {error ? <ErrorNotice error={new Error(error)} /> : null}
+        {resent ? (
+          <p role="status" className="text-sm text-ink-2">
+            A new code is on its way. Earlier codes no longer work.
+          </p>
+        ) : null}
+        <Button type="submit" variant="primary" busy={busy}>
+          Sign in
+        </Button>
+      </form>
+      {captcha.widget}
+      <div className="flex justify-center gap-4 text-sm text-ink-2">
+        <button
+          type="button"
+          onClick={() => void resend()}
+          disabled={resending || captcha.blocking}
+          className="underline disabled:opacity-50"
+        >
+          Send a new code
+        </button>
+        <button type="button" onClick={onBack} className="underline">
+          Use a different email
+        </button>
+      </div>
     </div>
+  );
+}
+
+/** The whole passwordless flow; `withName` adds the sign-up page's name field. */
+function EmailSignIn({ withName }: { withName: boolean }) {
+  const { next, done } = useAuthSuccess();
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sentTo, setSentTo] = useState<Recipient | null>(null);
+  const captcha = useTurnstile(withName ? "sign-up" : "magic-link");
+  const send = useSendSignInEmail(captcha, next);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const parsed = signupSchema.safeParse({
+      email: form.get("email"),
+      name: withName ? form.get("name") : undefined,
+    });
+    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
+    setErrors({});
+    setFormError(null);
+    setBusy(true);
+    const to = { email: parsed.data.email, name: parsed.data.name || undefined };
+    const failed = await send(to);
+    setBusy(false);
+    if (failed) return setFormError(failed);
+    setSentTo(to);
+  }
+
+  if (sentTo) {
+    return (
+      <CodeStep
+        to={sentTo}
+        captcha={captcha}
+        onResend={() => send(sentTo)}
+        onBack={() => setSentTo(null)}
+        onSignedIn={done}
+      />
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+      {withName ? (
+        <TextField
+          label="Your name"
+          name="name"
+          autoComplete="name"
+          hint="Optional. Shown to your team; you can change it later."
+          error={errors.name}
+        />
+      ) : null}
+      <TextField
+        label={withName ? "Work email" : "Email"}
+        name="email"
+        type="email"
+        autoComplete="email"
+        required
+        error={errors.email}
+        hint={
+          withName
+            ? undefined
+            : "We'll email you a sign-in link and code. New here? This creates your account."
+        }
+      />
+      {captcha.widget}
+      {formError ? <ErrorNotice error={new Error(formError)} /> : null}
+      <Button type="submit" variant="primary" busy={busy} disabled={captcha.blocking}>
+        Email me a sign-in link
+      </Button>
+    </form>
   );
 }
 
 export function SignInPage() {
   const me = useMe();
-  const { next, done } = useAuthSuccess();
-  const [params] = useSearchParams();
-  const justReset = params.get("reset") === "1";
-  const [mode, setMode] = useState<"link" | "password">(justReset ? "password" : "link");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(linkError(params.get("error")));
-  const [busy, setBusy] = useState(false);
-  const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
-  const captcha = useTurnstile("magic-link");
-
+  const { next } = useAuthSuccess();
   if (me.data) return <Navigate to={next} replace />;
-
-  async function onPassword(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const parsed = loginSchema.safeParse({
-      email: form.get("email"),
-      password: form.get("password"),
-    });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy(true);
-    const { error } = await authClient.signIn.email(parsed.data);
-    setBusy(false);
-    if (error) return setFormError(error.message ?? "Couldn't sign you in");
-    await done();
-  }
-
-  async function onMagicLink(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const parsed = emailOnly.safeParse({ email: new FormData(e.currentTarget).get("email") });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy(true);
-    const { error } = await authClient.signIn.magicLink({
-      email: parsed.data.email,
-      callbackURL: next,
-      errorCallbackURL: paths.signIn(next === "/" ? undefined : next),
-      fetchOptions: captcha.fetchOptions,
-    });
-    setBusy(false);
-    captcha.reset();
-    if (error) return setFormError(error.message ?? "Couldn't send the link");
-    setLinkSentTo(parsed.data.email);
-  }
-
-  const tab = (active: boolean) =>
-    `flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${active ? "bg-surface-1 text-ink shadow-sm" : "text-ink-2 hover:text-ink"}`;
-
   return (
     <AuthShell title="Welcome back" subtitle="Sign in to your team's visual diary.">
-      {linkSentTo ? (
-        <SentNotice email={linkSentTo} what="can sign in" onBack={() => setLinkSentTo(null)} />
-      ) : (
-        <>
-          {justReset ? (
-            <p role="status" className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
-              Password updated. Sign in with your new password.
-            </p>
-          ) : null}
-          <div
-            className="mb-5 flex rounded-lg bg-surface-2 p-1"
-            role="tablist"
-            aria-label="Sign-in method"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "link"}
-              className={tab(mode === "link")}
-              onClick={() => setMode("link")}
-            >
-              Email link
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "password"}
-              className={tab(mode === "password")}
-              onClick={() => setMode("password")}
-            >
-              Password
-            </button>
-          </div>
-          {mode === "link" ? (
-            <form onSubmit={onMagicLink} className="flex flex-col gap-4" noValidate>
-              <TextField
-                label="Email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                error={errors.email}
-                hint="We'll email you a one-time sign-in link. New here? This creates your account."
-              />
-              {captcha.widget}
-              {formError ? <ErrorNotice error={new Error(formError)} /> : null}
-              <Button type="submit" variant="primary" busy={busy} disabled={captcha.blocking}>
-                Email me a link
-              </Button>
-            </form>
-          ) : (
-            <form onSubmit={onPassword} className="flex flex-col gap-4" noValidate>
-              <TextField
-                label="Email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                error={errors.email}
-              />
-              <TextField
-                label="Password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                error={errors.password}
-              />
-              {formError ? <ErrorNotice error={new Error(formError)} /> : null}
-              <Button type="submit" variant="primary" busy={busy}>
-                Sign in
-              </Button>
-              <Link
-                to={paths.forgotPassword()}
-                className="text-center text-sm text-ink-2 underline"
-              >
-                Forgot your password?
-              </Link>
-            </form>
-          )}
-        </>
-      )}
+      <EmailSignIn withName={false} />
       <p className="mt-5 text-center text-sm text-ink-2">
         New here?{" "}
         <Link
@@ -236,208 +300,167 @@ export function SignInPage() {
   );
 }
 
-export function SignUpPage() {
-  const me = useMe();
-  const { next, done } = useAuthSuccess();
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
+/** Sign in with an already-emailed code (the confirm page's fallback). */
+function CodeEntry({ defaultEmail, onSignedIn }: { defaultEmail: string; onSignedIn: () => void }) {
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const captcha = useTurnstile("sign-up");
-
-  if (me.data) return <Navigate to={next} replace />;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     const form = new FormData(e.currentTarget);
-    const parsed = signupSchema.safeParse({
-      name: form.get("name"),
-      email: form.get("email"),
-      password: form.get("password"),
-    });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
+    const email = signupSchema.shape.email.safeParse(form.get("email"));
+    if (!email.success) return setError(email.error.issues[0]?.message ?? "Check the email");
+    const code = otpSchema.safeParse(String(form.get("code") ?? "").replace(/\D/g, ""));
+    if (!code.success) return setError(code.error.issues[0]?.message ?? "Check the code");
+    setError(null);
     setBusy(true);
-    const signedUp = await authClient.signUp.email({
-      ...parsed.data,
-      fetchOptions: captcha.fetchOptions,
+    const { error: failed } = await authClient.signIn.emailOtp({
+      email: email.data,
+      otp: code.data,
     });
-    captcha.reset();
-    if (signedUp.error) {
+    if (failed) {
       setBusy(false);
-      return setFormError(signedUp.error.message ?? "Couldn't create your account");
+      return setError(signInCodeErrorMessage(failed));
     }
-    // Sign-up deliberately doesn't start a session (so it can't reveal
-    // whether an email is taken); sign in with the same credentials.
-    const signedIn = await authClient.signIn.email({
-      email: parsed.data.email,
-      password: parsed.data.password,
-    });
-    setBusy(false);
-    if (signedIn.error) {
-      return setFormError(
-        signedIn.error.status === 429
-          ? "Your account is ready, but too many attempts came from your network just now. Wait a minute, then sign in."
-          : "Couldn't sign you in. If you already have an account with this email, sign in instead or reset your password.",
-      );
-    }
-    await done();
+    onSignedIn();
   }
 
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+      <TextField
+        label="Email"
+        name="email"
+        type="email"
+        autoComplete="email"
+        defaultValue={defaultEmail}
+        required
+      />
+      <TextField
+        label="Code"
+        name="code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        required
+        hint="The 6-digit code from the same email."
+        className="text-center font-mono text-lg tracking-[0.4em]"
+      />
+      {error ? <ErrorNotice error={new Error(error)} /> : null}
+      <Button type="submit" variant="primary" busy={busy}>
+        Sign in with the code
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * Where the emailed link lands: /auth/confirm#token=…. Loading the page
+ * changes nothing (link scanners open links); the token is only used when
+ * the person presses "Sign in".
+ */
+export function ConfirmLinkPage() {
+  const { done } = useAuthSuccess();
+  // Read once: strips the fragment from the address bar and makes no request.
+  const [token] = useState(() => takeLinkToken());
+  const [pending] = useState(() => readPendingSignIn());
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The account the link signed in, when it isn't the one this browser asked
+  // for: someone may have sent their own link to sign us into their account.
+  const [unexpected, setUnexpected] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const inFlight = useRef(false);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const after = pending?.next ?? "/";
+
+  async function confirm() {
+    if (!token || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    const result = await confirmSignInLink(token, "Visual Diary");
+    forgetLinkToken();
+    if (result.ok) {
+      if (pending && result.email && result.email !== pending.email) {
+        forgetPendingSignIn();
+        await queryClient.invalidateQueries({ queryKey: keys.me });
+        setBusy(false);
+        return setUnexpected(result.email);
+      }
+      return done(after);
+    }
+    inFlight.current = false;
+    setBusy(false);
+    setFailure(result.message);
+  }
+
+  async function signOut() {
+    setSigningOut(true);
+    await authClient.signOut();
+    queryClient.clear();
+    navigate(paths.signIn(), { replace: true });
+  }
+
+  if (unexpected) {
+    return (
+      <AuthShell title="Check the account" subtitle={null}>
+        <div className="flex flex-col gap-4">
+          <p role="alert" className="text-sm">
+            You're now signed in as <strong>{unexpected}</strong>. If that's not your account, sign
+            out.
+          </p>
+          <Button variant="primary" busy={signingOut} onClick={() => void signOut()}>
+            Sign out
+          </Button>
+          <Button onClick={() => void done(after)}>Continue as {unexpected}</Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  const showCode = !token || failure;
+  return (
+    <AuthShell
+      title="Sign in to Visual Diary"
+      subtitle={showCode && !failure ? "Enter the code from your sign-in email." : null}
+    >
+      {showCode ? (
+        <div className="flex flex-col gap-4">
+          {failure ? <ErrorNotice error={new Error(failure)} /> : null}
+          <CodeEntry defaultEmail={pending?.email ?? ""} onSignedIn={() => void done(after)} />
+          <Link to={paths.signIn()} className="text-center text-sm text-ink-2 underline">
+            Email me a new link
+          </Link>
+        </div>
+      ) : (
+        <Button variant="primary" busy={busy} onClick={() => void confirm()} className="w-full">
+          Sign in
+        </Button>
+      )}
+    </AuthShell>
+  );
+}
+
+export function SignUpPage() {
+  const me = useMe();
+  const { next } = useAuthSuccess();
+  if (me.data) return <Navigate to={next} replace />;
   return (
     <AuthShell
       title="Create your account"
       subtitle="Log how your sprint is going, a box at a time."
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-        <TextField label="Your name" name="name" autoComplete="name" required error={errors.name} />
-        <TextField
-          label="Work email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          error={errors.email}
-        />
-        <TextField
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          required
-          hint="At least 10 characters."
-          error={errors.password}
-        />
-        {captcha.widget}
-        {formError ? <ErrorNotice error={new Error(formError)} /> : null}
-        <Button type="submit" variant="primary" busy={busy} disabled={captcha.blocking}>
-          Create account
-        </Button>
-      </form>
+      <EmailSignIn withName />
       <p className="mt-5 text-center text-sm text-ink-2">
-        Rather not have a password?{" "}
+        Already have an account?{" "}
         <Link
           to={paths.signIn(next === "/" ? undefined : next)}
           className="font-medium text-ink underline"
         >
-          Sign in with an email link
+          Sign in
         </Link>
       </p>
-    </AuthShell>
-  );
-}
-
-export function ForgotPasswordPage() {
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const captcha = useTurnstile("password-reset");
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const parsed = emailOnly.safeParse({ email: new FormData(e.currentTarget).get("email") });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy(true);
-    const { error } = await authClient.requestPasswordReset({
-      email: parsed.data.email,
-      redirectTo: paths.resetPassword(),
-      fetchOptions: captcha.fetchOptions,
-    });
-    setBusy(false);
-    captcha.reset();
-    if (error) return setFormError(error.message ?? "Couldn't send the email");
-    setSentTo(parsed.data.email);
-  }
-
-  return (
-    <AuthShell title="Reset your password" subtitle="We'll email you a link to choose a new one.">
-      {sentTo ? (
-        <SentNotice email={sentTo} what="has an account" onBack={() => setSentTo(null)} />
-      ) : (
-        <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-          <TextField
-            label="Email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            error={errors.email}
-          />
-          {captcha.widget}
-          {formError ? <ErrorNotice error={new Error(formError)} /> : null}
-          <Button type="submit" variant="primary" busy={busy} disabled={captcha.blocking}>
-            Send reset link
-          </Button>
-        </form>
-      )}
-      <p className="mt-5 text-center text-sm text-ink-2">
-        <Link to={paths.signIn()} className="underline">
-          Back to sign in
-        </Link>
-      </p>
-    </AuthShell>
-  );
-}
-
-/** Landing page of the reset email: /reset-password?token=… (or ?error=…). */
-export function ResetPasswordPage() {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const token = params.get("token");
-  const [error, setError] = useState<string | null>(linkError(params.get("error")));
-  const [fieldError, setFieldError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!token) return;
-    const form = new FormData(e.currentTarget);
-    const parsed = newPassword.safeParse(form.get("password"));
-    if (!parsed.success) return setFieldError(parsed.error.issues[0]?.message);
-    if (form.get("confirm") !== parsed.data) return setFieldError("The passwords don't match");
-    setFieldError(undefined);
-    setBusy(true);
-    const result = await authClient.resetPassword({ newPassword: parsed.data, token });
-    setBusy(false);
-    if (result.error) return setError(result.error.message ?? "Couldn't reset your password");
-    navigate(`${paths.signIn()}?reset=1`, { replace: true });
-  }
-
-  return (
-    <AuthShell title="Choose a new password" subtitle="You'll be signed out on your other devices.">
-      {!token || error ? (
-        <div className="flex flex-col gap-4 text-center">
-          <ErrorNotice error={new Error(error ?? "This page needs the link from your email.")} />
-          <Link to={paths.forgotPassword()} className="text-sm font-medium underline">
-            Request a new link
-          </Link>
-        </div>
-      ) : (
-        <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-          <TextField
-            label="New password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            hint="At least 10 characters."
-          />
-          <TextField
-            label="Repeat it"
-            name="confirm"
-            type="password"
-            autoComplete="new-password"
-            required
-            error={fieldError}
-          />
-          <Button type="submit" variant="primary" busy={busy}>
-            Save new password
-          </Button>
-        </form>
-      )}
     </AuthShell>
   );
 }

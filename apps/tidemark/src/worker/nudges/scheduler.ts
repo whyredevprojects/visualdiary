@@ -7,14 +7,8 @@
 
 import { describeError } from "@workspace/accounts/server";
 import { and, desc, eq, gte, inArray, max } from "drizzle-orm";
-import {
-  addDays,
-  localDate,
-  monthKeyOf,
-  shiftMonth,
-  shiftWeek,
-  weekKeyOf,
-} from "../../shared/dates";
+import { addDays, localDate } from "../../shared/dates";
+import { candidateReviewPeriods } from "../../shared/periods";
 import { createDatabase, type Database } from "../db/client";
 import {
   entries,
@@ -25,6 +19,7 @@ import {
   settings,
 } from "../db/schema";
 import type { Env } from "../env";
+import { skippedThrough } from "../journal";
 import { newId } from "../lib/ids";
 import { type PushContext, sendToDevices, userSubscriptions } from "../push/send";
 import { loadVapidKeys, vapidSubject } from "../push/vapid";
@@ -58,9 +53,8 @@ export async function loadNudgeState(
   now: number,
 ): Promise<NudgeState> {
   const today = localDate(now, timeZone);
-  const week = weekKeyOf(today);
-  const month = monthKeyOf(today);
-  const [recent, last, reviewRows, log] = await Promise.all([
+  const periods = candidateReviewPeriods(today);
+  const [recent, last, reviewRows, log, skipped] = await Promise.all([
     db
       .select({ date: entries.date, type: entries.type })
       .from(entries)
@@ -77,13 +71,10 @@ export async function loadNudgeState(
       .where(
         and(
           eq(reviews.userId, userId),
-          inArray(reviews.periodKey, [
-            week,
-            shiftWeek(week, -1),
-            shiftWeek(week, -2),
-            month,
-            shiftMonth(month, -1),
-          ]),
+          inArray(
+            reviews.periodKey,
+            periods.map((p) => p.key),
+          ),
         ),
       )
       .all(),
@@ -93,11 +84,13 @@ export async function loadNudgeState(
       .where(and(eq(nudgeLog.userId, userId), gte(nudgeLog.sentAt, now - LOG_LOOKBACK_MS)))
       .orderBy(desc(nudgeLog.sentAt))
       .all(),
+    skippedThrough(db, userId, periods),
   ]);
   return {
     entryKeys: new Set(recent.map((e) => `${e.date}:${e.type}`)),
     lastEntryDate: last?.date ?? null,
     reviewKeys: new Set(reviewRows.map((r) => `${r.type}:${r.key}`)),
+    skipped,
     log: log.map((l) => ({ ...l, kind: l.kind as NudgeLogKind })),
   };
 }

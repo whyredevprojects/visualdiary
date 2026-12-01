@@ -13,7 +13,7 @@ import {
 import { LIMITS } from "../../shared/domain";
 import { entryType, saveEntrySchema } from "../../shared/schemas";
 import { type EntryRow, entries } from "../db/schema";
-import { toEntryDto } from "../dto";
+import { toEntryDto, toJottingDto } from "../dto";
 import type { AppEnv } from "../env";
 import {
   entriesBetween,
@@ -22,6 +22,7 @@ import {
   forgetEntryStatements,
   hasText,
   intentionFor,
+  jottingsBetween,
   openReviewsFor,
   parseDateParam,
   readOnly,
@@ -38,7 +39,10 @@ export const todayRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c
   const wd = parseWorkingDays(s.workingDays);
   const today = localDate(now, s.timeZone);
   const lastWorking = lastWorkingDayBefore(today, wd);
-  const rows = await entriesBetween(db, user.id, lastWorking, today);
+  const [rows, jottingRows] = await Promise.all([
+    entriesBetween(db, user.id, lastWorking, today),
+    jottingsBetween(db, user.id, today, today),
+  ]);
   const any = await db
     .select({ id: entries.id })
     .from(entries)
@@ -55,6 +59,7 @@ export const todayRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c
     lastEvening: entryOrNull(rows, lastWorking, "evening"),
     openReviews: await openReviewsFor(db, user.id, today, s.timeZone, wd, now),
     firstRun: !any,
+    jottings: jottingRows.map(toJottingDto),
   });
 });
 
@@ -75,7 +80,10 @@ export const dayRoutes = new Hono<AppEnv>()
     const wd = parseWorkingDays(s.workingDays);
     const today = localDate(Date.now(), s.timeZone);
     const lastWorking = lastWorkingDayBefore(date, wd);
-    const rows = await entriesBetween(db, user.id, lastWorking, date);
+    const [rows, jottingRows] = await Promise.all([
+      entriesBetween(db, user.id, lastWorking, date),
+      jottingsBetween(db, user.id, date, date),
+    ]);
     return c.json<DayDto>({
       date,
       editable: date <= today && isEntryEditable(date, today, LIMITS.editableDaysBack),
@@ -84,6 +92,7 @@ export const dayRoutes = new Hono<AppEnv>()
       morning: entryOrNull(rows, date, "morning"),
       evening: entryOrNull(rows, date, "evening"),
       lastEvening: entryOrNull(rows, lastWorking, "evening"),
+      jottings: jottingRows.map(toJottingDto),
     });
   })
 

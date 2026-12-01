@@ -4,7 +4,9 @@
  * survives a reload and is synced when the connection comes back.
  *
  * Drafts belong to the account that wrote them: the key carries the user id
- * (`tm-draft:u:<userId>:entry:<date>:<type>`) and so does the value. Another
+ * (`tm-draft:u:<userId>:entry:<date>:<type>`) and so does the value. A
+ * jotting saved offline is kept whole under `tm-draft:u:<userId>:jotting:<id>`
+ * (its client id) until sync.ts has created it on the server. Another
  * account signed in on the same browser never sees, pre-fills or syncs them.
  * Keys from before this scoping (`tm-draft:entry:…`, `tm-draft:review:…`)
  * can't be attributed to anyone, so they are dropped at start-up
@@ -41,6 +43,30 @@ export type LocalDraft =
       periodKey: string;
       input: SaveReviewInput;
       savedAt: number;
+    }
+  | {
+      kind: "jotting";
+      userId: string;
+      /** The client-generated id the server will keep. */
+      id: string;
+      /** Journal date and wall clock, from the settings zone (as the server would). */
+      date: string;
+      localTime: string;
+      occurredAt: number;
+      input: { text: string; private: boolean };
+      savedAt: number;
+    }
+  | {
+      /**
+       * A jotting deleted on this device while offline (or whose delete
+       * failed): sync.ts sends the DELETE. Its create may already have
+       * reached the server, so removing the local copy alone isn't enough.
+       */
+      kind: "jottingDelete";
+      userId: string;
+      id: string;
+      date: string;
+      savedAt: number;
     };
 
 const PREFIX = "tm-draft:";
@@ -54,10 +80,45 @@ export const entryDraftKey = (userId: string, date: string, type: EntryType) =>
 export const reviewDraftKey = (userId: string, periodType: PeriodType, periodKey: string) =>
   `${userDraftPrefix(userId)}review:${periodType}:${periodKey}`;
 
+export const jottingDraftKey = (userId: string, id: string) =>
+  `${userDraftPrefix(userId)}jotting:${id}`;
+export const jottingDeleteDraftKey = (userId: string, id: string) =>
+  `${userDraftPrefix(userId)}jotting-delete:${id}`;
+
 export function draftKey(draft: LocalDraft): string {
-  return draft.kind === "entry"
-    ? entryDraftKey(draft.userId, draft.date, draft.type)
-    : reviewDraftKey(draft.userId, draft.periodType, draft.periodKey);
+  switch (draft.kind) {
+    case "entry":
+      return entryDraftKey(draft.userId, draft.date, draft.type);
+    case "review":
+      return reviewDraftKey(draft.userId, draft.periodType, draft.periodKey);
+    case "jotting":
+      return jottingDraftKey(draft.userId, draft.id);
+    case "jottingDelete":
+      return jottingDeleteDraftKey(draft.userId, draft.id);
+  }
+}
+
+/** Shape checks per kind (the value came from storage, so trust nothing). */
+function wellFormed(value: LocalDraft): boolean {
+  switch (value.kind) {
+    case "entry":
+    case "review":
+      return Boolean(value.input);
+    case "jotting":
+      return (
+        typeof value.id === "string" &&
+        typeof value.date === "string" &&
+        typeof value.localTime === "string" &&
+        typeof value.occurredAt === "number" &&
+        Boolean(value.input) &&
+        typeof value.input.text === "string" &&
+        typeof value.input.private === "boolean"
+      );
+    case "jottingDelete":
+      return typeof value.id === "string" && typeof value.date === "string";
+    default:
+      return false;
+  }
 }
 
 /** The draft stored under `key`, only if it is well-formed and its owner matches the key. */
@@ -67,9 +128,10 @@ function parse(key: string, raw: string | null): LocalDraft | null {
     const value = JSON.parse(raw) as LocalDraft;
     if (
       value &&
-      (value.kind === "entry" || value.kind === "review") &&
-      value.input &&
+      typeof value === "object" &&
+      wellFormed(value) &&
       typeof value.userId === "string" &&
+      typeof value.savedAt === "number" &&
       draftKey(value) === key
     ) {
       return value;
@@ -99,15 +161,32 @@ export function createDraftStore(storage: KeyValueStore | null) {
     }
     return out;
   }
+  const listeners = new Set<() => void>();
+  let version = 0;
+  const notify = () => {
+    version++;
+    for (const listener of listeners) listener();
+  };
   return {
+    /** Called after any change made through this store (feeds useSyncExternalStore). */
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    /** Changes on every write, so snapshots can be memoised on it. */
+    version(): number {
+      return version;
+    },
     put(draft: LocalDraft): void {
       safe(() => storage?.setItem(draftKey(draft), JSON.stringify(draft)), undefined);
+      notify();
     },
     get(key: string): LocalDraft | null {
       return safe(() => parse(key, storage?.getItem(key) ?? null), null);
     },
     remove(key: string): void {
       safe(() => storage?.removeItem(key), undefined);
+      notify();
     },
     /** Removes the draft only if it hasn't been overwritten since `savedAt`. */
     removeIfUnchanged(key: string, savedAt: number): void {
@@ -130,6 +209,7 @@ export function createDraftStore(storage: KeyValueStore | null) {
       safe(() => {
         for (const key of keysWith(userDraftPrefix(userId))) storage?.removeItem(key);
       }, undefined);
+      notify();
     },
     /** Removes un-scoped drafts from before drafts carried their owner. */
     dropLegacy(): void {

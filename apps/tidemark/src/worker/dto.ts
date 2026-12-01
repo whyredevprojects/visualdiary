@@ -1,8 +1,14 @@
 /** Row → DTO mapping. DTOs never carry user ids or secrets. */
 
-import type { EntryDto, PushDeviceDto, ReviewDto, ReviewSummaryDto } from "../shared/api";
+import type {
+  EntryDto,
+  JottingDto,
+  PushDeviceDto,
+  ReviewDto,
+  ReviewSummaryDto,
+} from "../shared/api";
 import { periodLabel } from "../shared/periods";
-import type { EntryRow, PushSubscriptionRow, ReviewRow } from "./db/schema";
+import type { EntryRow, JottingRow, PushSubscriptionRow, ReviewRow } from "./db/schema";
 
 export function toEntryDto(row: EntryRow): EntryDto {
   return {
@@ -71,5 +77,18 @@ export function toPushDeviceDto(row: PushSubscriptionRow): PushDeviceDto {
     label: row.label,
     createdAt: row.createdAt,
     lastSuccessAt: row.lastSuccessAt,
+  };
+}
+
+export function toJottingDto(row: JottingRow): JottingDto {
+  return {
+    id: row.id,
+    date: row.date,
+    localTime: row.localTime,
+    occurredAt: row.occurredAt,
+    text: row.text,
+    private: row.private,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }

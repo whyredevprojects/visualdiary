@@ -28,68 +28,61 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-function layout(
-  productName: string,
-  heading: string,
-  body: string,
-  action: { label: string; url: string },
-  footnote: string,
-): string {
-  const url = escapeHtml(action.url);
-  return `<!doctype html>
+/** "123456" → "123 456": easier to read and copy by eye. */
+function groupCode(code: string): string {
+  return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+}
+
+/**
+ * The sign-in email: one message carrying both a magic link and a 6-digit
+ * code, so people can either click the link (on this device) or type the
+ * code into the open sign-in page (handy when the email is on a phone).
+ *
+ * The code is deliberately not in the subject line, where it would show in
+ * lock-screen notifications. No display name in the greeting either: a name
+ * is whatever whoever first used the address typed, so it could carry
+ * phishing text into a genuine email from our sender.
+ *
+ * `code` is null while the address is locked out of codes (too many wrong
+ * guesses); the email then carries only the link.
+ */
+export function signInEmail(
+  branding: Branding,
+  to: string,
+  url: string,
+  code: string | null,
+): Email {
+  const product = branding.productName;
+  const footnote = `The ${code ? "link and code expire" : "link expires"} in 15 minutes and ${code ? "work" : "works"} once. If you didn't ask for this, ignore this email.${accountNote(branding)}`;
+  const safeProduct = escapeHtml(product);
+  const safeUrl = escapeHtml(url);
+  const intro = code
+    ? `<p style="margin:0 0 16px;line-height:1.5;color:#52514e">Click the button below, or enter this code in ${safeProduct}:</p>
+          <p style="margin:0 0 24px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:4px">${escapeHtml(groupCode(code))}</p>`
+    : `<p style="margin:0 0 24px;line-height:1.5;color:#52514e">Click the button below to sign in. (There's no code this time: too many wrong codes were entered for this address recently.)</p>`;
+  const html = `<!doctype html>
 <html><body style="margin:0;background:#f7f6f3;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0b0b0b">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px">
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fcfcfb;border:1px solid #e1dfd9;border-radius:16px;padding:32px">
         <tr><td>
-          <p style="margin:0 0 24px;font-weight:600">${escapeHtml(productName)}</p>
-          <h1 style="margin:0 0 12px;font-size:20px">${escapeHtml(heading)}</h1>
-          <p style="margin:0 0 24px;line-height:1.5;color:#52514e">${body}</p>
-          <p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:#1a1a19;color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">${escapeHtml(action.label)}</a></p>
-          <p style="margin:0 0 8px;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${url}</span></p>
+          <p style="margin:0 0 24px;font-weight:600">${safeProduct}</p>
+          <h1 style="margin:0 0 12px;font-size:20px">Sign in to ${safeProduct}</h1>
+          ${intro}
+          <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:#1a1a19;color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Sign in</a></p>
+          <p style="margin:0 0 8px;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>
           <p style="margin:16px 0 0;font-size:12px;color:#77756f">${escapeHtml(footnote)}</p>
         </td></tr>
       </table>
     </td></tr>
   </table>
 </body></html>`;
-}
-
-/**
- * No display name in the greeting: a password account's name is whatever
- * whoever registered the address typed, so it could carry phishing text
- * into a genuine email from our sender.
- */
-export function passwordResetEmail(branding: Branding, to: string, url: string): Email {
-  const product = branding.productName;
-  const footnote = `The link expires in 1 hour. If you didn't ask for this, you can ignore this email; your password stays the same.${accountNote(branding)}`;
   return {
     to,
-    subject: `Reset your ${product} password`,
-    html: layout(
-      product,
-      "Reset your password",
-      "Someone (hopefully you) asked to reset the password for this account.",
-      { label: "Choose a new password", url },
-      footnote,
-    ),
-    text: `Reset your ${product} password here:\n${url}\n\n${footnote}\n`,
-  };
-}
-
-export function magicLinkEmail(branding: Branding, to: string, url: string): Email {
-  const product = branding.productName;
-  const footnote = `The link expires in 15 minutes and works once. If you didn't ask for it, you can ignore this email.${accountNote(branding)}`;
-  return {
-    to,
-    subject: `Your ${product} sign-in link`,
-    html: layout(
-      product,
-      `Sign in to ${product}`,
-      "Click the button below to sign in. No password needed.",
-      { label: "Sign in", url },
-      footnote,
-    ),
-    text: `Sign in to ${product}:\n${url}\n\n${footnote}\n`,
+    subject: `Sign in to ${product}`,
+    html,
+    text: code
+      ? `Sign in to ${product}: click the link, or enter this code.\n\nLink: ${url}\nCode: ${code}\n\n${footnote}\n`
+      : `Sign in to ${product}: click the link. (There's no code this time: too many wrong codes were entered for this address recently.)\n\nLink: ${url}\n\n${footnote}\n`,
   };
 }

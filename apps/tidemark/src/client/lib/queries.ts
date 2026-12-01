@@ -15,12 +15,15 @@ import type {
   EntryDto,
   ExperimentDto,
   InsightsDto,
+  JottingDto,
+  JottingSavedDto,
   MeDto,
   PublicConfigDto,
   PushDeviceDto,
   ReviewDetailDto,
   ReviewDto,
   ReviewSummaryDto,
+  SearchResultDto,
   SettingsDto,
   TodayDto,
 } from "../../shared/api";
@@ -28,6 +31,7 @@ import type { EntryType, PeriodType } from "../../shared/domain";
 import type {
   AcceptExperimentInput,
   CheckinInput,
+  CreateJottingInput,
   PushSubscribeInput,
   RequestCoachNoteInput,
   SaveEntryInput,
@@ -35,6 +39,7 @@ import type {
   TalkToResponseInput,
   UpdateCoachSettingsInput,
   UpdateExperimentInput,
+  UpdateJottingInput,
   UpdateSettingsInput,
 } from "../../shared/schemas";
 import { ApiError, api } from "./api";
@@ -45,6 +50,7 @@ export const keys = {
   today: ["today"] as const,
   day: (date: string) => ["day", date] as const,
   entries: (from: string, to: string) => ["entries", from, to] as const,
+  jottings: (from: string, to: string) => ["jottings", from, to] as const,
   search: (q: string) => ["search", q] as const,
   reviews: (type: PeriodType) => ["reviews", type] as const,
   review: (type: PeriodType, key: string) => ["review", type, key] as const,
@@ -155,7 +161,8 @@ export function useEntries(from: string, to: string) {
 export function useSearch(q: string) {
   return useQuery({
     queryKey: keys.search(q),
-    queryFn: () => api<EntryDto[]>("GET", `/entries/search?q=${encodeURIComponent(q)}`),
+    // Entries and jottings (GET /entries/search stays entries-only).
+    queryFn: () => api<SearchResultDto[]>("GET", `/search?q=${encodeURIComponent(q)}`),
     enabled: q.trim().length >= 2,
     staleTime: 30_000,
   });
@@ -191,6 +198,114 @@ export function useDeleteEntry() {
   });
 }
 
+/* ── Jottings ─────────────────────────────────────────────────────────── */
+
+export function useJottings(from: string, to: string) {
+  return useQuery({
+    queryKey: keys.jottings(from, to),
+    queryFn: () =>
+      api<JottingDto[]>(
+        "GET",
+        `/jottings?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      ),
+  });
+}
+
+/** Create-if-absent: replaying the same id returns the stored jotting. */
+export function putJotting(id: string, input: CreateJottingInput) {
+  return api<JottingSavedDto>("PUT", `/jottings/${id}`, input);
+}
+
+export function patchJotting(id: string, input: UpdateJottingInput) {
+  return api<JottingSavedDto>("PATCH", `/jottings/${id}`, input);
+}
+
+/**
+ * Creates a jotting under its client id. If the id was already created (an
+ * earlier try landed but its response was lost) with other text or privacy,
+ * since edited here, the server copy is brought up to date with one PATCH.
+ */
+export async function createJotting(
+  id: string,
+  input: { text: string; private: boolean; occurredAt?: number },
+): Promise<JottingSavedDto> {
+  const saved = await putJotting(id, input);
+  const { jotting } = saved;
+  if (jotting.text === input.text.trim() && jotting.private === input.private) return saved;
+  try {
+    return await patchJotting(id, { text: input.text, private: input.private });
+  } catch (error) {
+    // Out of the editing window by now: keep what the server has.
+    if (error instanceof ApiError && error.code === "jotting_too_old") return saved;
+    throw error;
+  }
+}
+
+export function deleteJotting(id: string) {
+  return api<void>("DELETE", `/jottings/${id}`);
+}
+
+function upsertJotting(list: readonly JottingDto[], j: JottingDto): JottingDto[] {
+  return [...list.filter((x) => x.id !== j.id), j].sort((a, b) => a.occurredAt - b.occurredAt);
+}
+
+/**
+ * After a jotting is saved, edited or deleted: write it into Today and its
+ * day (only when Today still shows that date: a tab left open across 04:00
+ * would otherwise show it on the wrong day), and mark what lists or was
+ * built from jottings stale.
+ */
+export function invalidateAfterJotting(
+  qc: QueryClient,
+  j: JottingDto | { id: string; date: string },
+  removed = false,
+) {
+  const apply = (list: readonly JottingDto[]) =>
+    removed || !("text" in j) ? list.filter((x) => x.id !== j.id) : upsertJotting(list, j);
+  const today = qc.getQueryData<TodayDto>(keys.today);
+  if (today && today.date === j.date) {
+    qc.setQueryData<TodayDto>(keys.today, { ...today, jottings: apply(today.jottings) });
+  } else {
+    void qc.invalidateQueries({ queryKey: keys.today });
+  }
+  qc.setQueryData<DayDto>(keys.day(j.date), (day) =>
+    day ? { ...day, jottings: apply(day.jottings) } : day,
+  );
+  void qc.invalidateQueries({ queryKey: ["jottings"] });
+  void qc.invalidateQueries({ queryKey: ["search"] });
+  void qc.invalidateQueries({ queryKey: ["review"] });
+  void qc.invalidateQueries({ queryKey: ["coach-notes"] });
+}
+
+export function useSaveJotting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string; text: string; private: boolean }) =>
+      createJotting(id, input),
+    // Fail at once when offline (not pause), so the composer can keep it on the device.
+    networkMode: "always",
+    onSuccess: (saved) => invalidateAfterJotting(qc, saved.jotting),
+  });
+}
+
+export function usePatchJotting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: UpdateJottingInput & { id: string }) => patchJotting(id, input),
+    networkMode: "always",
+    onSuccess: (saved) => invalidateAfterJotting(qc, saved.jotting),
+  });
+}
+
+export function useDeleteJotting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (j: { id: string; date: string }) => deleteJotting(j.id),
+    networkMode: "always",
+    onSuccess: (_v, j) => invalidateAfterJotting(qc, j, true),
+  });
+}
+
 /* ── Reviews ──────────────────────────────────────────────────────────── */
 
 export function useReviews(type: PeriodType, enabled = true) {
@@ -217,6 +332,22 @@ export function invalidateAfterReview(qc: QueryClient, review: ReviewDto) {
     detail ? { ...detail, review } : detail,
   );
   void qc.invalidateQueries({ queryKey: keys.reviews(review.periodType) });
+  void qc.invalidateQueries({ queryKey: keys.today });
+}
+
+/**
+ * Skip one period's review from Today ("not this one"), or undo that. The
+ * caller refreshes Today (refreshToday) once it has put its own line or
+ * card in place, so the card never blinks out in between.
+ */
+export function useSkipReview() {
+  return useMutation({
+    mutationFn: ({ type, key, skip }: { type: PeriodType; key: string; skip: boolean }) =>
+      api<void>(skip ? "PUT" : "DELETE", `/reviews/${type}/${key}/skip`),
+  });
+}
+
+export function refreshToday(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: keys.today });
 }
 

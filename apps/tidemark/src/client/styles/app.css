@@ -692,6 +692,141 @@ wa-card.tm-primary-card {
   padding-block: var(--wa-space-3xl);
 }
 
+/* ── Jottings ─────────────────────────────────────────────────────────── */
+
+.tm-jot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tm-jot-list:empty {
+  display: none;
+}
+
+.tm-jot-row {
+  display: grid;
+  grid-template-columns: 4rem 1fr auto;
+  gap: var(--wa-space-s);
+  align-items: start;
+  padding-block: var(--wa-space-xs);
+  border-bottom: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.tm-jot-row:last-child {
+  border-bottom: none;
+}
+
+.tm-jot-row-compact {
+  grid-template-columns: 3.5rem 1fr;
+  padding-block: var(--wa-space-2xs);
+}
+
+.tm-jot-time {
+  font-variant-numeric: tabular-nums;
+  /* Sit on the first line of the (larger) text beside it. */
+  padding-top: 0.2em;
+}
+
+.tm-jot-body {
+  min-width: 0;
+}
+
+.tm-jot-text {
+  margin: 0;
+  font-family: var(--tm-font-prompt);
+  font-size: var(--wa-font-size-m);
+  line-height: var(--wa-line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tm-jot-row-compact .tm-jot-text {
+  font-size: var(--wa-font-size-s);
+}
+
+.tm-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tm-jot-meta,
+.tm-jot-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+}
+
+/* At least 44px to tap. */
+.tm-jot-action {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.tm-jot-trigger-row .tm-status {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.tm-jot-dialog {
+  --width: min(32rem, calc(100vw - 2rem));
+}
+
+.tm-jot-field::part(textarea) {
+  font-family: var(--tm-font-prompt);
+  font-size: var(--tm-answer-size);
+  max-height: 50dvh;
+  overflow-y: auto;
+}
+
+.tm-jot-empty {
+  margin: 0;
+  color: var(--wa-color-text-quiet);
+}
+
+.tm-jot-saved {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+  color: var(--wa-color-text-quiet);
+}
+
+.tm-jot-quote {
+  margin: 0;
+  padding-inline-start: var(--wa-space-m);
+  border-inline-start: 0.1875rem solid var(--wa-color-surface-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tm-jot-count-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  align-self: flex-start;
+}
+
+.tm-preread-jots {
+  font-family: var(--tm-font-prompt);
+  overflow-wrap: anywhere;
+}
+
+.tm-earlier-jots .tm-jot-list {
+  margin-block: calc(-1 * var(--wa-space-2xs));
+}
+
+/* Phones: pin the dialog to the top so the keyboard never covers Save. */
+@media (max-width: 599px) {
+  .tm-jot-dialog::part(dialog) {
+    margin-block: max(1rem, env(safe-area-inset-top)) auto;
+  }
+}
+
 /* ── States ───────────────────────────────────────────────────────────── */
 
 .tm-empty {
@@ -1160,6 +1295,14 @@ wa-card.tm-coach {
 .tm-sent-icon {
   font-size: 2rem;
   color: var(--wa-color-brand-on-quiet);
+}
+
+/* The 6-digit sign-in code: large, monospaced and spaced like the email's. */
+.tm-code-input::part(input) {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xl);
+  letter-spacing: 0.4em;
+  text-align: center;
 }
 
 .tm-turnstile {

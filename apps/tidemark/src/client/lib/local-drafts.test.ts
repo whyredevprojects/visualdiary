@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   createDraftStore,
   entryDraftKey,
+  jottingDeleteDraftKey,
+  jottingDraftKey,
   type KeyValueStore,
   type LocalDraft,
   localWins,
@@ -135,6 +137,95 @@ describe("drafts on a shared browser", () => {
     // …and removed.
     store.dropLegacy();
     expect(storage.keys()).toEqual(["tm-draft:u:user_alice:entry:2026-11-30:evening"]);
+  });
+});
+
+describe("jotting drafts", () => {
+  const ID = "6f1b8d2e-6a43-4a43-9b1e-2f0c9d8e7a61";
+  const jotting = (userId: string, savedAt = 10): LocalDraft => ({
+    kind: "jotting",
+    userId,
+    id: ID,
+    date: "2026-11-30",
+    localTime: "14:05",
+    occurredAt: Date.parse("2026-11-30T14:05:00Z"),
+    input: { text: "Felt good after the demo", private: false },
+    savedAt,
+  });
+
+  it("round-trips under a per-user, per-id key", () => {
+    const storage = memoryStorage();
+    const store = createDraftStore(storage);
+    store.put(jotting(ALICE));
+    store.put(entry(ALICE));
+    expect(storage.keys()).toContain(`tm-draft:u:user_alice:jotting:${ID}`);
+    expect(store.get(jottingDraftKey(ALICE, ID))).toEqual(jotting(ALICE));
+    expect(
+      store
+        .all(ALICE)
+        .map((d) => d.kind)
+        .sort(),
+    ).toEqual(["entry", "jotting"]);
+  });
+
+  it("ignores a jotting draft under another user's key, or without an id", () => {
+    const storage = memoryStorage();
+    storage.setItem(jottingDraftKey(BOB, ID), JSON.stringify(jotting(ALICE)));
+    const { id: _id, ...noId } = jotting(BOB) as Extract<LocalDraft, { kind: "jotting" }>;
+    storage.setItem(jottingDraftKey(BOB, "x"), JSON.stringify({ ...noId }));
+    const store = createDraftStore(storage);
+    expect(store.all(BOB)).toEqual([]);
+    expect(store.all(ALICE)).toEqual([]);
+  });
+
+  it("keeps a pending delete under its own key", () => {
+    const storage = memoryStorage();
+    const store = createDraftStore(storage);
+    const del: LocalDraft = {
+      kind: "jottingDelete",
+      userId: ALICE,
+      id: ID,
+      date: "2026-11-30",
+      savedAt: 3,
+    };
+    store.put(del);
+    expect(storage.keys()).toEqual([`tm-draft:u:user_alice:jotting-delete:${ID}`]);
+    expect(store.get(jottingDeleteDraftKey(ALICE, ID))).toEqual(del);
+    expect(store.all(ALICE)).toEqual([del]);
+  });
+
+  it("ignores malformed jotting drafts", () => {
+    const storage = memoryStorage();
+    const good = jotting(ALICE) as Extract<LocalDraft, { kind: "jotting" }>;
+    const key = jottingDraftKey(ALICE, ID);
+    for (const bad of [
+      { ...good, input: { text: 42, private: false } },
+      { ...good, input: null },
+      { ...good, date: null },
+      { ...good, savedAt: "later" },
+    ]) {
+      storage.setItem(key, JSON.stringify(bad));
+      expect(createDraftStore(storage).get(key)).toBeNull();
+    }
+    storage.setItem(key, JSON.stringify(good));
+    expect(createDraftStore(storage).get(key)).toEqual(good);
+  });
+
+  it("tells subscribers about every change", () => {
+    const store = createDraftStore(memoryStorage());
+    let calls = 0;
+    const off = store.subscribe(() => calls++);
+    const before = store.version();
+    store.put(jotting(ALICE));
+    store.removeIfUnchanged(jottingDraftKey(ALICE, ID), 10);
+    store.put(jotting(ALICE));
+    store.remove(jottingDraftKey(ALICE, ID));
+    store.removeAll(ALICE);
+    expect(calls).toBe(5);
+    expect(store.version()).toBe(before + 5);
+    off();
+    store.put(jotting(ALICE));
+    expect(calls).toBe(5);
   });
 });
 

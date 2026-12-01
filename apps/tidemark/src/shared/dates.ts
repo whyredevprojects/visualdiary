@@ -233,6 +233,12 @@ export function localMinutes(instant: number, timeZone: string): number {
   return p.hour * 60 + p.minute;
 }
 
+/** Wall-clock "HH:MM" at `instant` in `timeZone` (not rolled over). */
+export function localClock(instant: number, timeZone: string): string {
+  const p = zonedParts(instant, timeZone);
+  return `${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
 /** When journal day `date` begins: 04:00 local. */
 export function dayStart(date: LocalDate, timeZone: string): number {
   return zonedTimeToUtc(date, `${pad2(DAY_ROLLOVER_HOUR)}:00`, timeZone);

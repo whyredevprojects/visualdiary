@@ -23,7 +23,7 @@
       "migrations_dir": "migrations"
     },
     {
-      // The shared identity database (users, sessions, passwords) that every
+      // The shared identity database (users, sessions, sign-in codes) that every
       // product binds, so one account works everywhere. Its migrations are
       // owned by apps/sprint-diary; Tidemark never migrates it remotely.
       "binding": "ACCOUNTS_DB",
@@ -34,9 +34,9 @@
   ],
   "ratelimits": [
     {
-      // Throttles password checks and email-sending auth requests per IP.
-      // Same namespace as Sprint Diary's on purpose: the account is shared,
-      // so guessing its password gets one budget across every product.
+      // Throttles sign-in requests (sending the email, checking a code) per
+      // IP. Same namespace as Sprint Diary's on purpose: the account is
+      // shared, so guessing its code gets one budget across every product.
       "name": "AUTH_RATE_LIMITER",
       "namespace_id": "1001",
       "simple": { "limit": 20, "period": 60 }

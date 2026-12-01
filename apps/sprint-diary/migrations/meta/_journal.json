@@ -15,6 +15,13 @@
       "when": 1793638424856,
       "tag": "0001_links_pair_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796081100309,
+      "tag": "0002_passwordless",
+      "breakpoints": true
     }
   ]
 }

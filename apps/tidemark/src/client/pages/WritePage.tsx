@@ -4,9 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { DayDto, EntryDto } from "../../shared/api";
+import { localDate } from "../../shared/dates";
 import { ENTRY_TYPES, type EntryType, INTENTION_OUTCOMES, LIMITS } from "../../shared/domain";
 import { CoachSlot } from "../components/coach";
 import { EntryAnswers, StonePicker, TypeLabel } from "../components/entries";
+import { EarlierJottings } from "../components/jottings";
 import { FocusLayout } from "../components/Shell";
 import { StepDots } from "../components/StepDots";
 import { Chips, LoadError, SkeletonCards } from "../components/ui";
@@ -256,6 +258,13 @@ function WriteFlow({
   return (
     <FocusLayout label={label} closeTo={closeTo}>
       <div className="tm-write-column">
+        {type === "evening" ? (
+          <EarlierJottings
+            jottings={day.jottings}
+            date={day.date}
+            today={localDate(Date.now(), me.settings.timeZone)}
+          />
+        ) : null}
         <StepDots count={steps.length} current={index} />
         <div className="tm-step tm-fade-in" key={index}>
           <StepView step={step} draft={draft} update={update} onSubmit={goNext} />
@@ -479,6 +488,7 @@ function Completion({
   const workingDays = me.settings.workingDays;
   const lastWorkingDay = Math.max(...workingDays, 0);
   const line = completionLine(type, {
+    // Skipped reviews aren't in openReviews, so they aren't mentioned.
     weekReviewOpen:
       today.data?.openReviews.some((r) => r.periodType === "week" && r.status !== "done") ?? false,
     isLastWorkingDayOfWeek: isoWeekday(day.date) === lastWorkingDay,

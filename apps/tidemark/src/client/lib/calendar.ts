@@ -2,7 +2,7 @@
  * Journal calendar and Insights grids. Pure: unit-tested in calendar.test.ts.
  */
 
-import type { EntryDto, InsightsDto } from "../../shared/api";
+import type { EntryDto, InsightsDto, JottingDto } from "../../shared/api";
 import { addDays, isoWeekday, monthRange, startOfWeek } from "./dates";
 
 export interface CalendarCell {
@@ -54,19 +54,31 @@ export function summariseDays(entries: readonly EntryDto[]): Map<string, DaySumm
   return map;
 }
 
-/** Entries grouped by date, newest date first; morning before evening. */
-export function timeline(entries: readonly EntryDto[]): { date: string; entries: EntryDto[] }[] {
+/**
+ * Entries grouped by date, newest date first; morning before evening. Each
+ * date carries its jotting count; a date with only jottings is a group too.
+ */
+export function timeline(
+  entries: readonly EntryDto[],
+  jottings: readonly JottingDto[] = [],
+): { date: string; entries: EntryDto[]; jottingCount: number }[] {
   const byDate = new Map<string, EntryDto[]>();
   for (const entry of entries) {
     const list = byDate.get(entry.date) ?? [];
     list.push(entry);
     byDate.set(entry.date, list);
   }
+  const counts = new Map<string, number>();
+  for (const j of jottings) {
+    counts.set(j.date, (counts.get(j.date) ?? 0) + 1);
+    if (!byDate.has(j.date)) byDate.set(j.date, []);
+  }
   return [...byDate.entries()]
     .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
     .map(([date, list]) => ({
       date,
       entries: list.sort((a, b) => (a.type === b.type ? 0 : a.type === "morning" ? -1 : 1)),
+      jottingCount: counts.get(date) ?? 0,
     }));
 }
 

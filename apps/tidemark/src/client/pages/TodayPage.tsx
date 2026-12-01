@@ -1,12 +1,24 @@
+import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { EntryDto, OpenReviewDto, TodayDto } from "../../shared/api";
-import type { EntryType } from "../../shared/domain";
+import type { EntryType, PeriodType, Weekday } from "../../shared/domain";
+import { reviewOpenDate, reviewWindow, shiftPeriod } from "../../shared/periods";
 import { TYPE_META, TypeLabel } from "../components/entries";
+import { JottingsToday } from "../components/jottings";
 import { deviceTimeZone } from "../components/RequireAuth";
 import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
 import { useLocalFlag } from "../hooks/useLocalFlag";
 import { formatLongDate, formatMonth, formatWeekTitle, greeting, isoWeekday } from "../lib/dates";
-import { useMeData, useToday, useUpdateSettings } from "../lib/queries";
+import {
+  refreshToday,
+  useMeData,
+  useSkipReview,
+  useToday,
+  useUpdateSettings,
+} from "../lib/queries";
+import { showToast } from "../lib/toast";
 import { entryState, hourInZone, primaryEntry } from "../lib/today";
 import { paths } from "../paths";
 
@@ -145,10 +157,70 @@ function EntryCardToday({
   );
 }
 
-function ReviewCard({ review }: { review: OpenReviewDto }) {
+/** The card's own title: "Week 48 · 23–29 Nov" / "November 2026". */
+const reviewTitle = (r: OpenReviewDto) =>
+  r.periodType === "week" ? formatWeekTitle(r.periodKey) : formatMonth(r.periodKey);
+
+/**
+ * When the review after a skipped one turns up. The card on Today may be
+ * last week's (or month's), so this says when the next period opens rather
+ * than assuming "next week".
+ */
+function nextReviewSentence(
+  review: OpenReviewDto,
+  today: string,
+  timeZone: string,
+  workingDays: readonly Weekday[],
+): string {
+  const type = review.periodType;
+  const next = shiftPeriod(type, review.periodKey, 1);
+  if (reviewWindow(type, next, timeZone, workingDays, Date.now()).state !== "not_open") {
+    return "The next one is already open.";
+  }
+  const opens = reviewOpenDate(type, next, workingDays);
+  if (opens <= today) return "The next one opens today at noon.";
+  return `The next one opens ${formatLongDate(opens, today.slice(0, 4))}.`;
+}
+
+function ReviewCard({
+  review,
+  focusSkip,
+  onSkipped,
+}: {
+  review: OpenReviewDto;
+  /** Moves focus to the Skip button, e.g. after Undo brought the card back. */
+  focusSkip: boolean;
+  /** Called once the skip has saved. */
+  onSkipped: () => void;
+}) {
   const navigate = useNavigate();
-  const isWeek = review.periodType === "week";
-  const title = isWeek ? formatWeekTitle(review.periodKey) : formatMonth(review.periodKey);
+  const skip = useSkipReview();
+  const skipButton = useRef<WaButton>(null);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    const el = skipButton.current;
+    // wa-button forwards focus to its inner <button>, which exists only once rendered.
+    if (focusSkip && el) void el.updateComplete.then(() => el.focus());
+  }, [focusSkip]);
+  const type = review.periodType;
+  const isWeek = type === "week";
+  const title = reviewTitle(review);
+
+  // Not optimistic: the card stays put if the save fails.
+  const skipThis = async () => {
+    if (busy.current) return; // a double click sends one request
+    busy.current = true;
+    try {
+      await skip.mutateAsync({ type, key: review.periodKey, skip: true });
+      onSkipped();
+    } catch {
+      showToast("Couldn't skip that just now.");
+    } finally {
+      busy.current = false;
+    }
+  };
+
   return (
     <wa-card
       appearance="outlined"
@@ -156,7 +228,23 @@ function ReviewCard({ review }: { review: OpenReviewDto }) {
     >
       <div className="wa-stack wa-gap-m">
         <div className="wa-stack wa-gap-2xs">
-          <TypeLabel type={review.periodType} />
+          <div className="wa-split wa-align-items-center">
+            <TypeLabel type={type} />
+            <wa-button
+              ref={(el: WaButton | null) => {
+                skipButton.current = el;
+              }}
+              size="s"
+              appearance="plain"
+              variant="neutral"
+              loading={skip.isPending}
+              onClick={() => void skipThis()}
+            >
+              <wa-icon slot="start" name="forward"></wa-icon>
+              Skip
+              <span className="wa-visually-hidden"> the review of {title}</span>
+            </wa-button>
+          </div>
           <h2 className="wa-heading-m">{title}</h2>
           <p>
             {review.status === "draft"
@@ -170,7 +258,7 @@ function ReviewCard({ review }: { review: OpenReviewDto }) {
           <wa-button
             appearance="outlined"
             variant="neutral"
-            onClick={() => navigate(paths.review(review.periodType, review.periodKey))}
+            onClick={() => navigate(paths.review(type, review.periodKey))}
           >
             {review.status === "draft"
               ? "Continue"
@@ -185,9 +273,71 @@ function ReviewCard({ review }: { review: OpenReviewDto }) {
   );
 }
 
+/** Stands in for a review card the user just skipped, with Undo. */
+function ReviewSkippedLine({
+  review,
+  today,
+  onRestored,
+}: {
+  review: OpenReviewDto;
+  /** Today's journal date. */
+  today: string;
+  onRestored: () => void;
+}) {
+  const { settings } = useMeData();
+  const ref = useRef<HTMLDivElement>(null);
+  const skip = useSkipReview();
+  const busy = useRef(false);
+  const type = review.periodType;
+
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+
+  const undo = async () => {
+    if (busy.current) return; // a double click sends one request
+    busy.current = true;
+    try {
+      await skip.mutateAsync({ type, key: review.periodKey, skip: false });
+      onRestored();
+    } catch {
+      showToast("Couldn't undo that just now.");
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  return (
+    // Focused when it appears, which announces it: no live region as well.
+    <div ref={ref} className="tm-done-line" tabIndex={-1}>
+      <wa-icon name="forward"></wa-icon>
+      <span>
+        Skipped the review of {reviewTitle(review)}.{" "}
+        {nextReviewSentence(review, today, settings.timeZone, settings.workingDays)}
+      </span>
+      <wa-button
+        size="s"
+        appearance="plain"
+        variant="neutral"
+        loading={skip.isPending}
+        onClick={() => void undo()}
+      >
+        Undo
+      </wa-button>
+    </div>
+  );
+}
+
 export function TodayPage() {
   const { settings } = useMeData();
   const today = useToday();
+  const qc = useQueryClient();
+  // Reviews skipped during this visit: their place shows a line with Undo
+  // (the skip itself lives on the server, which leaves them out of Today).
+  const [skippedHere, setSkippedHere] = useState<Partial<Record<PeriodType, OpenReviewDto>>>({});
+  // The review Undo just brought back: its Skip button takes focus, and it
+  // shows from here until Today's data has caught up.
+  const [restored, setRestored] = useState<{ review: OpenReviewDto; stamp: number } | null>(null);
   const hour = hourInZone(new Date(), settings.timeZone);
 
   if (today.isPending) {
@@ -214,9 +364,17 @@ export function TodayPage() {
   const secondary: EntryType | null =
     primary === null ? null : primary === "morning" ? "evening" : "morning";
   // The newest open review of each kind is enough; older ones live in the Journal.
-  const reviews = (["week", "month"] as const)
-    .map((type) => t.openReviews.find((r) => r.periodType === type && r.status !== "done"))
-    .filter((r): r is OpenReviewDto => r !== undefined);
+  // Skipped ones aren't in openReviews at all.
+  const reviews = (["week", "month"] as const).flatMap((type) => {
+    const skipped = skippedHere[type];
+    if (skipped) return [{ review: skipped, skipped: true }];
+    const open =
+      t.openReviews.find((r) => r.periodType === type && r.status !== "done") ??
+      (restored?.review.periodType === type && restored.stamp === today.dataUpdatedAt
+        ? restored.review
+        : undefined);
+    return open ? [{ review: open, skipped: false }] : [];
+  });
   // "The week's last entry" only on the week's last working day (as on the
   // completion screen): last week's review stays open well into this week.
   const weekLastEntry =
@@ -228,6 +386,7 @@ export function TodayPage() {
       <PageHeader eyebrow={formatLongDate(t.date)} title={greeting(hour)} />
       <Notices today={t} />
       <IntentionStrip today={t} />
+      <JottingsToday today={t} />
       {primary === null ? (
         <div className="tm-all-done wa-stack wa-gap-s">
           <p className="tm-prompt tm-prompt-s">
@@ -256,9 +415,34 @@ export function TodayPage() {
       )}
       {reviews.length > 0 ? (
         <div className="wa-stack wa-gap-l">
-          {reviews.map((r) => (
-            <ReviewCard key={`${r.periodType}-${r.periodKey}`} review={r} />
-          ))}
+          {reviews.map(({ review: r, skipped }) => {
+            const type = r.periodType;
+            return skipped ? (
+              <ReviewSkippedLine
+                key={`${type}-skipped`}
+                review={r}
+                today={t.date}
+                onRestored={() => {
+                  setRestored({ review: r, stamp: today.dataUpdatedAt });
+                  setSkippedHere(({ [type]: _, ...rest }) => rest);
+                  refreshToday(qc);
+                }}
+              />
+            ) : (
+              <ReviewCard
+                key={`${type}-${r.periodKey}`}
+                review={r}
+                focusSkip={
+                  restored?.review.periodType === type && restored.review.periodKey === r.periodKey
+                }
+                onSkipped={() => {
+                  setRestored(null);
+                  setSkippedHere((h) => ({ ...h, [type]: r }));
+                  refreshToday(qc);
+                }}
+              />
+            );
+          })}
         </div>
       ) : null}
     </div>

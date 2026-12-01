@@ -1,46 +1,35 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { safeNext } from "@workspace/accounts/client";
+import {
+  confirmSignInLink,
+  forgetLinkToken,
+  forgetPendingSignIn,
+  readPendingSignIn,
+  rememberPendingSignIn,
+  safeNext,
+  signInCodeErrorMessage,
+  takeLinkToken,
+} from "@workspace/accounts/client";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { z } from "zod";
 import { Wordmark } from "../components/Shell";
-import { useTurnstile } from "../hooks/useTurnstile";
+import { type TurnstileState, useTurnstile } from "../hooks/useTurnstile";
 import { authClient } from "../lib/auth-client";
 import { keys, useMe } from "../lib/queries";
 import { paths } from "../paths";
 
-const PASSWORD_MIN = 10;
-const PASSWORD_MAX = 200;
-const email = z.email("Enter a valid email address").max(254);
-const emailOnly = z.object({ email });
-const loginSchema = z.object({
+const email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address").max(254));
+const signInSchema = z.object({
   email,
-  password: z.string().min(1, "Enter your password").max(PASSWORD_MAX),
+  name: z.string().trim().max(80, "Use at most 80 characters").optional(),
 });
-const newPassword = z
-  .string()
-  .min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters`)
-  .max(PASSWORD_MAX);
-const signupSchema = z.object({
-  name: z.string().trim().min(1, "Tell us what to call you").max(80),
-  email,
-  password: newPassword,
-});
+const codeSchema = z.string().regex(/^\d{6}$/, "Enter the 6-digit code from the email");
 
 function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
   const errors: Record<string, string> = {};
   for (const issue of issues) errors[String(issue.path[0])] ??= issue.message;
   return errors;
 }
-
-/** Messages for the `?error=` codes better-auth appends to redirect URLs. */
-const LINK_ERRORS: Record<string, string> = {
-  INVALID_TOKEN: "That link is invalid or has already been used.",
-  EXPIRED_TOKEN: "That link has expired.",
-  ATTEMPTS_EXCEEDED: "That link has already been used.",
-};
-const linkError = (code: string | null) =>
-  code ? (LINK_ERRORS[code] ?? "That link didn't work.") : null;
 
 const SHARED_ACCOUNT = "Use your Yehudar Development account — the same one as Sprint Diary.";
 
@@ -77,33 +66,145 @@ function useAuthSuccess() {
   const next = raw === "/" ? paths.today() : raw;
   return {
     next,
-    async done() {
+    /** After signing in: fresh caches, then `to` (default: the `next` param). */
+    async done(to: string = next) {
+      forgetPendingSignIn();
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] });
       await queryClient.invalidateQueries({ queryKey: keys.me });
-      navigate(next, { replace: true });
+      // New accounts land on /welcome via RequireAuth's onboarding check.
+      navigate(to, { replace: true });
     },
   };
 }
 
-function SentNotice({
+function formValue(form: HTMLFormElement | null, name: string): string {
+  if (!form) return "";
+  const value = new FormData(form).get(name);
+  return typeof value === "string" ? value : "";
+}
+
+interface Recipient {
+  email: string;
+  /** Only sent from the sign-up page; names a new account. */
+  name?: string | undefined;
+}
+
+/** Second step: the email is on its way; click its link or type its code. */
+function CodeStep({
   to,
+  captcha,
   onResend,
   onBack,
+  onSignedIn,
 }: {
-  to: string;
-  onResend: () => void;
+  to: Recipient;
+  captcha: TurnstileState;
+  onResend: () => Promise<string | null>;
   onBack: () => void;
+  onSignedIn: () => Promise<void>;
 }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  // A ref, not just state: auto-submit and Enter can fire in the same tick,
+  // before a state update would be visible, and each try costs an attempt.
+  const inFlight = useRef(false);
+
+  async function verify(value: string) {
+    if (inFlight.current) return;
+    const parsed = codeSchema.safeParse(value);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the code.");
+    inFlight.current = true;
+    setError(null);
+    setResent(false);
+    setBusy(true);
+    const { error: failed } = await authClient.signIn.emailOtp({
+      email: to.email,
+      otp: parsed.data,
+      ...(to.name ? { name: to.name } : {}),
+    });
+    if (failed) {
+      inFlight.current = false;
+      setBusy(false);
+      return setError(signInCodeErrorMessage(failed));
+    }
+    await onSignedIn();
+  }
+
+  async function resend() {
+    if (resending) return;
+    setError(null);
+    setResent(false);
+    setResending(true);
+    const failed = await onResend();
+    setResending(false);
+    if (failed) return setError(failed);
+    setCode("");
+    setResent(true);
+  }
+
   return (
-    <div role="status" className="wa-stack wa-gap-m wa-align-items-center tm-sent-notice">
-      <wa-icon name="envelope" variant="regular" className="tm-sent-icon"></wa-icon>
-      <h2 className="wa-heading-m">Check your inbox</h2>
-      <p className="wa-body-m tm-center">
-        If <strong>{to}</strong> can sign in, a link is on its way. It works once and expires soon.
-      </p>
+    <div className="wa-stack wa-gap-m">
+      <div role="status" className="wa-stack wa-gap-s wa-align-items-center">
+        <wa-icon name="envelope" variant="regular" className="tm-sent-icon"></wa-icon>
+        <h2 className="wa-heading-m">Check your inbox</h2>
+        <p className="wa-body-m tm-center">
+          We sent a link and a 6-digit code to <strong>{to.email}</strong>. Click the link, or enter
+          the code here.
+        </p>
+      </div>
+      <form
+        className="wa-stack wa-gap-m"
+        noValidate
+        onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault();
+          void verify(code);
+        }}
+      >
+        <wa-input
+          label="Code"
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength={6}
+          required
+          value={code}
+          hint="It expires in 15 minutes."
+          className={`tm-code-input${error ? " tm-invalid" : ""}`}
+          onInput={(e) => {
+            const input = e.target as HTMLInputElement;
+            const digits = (input.value ?? "").replace(/\D/g, "").slice(0, 6);
+            if (digits !== input.value) input.value = digits;
+            setCode(digits);
+            // Pasting or autofilling all six digits signs in straight away.
+            if (digits.length === 6) void verify(digits);
+          }}
+        ></wa-input>
+        {/* Always mounted, so screen readers announce each new error. */}
+        <p className="wa-body-s" role="alert">
+          {error}
+        </p>
+        {resent ? (
+          <p className="wa-body-s" role="status">
+            A new code is on its way. Earlier codes no longer work.
+          </p>
+        ) : null}
+        <wa-button type="submit" variant="brand" size="l" className="tm-full" loading={busy}>
+          Sign in
+        </wa-button>
+      </form>
+      {captcha.widget}
       <div className="wa-cluster wa-gap-s wa-justify-content-center">
-        <wa-button appearance="plain" variant="neutral" onClick={onResend}>
-          Send it again
+        <wa-button
+          appearance="plain"
+          variant="neutral"
+          loading={resending}
+          disabled={resending || captcha.blocking}
+          onClick={() => void resend()}
+        >
+          Send a new code
         </wa-button>
         <wa-button appearance="plain" variant="neutral" onClick={onBack}>
           Use a different email
@@ -113,70 +214,109 @@ function SentNotice({
   );
 }
 
-function formValue(form: HTMLFormElement | null, name: string): string {
-  if (!form) return "";
-  const value = new FormData(form).get(name);
-  return typeof value === "string" ? value : "";
+/**
+ * The passwordless flow shared by sign-in and sign-up: email (and, on
+ * sign-up, a name) → one email with a link and a code → either signs in.
+ * The same request signs in an existing account or creates a new one.
+ */
+function EmailSignIn({ withName }: { withName: boolean }) {
+  const { next, done } = useAuthSuccess();
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sentTo, setSentTo] = useState<Recipient | null>(null);
+  const captcha = useTurnstile(withName ? "sign-up" : "magic-link");
+
+  async function send(to: Recipient): Promise<string | null> {
+    // The emailed link opens /auth/confirm, which can't carry these itself.
+    // (New accounts reach /welcome via RequireAuth's onboarding check.)
+    rememberPendingSignIn({ email: to.email, next });
+    const { error } = await authClient.signIn.magicLink({
+      email: to.email,
+      ...(to.name ? { name: to.name } : {}),
+      fetchOptions: captcha.fetchOptions,
+    });
+    captcha.reset();
+    if (!error) return null;
+    return error.status === 429
+      ? "Too many attempts from your network; wait a minute."
+      : (error.message ?? "Couldn't send the email. Try again.");
+  }
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const parsed = signInSchema.safeParse({
+      email: formValue(e.currentTarget, "email"),
+      name: withName ? formValue(e.currentTarget, "name") : undefined,
+    });
+    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
+    setErrors({});
+    setFormError(null);
+    setBusy(true);
+    const to = { email: parsed.data.email, name: parsed.data.name || undefined };
+    const failed = await send(to);
+    setBusy(false);
+    if (failed) return setFormError(failed);
+    setSentTo(to);
+  }
+
+  if (sentTo) {
+    return (
+      <CodeStep
+        to={sentTo}
+        captcha={captcha}
+        onResend={() => send(sentTo)}
+        onBack={() => setSentTo(null)}
+        onSignedIn={done}
+      />
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="wa-stack wa-gap-m" noValidate>
+      {withName ? (
+        <wa-input
+          label="Your name"
+          name="name"
+          autocomplete="name"
+          hint={errors.name ?? "Optional. What Tidemark should call you."}
+          className={errors.name ? "tm-invalid" : ""}
+        ></wa-input>
+      ) : null}
+      <wa-input
+        label="Email"
+        name="email"
+        type="email"
+        autocomplete="email"
+        required
+        hint={errors.email ?? "We'll email you a sign-in link and a code."}
+        className={errors.email ? "tm-invalid" : ""}
+      ></wa-input>
+      {captcha.widget}
+      {formError ? (
+        <p className="wa-body-s" role="alert">
+          {formError}
+        </p>
+      ) : null}
+      <wa-button
+        type="submit"
+        variant="brand"
+        size="l"
+        className="tm-full"
+        loading={busy}
+        disabled={captcha.blocking}
+      >
+        <wa-icon slot="start" name="envelope" variant="regular"></wa-icon>
+        Email me a sign-in link
+      </wa-button>
+    </form>
+  );
 }
 
 export function SignInPage() {
   const me = useMe();
-  const { next, done } = useAuthSuccess();
-  const [params] = useSearchParams();
-  const justReset = params.get("reset") === "1";
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [badLink, setBadLink] = useState<string | null>(linkError(params.get("error")));
-  const [busy, setBusy] = useState<"password" | "link" | null>(null);
-  const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const captcha = useTurnstile("magic-link");
-
+  const { next } = useAuthSuccess();
   if (me.data) return <Navigate to={next} replace />;
-
-  async function onPassword(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const parsed = loginSchema.safeParse({
-      email: formValue(e.currentTarget, "email"),
-      password: formValue(e.currentTarget, "password"),
-    });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy("password");
-    const { error } = await authClient.signIn.email(parsed.data);
-    setBusy(null);
-    if (error) {
-      if (error.status === 401 || error.status === 400) {
-        return setErrors({
-          password: "That email and password don't match. Try again, or use a sign-in link.",
-        });
-      }
-      return setFormError(error.message ?? "Couldn't sign you in. Try again.");
-    }
-    await done();
-  }
-
-  async function sendLink(address?: string) {
-    const parsed = emailOnly.safeParse({ email: address ?? formValue(formRef.current, "email") });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy("link");
-    const { error } = await authClient.signIn.magicLink({
-      email: parsed.data.email,
-      callbackURL: next,
-      newUserCallbackURL: paths.welcome(),
-      errorCallbackURL: paths.signIn(next),
-      fetchOptions: captcha.fetchOptions,
-    });
-    setBusy(null);
-    captcha.reset();
-    if (error) return setFormError(error.message ?? "Couldn't send the link. Try again.");
-    setBadLink(null);
-    setLinkSentTo(parsed.data.email);
-  }
-
   return (
     <AuthShell
       title="Sign in"
@@ -188,78 +328,169 @@ export function SignInPage() {
     >
       <wa-callout variant="neutral" appearance="filled" size="s">
         <wa-icon slot="icon" name="circle-info"></wa-icon>
-        {SHARED_ACCOUNT}
+        {SHARED_ACCOUNT} No password needed.
       </wa-callout>
-      {linkSentTo ? (
-        <SentNotice
-          to={linkSentTo}
-          onResend={() => void sendLink(linkSentTo)}
-          onBack={() => setLinkSentTo(null)}
-        />
+      <EmailSignIn withName={false} />
+    </AuthShell>
+  );
+}
+
+/** Sign in with an already-emailed code (the confirm page's fallback). */
+function CodeEntry({ defaultEmail, onSignedIn }: { defaultEmail: string; onSignedIn: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const address = email.safeParse(formValue(e.currentTarget, "email"));
+    if (!address.success) return setError(address.error.issues[0]?.message ?? "Check the email.");
+    const code = codeSchema.safeParse(formValue(e.currentTarget, "code").replace(/\D/g, ""));
+    if (!code.success) return setError(code.error.issues[0]?.message ?? "Check the code.");
+    setError(null);
+    setBusy(true);
+    const { error: failed } = await authClient.signIn.emailOtp({
+      email: address.data,
+      otp: code.data,
+    });
+    if (failed) {
+      setBusy(false);
+      return setError(signInCodeErrorMessage(failed));
+    }
+    onSignedIn();
+  }
+
+  return (
+    <form onSubmit={(e) => void onSubmit(e)} className="wa-stack wa-gap-m" noValidate>
+      <wa-input
+        label="Email"
+        name="email"
+        type="email"
+        autocomplete="email"
+        value={defaultEmail}
+        required
+      ></wa-input>
+      <wa-input
+        label="Code"
+        name="code"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength={6}
+        required
+        hint="The 6-digit code from the same email."
+        className={`tm-code-input${error ? " tm-invalid" : ""}`}
+      ></wa-input>
+      <p className="wa-body-s" role="alert">
+        {error}
+      </p>
+      <wa-button type="submit" variant="brand" size="l" className="tm-full" loading={busy}>
+        Sign in with the code
+      </wa-button>
+    </form>
+  );
+}
+
+/**
+ * Where the emailed link lands: /auth/confirm#token=…. Loading the page
+ * changes nothing (link scanners open links); the token is only used when
+ * the person presses "Sign in".
+ */
+export function ConfirmLinkPage() {
+  const { done } = useAuthSuccess();
+  // Read once: strips the fragment from the address bar and makes no request.
+  const [token] = useState(() => takeLinkToken());
+  const [pending] = useState(() => readPendingSignIn());
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The account the link signed in, when it isn't the one this browser asked
+  // for: someone may have sent their own link to sign us into their account.
+  const [unexpected, setUnexpected] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const inFlight = useRef(false);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const after = pending && pending.next !== "/" ? pending.next : paths.today();
+
+  async function confirm() {
+    if (!token || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    const result = await confirmSignInLink(token, "Tidemark");
+    forgetLinkToken();
+    if (result.ok) {
+      if (pending && result.email && result.email !== pending.email) {
+        forgetPendingSignIn();
+        await queryClient.invalidateQueries({ queryKey: keys.me });
+        setBusy(false);
+        return setUnexpected(result.email);
+      }
+      return done(after);
+    }
+    inFlight.current = false;
+    setBusy(false);
+    setFailure(result.message);
+  }
+
+  async function signOut() {
+    setSigningOut(true);
+    await authClient.signOut();
+    queryClient.clear();
+    navigate(paths.signIn(), { replace: true });
+  }
+
+  if (unexpected) {
+    return (
+      <AuthShell title="Check the account">
+        <p className="wa-body-m" role="alert">
+          You're now signed in as <strong>{unexpected}</strong>. If that's not your account, sign
+          out.
+        </p>
+        <wa-button
+          variant="brand"
+          size="l"
+          className="tm-full"
+          loading={signingOut}
+          onClick={() => void signOut()}
+        >
+          Sign out
+        </wa-button>
+        <wa-button appearance="outlined" variant="neutral" onClick={() => void done(after)}>
+          Continue as {unexpected}
+        </wa-button>
+      </AuthShell>
+    );
+  }
+
+  const showCode = !token || failure;
+  return (
+    <AuthShell
+      title="Sign in to Tidemark"
+      footer={
+        showCode ? (
+          <p>
+            <Link to={paths.signIn()}>Email me a new link</Link>
+          </p>
+        ) : null
+      }
+    >
+      {showCode ? (
+        <>
+          <wa-callout variant="neutral" appearance="filled" size="s" role="status">
+            <wa-icon slot="icon" name="envelope" variant="regular"></wa-icon>
+            {failure ?? "Enter the code from your sign-in email."}
+          </wa-callout>
+          <CodeEntry defaultEmail={pending?.email ?? ""} onSignedIn={() => void done(after)} />
+        </>
       ) : (
-        <form ref={formRef} onSubmit={onPassword} className="wa-stack wa-gap-m" noValidate>
-          {justReset ? (
-            <wa-callout variant="brand" appearance="filled" size="s" role="status">
-              <wa-icon slot="icon" name="check"></wa-icon>
-              Password updated. Sign in with your new password.
-            </wa-callout>
-          ) : null}
-          {badLink ? (
-            <wa-callout variant="neutral" appearance="filled" size="s" role="alert">
-              <wa-icon slot="icon" name="envelope" variant="regular"></wa-icon>
-              {badLink} Enter your email and we'll send a new one.
-            </wa-callout>
-          ) : null}
-          <wa-input
-            label="Email"
-            name="email"
-            type="email"
-            autocomplete="email"
-            required
-            hint={errors.email ?? ""}
-            className={errors.email ? "tm-invalid" : ""}
-          ></wa-input>
-          <wa-input
-            label="Password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            password-toggle
-            hint={errors.password ?? ""}
-            className={errors.password ? "tm-invalid" : ""}
-          ></wa-input>
-          {formError ? (
-            <p className="wa-body-s" role="alert">
-              {formError}
-            </p>
-          ) : null}
-          <wa-button
-            type="submit"
-            variant="brand"
-            size="l"
-            loading={busy === "password"}
-            className="tm-full"
-          >
-            Sign in
-          </wa-button>
-          <Link to={paths.forgotPassword()} className="wa-body-s tm-center">
-            Forgot your password?
-          </Link>
-          <wa-divider>or</wa-divider>
-          {captcha.widget}
-          <wa-button
-            appearance="outlined"
-            variant="neutral"
-            size="l"
-            className="tm-full"
-            loading={busy === "link"}
-            disabled={captcha.blocking}
-            onClick={() => void sendLink()}
-          >
-            <wa-icon slot="start" name="envelope" variant="regular"></wa-icon>
-            Email me a sign-in link
-          </wa-button>
-        </form>
+        <wa-button
+          variant="brand"
+          size="l"
+          className="tm-full"
+          loading={busy}
+          onClick={() => void confirm()}
+        >
+          Sign in
+        </wa-button>
       )}
     </AuthShell>
   );
@@ -267,51 +498,8 @@ export function SignInPage() {
 
 export function SignUpPage() {
   const me = useMe();
-  const { next, done } = useAuthSuccess();
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const captcha = useTurnstile("sign-up");
-
+  const { next } = useAuthSuccess();
   if (me.data) return <Navigate to={next} replace />;
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const parsed = signupSchema.safeParse({
-      name: formValue(e.currentTarget, "name"),
-      email: formValue(e.currentTarget, "email"),
-      password: formValue(e.currentTarget, "password"),
-    });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy(true);
-    const signedUp = await authClient.signUp.email({
-      ...parsed.data,
-      fetchOptions: captcha.fetchOptions,
-    });
-    captcha.reset();
-    if (signedUp.error) {
-      setBusy(false);
-      return setFormError(signedUp.error.message ?? "Couldn't create your account. Try again.");
-    }
-    // Sign-up doesn't start a session (so it can't reveal whether an email
-    // is taken); sign in with the same credentials.
-    const signedIn = await authClient.signIn.email({
-      email: parsed.data.email,
-      password: parsed.data.password,
-    });
-    setBusy(false);
-    if (signedIn.error) {
-      return setFormError(
-        signedIn.error.status === 429
-          ? "Your account is ready, but there were too many attempts from your network just now. Wait a minute, then sign in."
-          : "Couldn't sign you in. If you already have an account with this email, sign in instead or reset your password.",
-      );
-    }
-    await done();
-  }
-
   return (
     <AuthShell
       title="Create your account"
@@ -325,198 +513,7 @@ export function SignUpPage() {
         <wa-icon slot="icon" name="circle-info"></wa-icon>
         {SHARED_ACCOUNT} This account will also work in Sprint Diary.
       </wa-callout>
-      <form onSubmit={onSubmit} className="wa-stack wa-gap-m" noValidate>
-        <wa-input
-          label="Your name"
-          name="name"
-          autocomplete="name"
-          required
-          hint={errors.name ?? ""}
-          className={errors.name ? "tm-invalid" : ""}
-        ></wa-input>
-        <wa-input
-          label="Email"
-          name="email"
-          type="email"
-          autocomplete="email"
-          required
-          hint={errors.email ?? ""}
-          className={errors.email ? "tm-invalid" : ""}
-        ></wa-input>
-        <wa-input
-          label="Password"
-          name="password"
-          type="password"
-          autocomplete="new-password"
-          password-toggle
-          required
-          hint={errors.password ?? `At least ${PASSWORD_MIN} characters.`}
-          className={errors.password ? "tm-invalid" : ""}
-        ></wa-input>
-        {captcha.widget}
-        {formError ? (
-          <p className="wa-body-s" role="alert">
-            {formError}
-          </p>
-        ) : null}
-        <wa-button
-          type="submit"
-          variant="brand"
-          size="l"
-          className="tm-full"
-          loading={busy}
-          disabled={captcha.blocking}
-        >
-          Create account
-        </wa-button>
-      </form>
+      <EmailSignIn withName />
     </AuthShell>
   );
 }
-
-export function ForgotPasswordPage() {
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const captcha = useTurnstile("password-reset");
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const parsed = emailOnly.safeParse({ email: formValue(e.currentTarget, "email") });
-    if (!parsed.success) return setErrors(fieldErrors(parsed.error.issues));
-    setErrors({});
-    setFormError(null);
-    setBusy(true);
-    const { error } = await authClient.requestPasswordReset({
-      email: parsed.data.email,
-      redirectTo: paths.resetPassword(),
-      fetchOptions: captcha.fetchOptions,
-    });
-    setBusy(false);
-    captcha.reset();
-    if (error) return setFormError(error.message ?? "Couldn't send the email. Try again.");
-    setSentTo(parsed.data.email);
-  }
-
-  return (
-    <AuthShell
-      title="Reset your password"
-      footer={
-        <p>
-          <Link to={paths.signIn()}>Back to sign in</Link>
-        </p>
-      }
-    >
-      {sentTo ? (
-        <div role="status" className="wa-stack wa-gap-m wa-align-items-center tm-sent-notice">
-          <wa-icon name="envelope" variant="regular" className="tm-sent-icon"></wa-icon>
-          <h2 className="wa-heading-m">Check your inbox</h2>
-          <p className="wa-body-m tm-center">
-            If <strong>{sentTo}</strong> has an account, a reset link is on its way.
-          </p>
-          <wa-button appearance="plain" variant="neutral" onClick={() => setSentTo(null)}>
-            Use a different email
-          </wa-button>
-        </div>
-      ) : (
-        <form onSubmit={onSubmit} className="wa-stack wa-gap-m" noValidate>
-          <p className="wa-body-m tm-quiet">We'll email you a link to choose a new password.</p>
-          <wa-input
-            label="Email"
-            name="email"
-            type="email"
-            autocomplete="email"
-            required
-            hint={errors.email ?? ""}
-            className={errors.email ? "tm-invalid" : ""}
-          ></wa-input>
-          {captcha.widget}
-          {formError ? (
-            <p className="wa-body-s" role="alert">
-              {formError}
-            </p>
-          ) : null}
-          <wa-button
-            type="submit"
-            variant="brand"
-            size="l"
-            className="tm-full"
-            loading={busy}
-            disabled={captcha.blocking}
-          >
-            Send reset link
-          </wa-button>
-        </form>
-      )}
-    </AuthShell>
-  );
-}
-
-/** Landing page of the reset email: /reset-password?token=… (or ?error=…). */
-export function ResetPasswordPage() {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const token = params.get("token");
-  const [error, setError] = useState<string | null>(linkError(params.get("error")));
-  const [fieldError, setFieldError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!token) return;
-    const parsed = newPassword.safeParse(formValue(e.currentTarget, "password"));
-    if (!parsed.success)
-      return setFieldError(parsed.error.issues[0]?.message ?? "Check the password");
-    if (formValue(e.currentTarget, "confirm") !== parsed.data) {
-      return setFieldError("The passwords don't match");
-    }
-    setFieldError(null);
-    setBusy(true);
-    const result = await authClient.resetPassword({ newPassword: parsed.data, token });
-    setBusy(false);
-    if (result.error) return setError(result.error.message ?? "Couldn't reset your password.");
-    navigate(`${paths.signIn()}?reset=1`, { replace: true });
-  }
-
-  return (
-    <AuthShell title="Choose a new password">
-      {!token || error ? (
-        <div className="wa-stack wa-gap-m">
-          <wa-callout variant="neutral" appearance="filled" size="s" role="alert">
-            <wa-icon slot="icon" name="circle-info"></wa-icon>
-            {error ?? "This page needs the link from your email."}
-          </wa-callout>
-          <Link to={paths.forgotPassword()}>Request a new link</Link>
-        </div>
-      ) : (
-        <form onSubmit={onSubmit} className="wa-stack wa-gap-m" noValidate>
-          <p className="wa-body-m tm-quiet">You'll be signed out on your other devices.</p>
-          <wa-input
-            label="New password"
-            name="password"
-            type="password"
-            autocomplete="new-password"
-            password-toggle
-            required
-            hint={`At least ${PASSWORD_MIN} characters.`}
-          ></wa-input>
-          <wa-input
-            label="Repeat it"
-            name="confirm"
-            type="password"
-            autocomplete="new-password"
-            required
-            hint={fieldError ?? ""}
-            className={fieldError ? "tm-invalid" : ""}
-          ></wa-input>
-          <wa-button type="submit" variant="brand" size="l" className="tm-full" loading={busy}>
-            Save new password
-          </wa-button>
-        </form>
-      )}
-    </AuthShell>
-  );
-}
-
-export { newPassword, PASSWORD_MIN };

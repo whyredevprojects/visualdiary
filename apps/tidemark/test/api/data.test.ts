@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EntryDto, MeDto, TodayDto } from "../../src/shared/api";
+import type { EntryDto, JottingDto, MeDto, TodayDto } from "../../src/shared/api";
 import { resetNow, saveEntry, setNow, signUp, userIdOf } from "../helpers";
 
 beforeEach(() => setNow("2026-11-30T12:00:00Z"));
@@ -24,6 +24,13 @@ async function journal() {
     answers: ["The fix landed", "Slack", "Mornings work", "Ask early"],
     status: "done",
   });
+  await c.json("PUT", `/api/jottings/${crypto.randomUUID()}`, { text: "Standup ran long" }, 201);
+  await c.json(
+    "PUT",
+    `/api/jottings/${crypto.randomUUID()}`,
+    { text: "Quiet Sunday\nthinking about work", occurredAt: Date.parse("2026-11-29T16:05:00Z") },
+    201,
+  );
   return c;
 }
 
@@ -37,12 +44,20 @@ describe("export", () => {
     );
     const body = (await res.json()) as {
       format: string;
+      version: number;
       account: { email: string };
       entries: EntryDto[];
+      jottings: JottingDto[];
       reviews: unknown[];
       settings: { timeZone: string };
     };
     expect(body.format).toBe("tidemark-export");
+    expect(body.version).toBe(2);
+    expect(body.jottings.map((j) => [j.date, j.localTime, j.text])).toEqual([
+      ["2026-11-29", "16:05", "Quiet Sunday\nthinking about work"],
+      ["2026-11-30", "12:00", "Standup ran long"],
+    ]);
+    expect(body.jottings[0]).not.toHaveProperty("userId");
     expect(body.account.email).toBe(c.email.toLowerCase());
     expect(body.entries.map((e) => `${e.date}:${e.type}`)).toEqual([
       "2026-11-27:evening",
@@ -69,6 +84,13 @@ describe("export", () => {
     expect(md).toContain("Intention: Held to it");
     expect(md).toContain("How the day felt: 4 of 5");
     expect(md).toContain("**Today's intention**\n\nFocus hour after lunch");
+    // Jottings sit between the morning and the evening; a jotting-only day gets a heading.
+    expect(md).toContain(
+      "#### Morning\n\n**Today's intention**\n\nFocus hour after lunch\n\n#### Jottings\n\n- 12:00 Standup ran long",
+    );
+    expect(md).toContain(
+      "### Sunday 2026-11-29\n\n#### Jottings\n\n- 16:05 Quiet Sunday\n  thinking about work",
+    );
     expect(md).toContain("## Weekly reviews");
     expect(md).toContain("### 23–29 Nov 2026 (2026-W48)");
     expect(md).toContain("**What pattern do you notice?**\n\nMornings work");
@@ -88,6 +110,8 @@ describe("delete all data", () => {
       "settings",
       "entries",
       "reviews",
+      "review_skips",
+      "jottings",
       "push_subscriptions",
       "nudge_log",
       "coach_credentials",

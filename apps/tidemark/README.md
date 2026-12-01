@@ -100,16 +100,16 @@ subscription; devices re-subscribe when the user turns nudges on again.
 
 ## Configuration
 
-| Name                       | Where              | Purpose                                           |
-| -------------------------- | ------------------ | ------------------------------------------------- |
-| `BETTER_AUTH_SECRET`       | secret (generated) | Signs Tidemark's session cookies                  |
-| `COACH_KEY_ENCRYPTION_KEY` | secret (generated) | AES-256 key wrapping users' Anthropic keys        |
-| `VAPID_PRIVATE_JWK`        | secret (generated) | Web Push signing key (P-256 JWK)                  |
-| `RESEND_API_KEY`           | secret (manual)    | Sends sign-in and password-reset emails           |
-| `BETTER_AUTH_URL`          | var                | Public origin                                     |
-| `EMAIL_FROM`               | var                | Sender on a Resend-verified domain                |
-| `TURNSTILE_SITE_KEY`       | var                | Bot check on sign-up and emailed links (optional) |
-| `ALLOWED_EMAIL_DOMAINS`    | var                | Restrict sign-up by email domain (optional)       |
+| Name                       | Where              | Purpose                                     |
+| -------------------------- | ------------------ | ------------------------------------------- |
+| `BETTER_AUTH_SECRET`       | secret (generated) | Signs Tidemark's session cookies            |
+| `COACH_KEY_ENCRYPTION_KEY` | secret (generated) | AES-256 key wrapping users' Anthropic keys  |
+| `VAPID_PRIVATE_JWK`        | secret (generated) | Web Push signing key (P-256 JWK)            |
+| `RESEND_API_KEY`           | secret (manual)    | Sends sign-in emails (link + code)          |
+| `BETTER_AUTH_URL`          | var                | Public origin                               |
+| `EMAIL_FROM`               | var                | Sender on a Resend-verified domain          |
+| `TURNSTILE_SITE_KEY`       | var                | Bot check on sign-in emails (optional)      |
+| `ALLOWED_EMAIL_DOMAINS`    | var                | Restrict sign-up by email domain (optional) |
 
 Icons are [Font Awesome Free](https://fontawesome.com/license/free) (CC BY 4.0),
 self-hosted under `public/icons/fa`.

@@ -91,21 +91,37 @@ export function Dialog({
   onClose,
   children,
   footer,
+  footerStart,
+  className,
+  onAfterHide,
 }: {
   open: boolean;
   label: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Shown at the far start of the footer (e.g. Delete); `footer` stays at the end. */
+  footerStart?: ReactNode;
+  className?: string;
+  /** After the close animation, once WA has restored focus. */
+  onAfterHide?: () => void;
 }) {
   const [el, setEl] = useState<WaDialog | null>(null);
   useWaEvent(el, "wa-hide", (event) => {
     if (event.target === el) onClose();
   });
+  useWaEvent(el, "wa-after-hide", (event) => {
+    if (event.target === el) onAfterHide?.();
+  });
   return (
-    <wa-dialog ref={setEl} open={open} label={label}>
+    <wa-dialog ref={setEl} open={open} label={label} {...(className ? { className } : {})}>
       {children}
-      {footer ? (
+      {footer && footerStart ? (
+        <div slot="footer" className="wa-split wa-gap-s">
+          {footerStart}
+          <div className="wa-cluster wa-gap-s">{footer}</div>
+        </div>
+      ) : footer ? (
         <div slot="footer" className="wa-cluster wa-gap-s wa-justify-content-end">
           {footer}
         </div>

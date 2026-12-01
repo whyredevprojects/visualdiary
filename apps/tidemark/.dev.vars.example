@@ -9,6 +9,10 @@ COACH_KEY_ENCRYPTION_KEY=replace-me-with-32-random-bytes
 # Web Push signing key, a P-256 private JWK on one line. Generate with:
 #   node apps/tidemark/scripts/generate-vapid-jwk.mjs
 # VAPID_PRIVATE_JWK={"kty":"EC","crv":"P-256",...}
-# Optional locally: without it, sign-in emails are printed to the console.
+# Optional locally: without it, sign-in emails (link + code) are printed to
+# the console.
 # RESEND_API_KEY=re_...
 # EMAIL_FROM=Tidemark <tidemark@example.com>
+# Optional: also keep the last email per address at
+# /api/auth/dev-mailbox?to=you@example.com (local only).
+# DEV_MAILBOX=1

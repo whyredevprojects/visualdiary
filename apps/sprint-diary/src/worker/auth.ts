@@ -6,6 +6,7 @@
 
 import {
   type AccountsAuth,
+  type AccountsBindings,
   type Branding,
   createAccountsAuth,
   memoizedAuth,
@@ -19,6 +20,9 @@ export const BRANDING: Branding = {
 
 export type Auth = AccountsAuth;
 
-export const getAuth = memoizedAuth<Env>((env) =>
+/** Only the bindings auth needs, so tests can pass their own env. */
+type AuthEnv = Pick<Env, "DB"> & AccountsBindings;
+
+export const getAuth = memoizedAuth<AuthEnv>((env) =>
   createAccountsAuth(env, { db: env.DB, branding: BRANDING }),
 );

@@ -2,11 +2,13 @@
  * Shared fixtures and helpers for the end-to-end suite.
  *
  * - `test` gives every test its own client IP (CF-Connecting-IP), so the
- *   per-IP auth rate limiter (20 credential requests a minute, enforced by
- *   the local runtime too) never trips across a whole run.
+ *   per-IP auth rate limiter (20 sign-in requests a minute, enforced by the
+ *   local runtime too) never trips across a whole run.
  * - Users are created through the real auth API with `page.request`, which
  *   shares the browser context's cookies: after `createUser(page)` the page
- *   is signed in.
+ *   is signed in. Sign-in is passwordless, so the helpers ask for a sign-in
+ *   email and read its code (or link) from the dev server's in-memory
+ *   mailbox (DEV_MAILBOX=1 in .dev.vars.e2e).
  */
 
 import {
@@ -42,7 +44,6 @@ function randomIp(): string {
 export interface TestUser {
   name: string;
   email: string;
-  password: string;
 }
 
 export const test = base.extend<{ clientIp: string }>({
@@ -61,11 +62,7 @@ let userCounter = 0;
 export function newUser(label = "user"): TestUser {
   userCounter += 1;
   const id = `${Date.now().toString(36)}${userCounter}${Math.random().toString(36).slice(2, 6)}`;
-  return {
-    name: `E2E ${label}`,
-    email: `e2e-${label}-${id}@example.com`,
-    password: `correct-horse-${id}`,
-  };
+  return { name: `E2E ${label}`, email: `e2e-${label}-${id}@example.com` };
 }
 
 /** The header a same-origin browser request would carry. */
@@ -100,28 +97,81 @@ export async function api<T>(
   return ok<T>(res, `${method} ${path}`);
 }
 
-/** Sign-up then sign-in, as the browser app does (sign-up doesn't start a session). */
-export async function signUpAndIn(request: APIRequestContext, user: TestUser): Promise<void> {
-  await ok(
-    await request.post("/api/auth/sign-up/email", {
-      headers: originHeaders(),
-      data: { name: user.name, email: user.email, password: user.password },
-    }),
-    "sign-up",
-  );
-  await signIn(request, user);
+/** An email as the dev mailbox returns it (the sign-in email has a link and a code). */
+export interface SentEmail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
 }
 
+/**
+ * The newest email sent to `to` (and different from `previous`, when given),
+ * from the dev server's in-memory mailbox (DEV_MAILBOX=1 in .dev.vars.e2e).
+ * Emails are sent after the response, so this polls briefly.
+ */
+export async function latestEmail(
+  request: APIRequestContext,
+  to: string,
+  previous?: SentEmail,
+): Promise<SentEmail> {
+  let email: SentEmail | undefined;
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get(`/api/auth/dev-mailbox?to=${encodeURIComponent(to)}`);
+        if (!res.ok()) return false;
+        email = (await res.json()) as SentEmail;
+        return email.text !== previous?.text;
+      },
+      { message: `an email to ${to}` },
+    )
+    .toBe(true);
+  if (!email) throw new Error(`No email to ${to}`);
+  return email;
+}
+
+/** The sign-in link and code in a sign-in email. */
+export function signInDetails(email: SentEmail): { link: string; code: string } {
+  const link = /Link: (\S+)/.exec(email.text)?.[1];
+  const code = /Code: (\d{6})/.exec(email.text)?.[1];
+  if (!link || !code) throw new Error(`Not a sign-in email: ${email.text}`);
+  return { link, code };
+}
+
+/** Asks for a sign-in email, as the sign-in and sign-up pages do. */
+export async function requestSignInEmail(
+  request: APIRequestContext,
+  user: Pick<TestUser, "email"> & { name?: string },
+): Promise<SentEmail> {
+  // Read the mailbox first, so a stale email from earlier isn't mistaken for this one.
+  const before = await request.get(`/api/auth/dev-mailbox?to=${encodeURIComponent(user.email)}`);
+  const previous = before.ok() ? ((await before.json()) as SentEmail) : undefined;
+  await ok(
+    await request.post("/api/auth/sign-in/magic-link", {
+      headers: originHeaders(),
+      data: { email: user.email, name: user.name, callbackURL: "/today" },
+    }),
+    "request sign-in email",
+  );
+  return latestEmail(request, user.email, previous);
+}
+
+/**
+ * Signs `request`'s cookie jar in by emailed code, creating the account
+ * (named `user.name`) the first time.
+ */
 export async function signIn(
   request: APIRequestContext,
-  user: Pick<TestUser, "email" | "password">,
+  user: Pick<TestUser, "email"> & { name?: string },
 ): Promise<void> {
+  const { code } = signInDetails(await requestSignInEmail(request, user));
   await ok(
-    await request.post("/api/auth/sign-in/email", {
+    await request.post("/api/auth/sign-in/email-otp", {
       headers: originHeaders(),
-      data: { email: user.email, password: user.password },
+      data: { email: user.email, otp: code, name: user.name },
     }),
-    "sign-in",
+    "sign in with code",
   );
 }
 
@@ -141,7 +191,7 @@ export async function setupUser(
   options: SetupOptions & { user?: TestUser } = {},
 ): Promise<TestUser> {
   const user = options.user ?? newUser();
-  await signUpAndIn(request, user);
+  await signIn(request, user);
   await api<SettingsDto>(request, "PATCH", "/settings", {
     timeZone: TIME_ZONE,
     workingDays: options.workingDays ?? ALL_DAYS,
@@ -205,12 +255,46 @@ export function saveStatus(page: Page) {
   return page.locator(".tm-status");
 }
 
-export async function signInThroughUi(
+/**
+ * On the sign-in page: asks for a sign-in email and waits for the code step.
+ * Returns the email that arrived.
+ */
+export async function requestCodeThroughUi(
   page: Page,
-  user: Pick<TestUser, "email" | "password">,
-): Promise<void> {
+  user: Pick<TestUser, "email">,
+): Promise<SentEmail> {
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  const before = await page.request.get(
+    `/api/auth/dev-mailbox?to=${encodeURIComponent(user.email)}`,
+  );
+  const previous = before.ok() ? ((await before.json()) as SentEmail) : undefined;
   await page.getByLabel("Email").fill(user.email);
-  await page.getByLabel("Password", { exact: true }).fill(user.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(page.getByText("We sent a link and a 6-digit code to")).toBeVisible();
+  return latestEmail(page.request, user.email, previous);
 }
+
+/** Signs in on the sign-in page by typing the emailed code. */
+export async function signInThroughUi(page: Page, user: Pick<TestUser, "email">): Promise<void> {
+  const email = await requestCodeThroughUi(page, user);
+  // Six digits sign in without pressing the button.
+  await page.getByLabel("Code").fill(signInDetails(email).code);
+}
+
+/* ── Jottings ───────────────────────────────────────────────────────── */
+
+type JottingDto = import("../src/shared/api").JottingDto;
+type JottingSavedDto = import("../src/shared/api").JottingSavedDto;
+type CreateJottingInput = import("../src/shared/schemas").CreateJottingInput;
+
+/** Creates a jotting through the API (a fresh client id unless one is given). */
+export function putJotting(
+  request: APIRequestContext,
+  input: CreateJottingInput & { id?: string },
+): Promise<JottingSavedDto> {
+  const { id = crypto.randomUUID(), ...body } = input;
+  return api<JottingSavedDto>(request, "PUT", `/jottings/${id}`, body);
+}
+
+export const getJottings = (request: APIRequestContext, from: string, to = from) =>
+  api<JottingDto[]>(request, "GET", `/jottings?from=${from}&to=${to}`);

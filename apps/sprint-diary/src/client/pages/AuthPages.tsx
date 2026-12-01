@@ -366,31 +366,64 @@ export function ConfirmLinkPage() {
   const [pending] = useState(() => readPendingSignIn());
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The account the link signed in, when it isn't the one this browser asked
+  // for: someone may have sent their own link to sign us into their account.
+  const [unexpected, setUnexpected] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const inFlight = useRef(false);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const after = pending?.next ?? "/";
 
   async function confirm() {
-    if (!token || busy) return;
+    if (!token || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
-    const result = await confirmSignInLink(token);
+    const result = await confirmSignInLink(token, "Visual Diary");
     forgetLinkToken();
-    if (result.ok) return done(after);
+    if (result.ok) {
+      if (pending && result.email && result.email !== pending.email) {
+        forgetPendingSignIn();
+        await queryClient.invalidateQueries({ queryKey: keys.me });
+        setBusy(false);
+        return setUnexpected(result.email);
+      }
+      return done(after);
+    }
+    inFlight.current = false;
     setBusy(false);
     setFailure(result.message);
+  }
+
+  async function signOut() {
+    setSigningOut(true);
+    await authClient.signOut();
+    queryClient.clear();
+    navigate(paths.signIn(), { replace: true });
+  }
+
+  if (unexpected) {
+    return (
+      <AuthShell title="Check the account" subtitle={null}>
+        <div className="flex flex-col gap-4">
+          <p role="alert" className="text-sm">
+            You're now signed in as <strong>{unexpected}</strong>. If that's not your account, sign
+            out.
+          </p>
+          <Button variant="primary" busy={signingOut} onClick={() => void signOut()}>
+            Sign out
+          </Button>
+          <Button onClick={() => void done(after)}>Continue as {unexpected}</Button>
+        </div>
+      </AuthShell>
+    );
   }
 
   const showCode = !token || failure;
   return (
     <AuthShell
       title="Sign in to Visual Diary"
-      subtitle={
-        pending?.email && !showCode ? (
-          <>
-            as <strong>{pending.email}</strong>
-          </>
-        ) : showCode && !failure ? (
-          "Enter the code from your sign-in email."
-        ) : null
-      }
+      subtitle={showCode && !failure ? "Enter the code from your sign-in email." : null}
     >
       {showCode ? (
         <div className="flex flex-col gap-4">

@@ -1,4 +1,5 @@
 export * from "./auth";
+export * from "./confirm-link";
 export * from "./email";
 export * from "./email-templates";
 export * from "./encoding";

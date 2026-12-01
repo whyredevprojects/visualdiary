@@ -57,11 +57,13 @@ export interface PendingSignIn {
 }
 
 const PENDING_KEY = "accounts:pending-sign-in";
+/** As long as the emailed link and code last; older entries are dropped. */
+const PENDING_TTL_MS = 15 * 60 * 1000;
 
 /** Called when a sign-in email is requested. Storage may be unavailable. */
 export function rememberPendingSignIn(pending: PendingSignIn): void {
   try {
-    localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ ...pending, savedAt: Date.now() }));
   } catch {
     // Private mode or blocked storage: the confirm page just knows less.
   }
@@ -71,8 +73,15 @@ export function readPendingSignIn(): PendingSignIn | null {
   try {
     const parsed = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as unknown;
     if (!parsed || typeof parsed !== "object") return null;
-    const { email, next } = parsed as Record<string, unknown>;
-    if (typeof email !== "string") return null;
+    const { email, next, savedAt } = parsed as Record<string, unknown>;
+    if (
+      typeof email !== "string" ||
+      typeof savedAt !== "number" ||
+      !(Date.now() - savedAt < PENDING_TTL_MS && savedAt <= Date.now())
+    ) {
+      forgetPendingSignIn();
+      return null;
+    }
     return { email, next: safeNext(typeof next === "string" ? next : null) };
   } catch {
     return null;
@@ -117,11 +126,17 @@ export function forgetLinkToken(): void {
 }
 
 export type ConfirmLinkResult =
-  | { ok: true }
+  | { ok: true; email: string }
   | { ok: false; status: number; code: string | null; message: string };
 
-/** The confirm page's "Sign in": consumes the token and sets the session cookie. */
-export async function confirmSignInLink(token: string): Promise<ConfirmLinkResult> {
+/**
+ * The confirm page's "Sign in": consumes the token and sets the session
+ * cookie. On success, `email` is the account the link signed in.
+ */
+export async function confirmSignInLink(
+  token: string,
+  productName: string,
+): Promise<ConfirmLinkResult> {
   try {
     const res = await fetch("/api/auth/confirm-link", {
       method: "POST",
@@ -129,19 +144,20 @@ export async function confirmSignInLink(token: string): Promise<ConfirmLinkResul
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
     });
-    if (res.ok) return { ok: true };
     const body = (await res.json().catch(() => null)) as {
+      email?: string;
       error?: { code?: string; message?: string };
     } | null;
-    return {
-      ok: false,
-      status: res.status,
-      code: body?.error?.code ?? null,
-      message:
-        res.status === 429
-          ? "Too many attempts from your network; wait a minute."
-          : "This link has already been used or has expired.",
-    };
+    if (res.ok) return { ok: true, email: body?.email ?? "" };
+    const code = body?.error?.code ?? null;
+    let message = "This link has already been used or has expired.";
+    if (res.status === 429) message = "Too many attempts from your network; wait a minute.";
+    else if (res.status === 403) {
+      message = `This sign-in link must be opened in ${productName} itself. Request a new link or enter your code.`;
+    } else if (code === "domain_restricted" && body?.error?.message) {
+      message = body.error.message;
+    }
+    return { ok: false, status: res.status, code, message };
   } catch {
     return {
       ok: false,

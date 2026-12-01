@@ -20,9 +20,9 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, magicLink } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/d1";
+import { confirmLinkUrl } from "./confirm-link";
 import { type Email, type EmailBindings, sendEmail } from "./email";
 import { type Branding, signInEmail } from "./email-templates";
-import { confirmLinkUrl } from "./routes";
 import * as schema from "./schema";
 
 /** Shared limits for account fields. */
@@ -175,7 +175,8 @@ export interface AccountsOptions {
   branding: Branding;
 }
 
-function allowedDomains(env: AccountsBindings): string[] {
+/** ALLOWED_EMAIL_DOMAINS as a list; empty means open sign-up. */
+export function allowedDomains(env: Pick<AccountsBindings, "ALLOWED_EMAIL_DOMAINS">): string[] {
   return (env.ALLOWED_EMAIL_DOMAINS ?? "")
     .split(",")
     .map((d) => d.trim().toLowerCase())
@@ -217,6 +218,8 @@ export function secureCookiesFor(baseUrl: string | undefined): boolean {
 
 export const DOMAIN_RESTRICTED_MESSAGE =
   "Sign-up is restricted to your organisation's email domain";
+/** Also what better-auth puts in `?error=` when the create hook refuses. */
+export const DOMAIN_RESTRICTED_CODE = "domain_restricted";
 
 /**
  * 400 with a clear message, so people with the wrong address learn why
@@ -224,7 +227,10 @@ export const DOMAIN_RESTRICTED_MESSAGE =
  */
 function assertDomainAllowed(email: unknown, domains: readonly string[]): void {
   if (typeof email === "string" && !isEmailAllowed(email, domains)) {
-    throw new APIError("BAD_REQUEST", { message: DOMAIN_RESTRICTED_MESSAGE });
+    throw new APIError("BAD_REQUEST", {
+      code: DOMAIN_RESTRICTED_CODE,
+      message: DOMAIN_RESTRICTED_MESSAGE,
+    });
   }
 }
 
@@ -417,7 +423,16 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
           return;
         }
         const returned = ctx.context.returned as { body?: { code?: string } } | undefined;
-        if (returned?.body?.code === "INVALID_OTP") {
+        // Count a wrong code only when this address really has a code
+        // outstanding: better-auth re-stores the code (attempts + 1) after a
+        // wrong guess, and stores nothing when there was no code to check.
+        // So nobody can lock out an address that never asked for a code.
+        // (Anyone can still lock out an address that did, for an hour, by
+        // guessing 15 times; its emails then carry only the link.)
+        if (
+          returned?.body?.code === "INVALID_OTP" &&
+          (await adapter.findVerificationValue(signInCodeIdentifier(body.email)))
+        ) {
           await incrementCount(adapter, guesses, GUESS_WINDOW);
         }
       }),

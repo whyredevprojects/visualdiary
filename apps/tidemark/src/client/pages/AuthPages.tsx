@@ -402,16 +402,63 @@ export function ConfirmLinkPage() {
   const [pending] = useState(() => readPendingSignIn());
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The account the link signed in, when it isn't the one this browser asked
+  // for: someone may have sent their own link to sign us into their account.
+  const [unexpected, setUnexpected] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const inFlight = useRef(false);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const after = pending && pending.next !== "/" ? pending.next : paths.today();
 
   async function confirm() {
-    if (!token || busy) return;
+    if (!token || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
-    const result = await confirmSignInLink(token);
+    const result = await confirmSignInLink(token, "Tidemark");
     forgetLinkToken();
-    if (result.ok) return done(after);
+    if (result.ok) {
+      if (pending && result.email && result.email !== pending.email) {
+        forgetPendingSignIn();
+        await queryClient.invalidateQueries({ queryKey: keys.me });
+        setBusy(false);
+        return setUnexpected(result.email);
+      }
+      return done(after);
+    }
+    inFlight.current = false;
     setBusy(false);
     setFailure(result.message);
+  }
+
+  async function signOut() {
+    setSigningOut(true);
+    await authClient.signOut();
+    queryClient.clear();
+    navigate(paths.signIn(), { replace: true });
+  }
+
+  if (unexpected) {
+    return (
+      <AuthShell title="Check the account">
+        <p className="wa-body-m" role="alert">
+          You're now signed in as <strong>{unexpected}</strong>. If that's not your account, sign
+          out.
+        </p>
+        <wa-button
+          variant="brand"
+          size="l"
+          className="tm-full"
+          loading={signingOut}
+          onClick={() => void signOut()}
+        >
+          Sign out
+        </wa-button>
+        <wa-button appearance="outlined" variant="neutral" onClick={() => void done(after)}>
+          Continue as {unexpected}
+        </wa-button>
+      </AuthShell>
+    );
   }
 
   const showCode = !token || failure;
@@ -435,22 +482,15 @@ export function ConfirmLinkPage() {
           <CodeEntry defaultEmail={pending?.email ?? ""} onSignedIn={() => void done(after)} />
         </>
       ) : (
-        <>
-          {pending?.email ? (
-            <p className="wa-body-m">
-              as <strong>{pending.email}</strong>
-            </p>
-          ) : null}
-          <wa-button
-            variant="brand"
-            size="l"
-            className="tm-full"
-            loading={busy}
-            onClick={() => void confirm()}
-          >
-            Sign in
-          </wa-button>
-        </>
+        <wa-button
+          variant="brand"
+          size="l"
+          className="tm-full"
+          loading={busy}
+          onClick={() => void confirm()}
+        >
+          Sign in
+        </wa-button>
       )}
     </AuthShell>
   );

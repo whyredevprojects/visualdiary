@@ -28,24 +28,39 @@ How sign-in works:
   makes no request on load and strips the token from the address bar; only
   its **Sign in** button uses it, via `POST /auth/confirm-link`
   (same-origin only, rate-limited), which calls better-auth's
-  `magicLinkVerify` server-side and returns just the session cookie. Link
-  scanners (Safe Links, Mimecast…) that open or render the link therefore
-  can't burn it. better-auth's own `GET /auth/magic-link/verify`, which
-  consumes on GET, is never reached: it redirects to the confirm page with
-  the token intact (so emails sent before this change still work).
+  `magicLinkVerify` server-side and returns just the session cookie and the
+  signed-in email. Link scanners (Safe Links, Mimecast…) that open or render
+  the link therefore can't burn it. better-auth's own
+  `GET /auth/magic-link/verify`, which consumes on GET, is never reached: it
+  redirects to the confirm page with the token intact (so emails sent before
+  this change still work).
+- Link tokens live in the shared identity database, so one issued by another
+  product also works here. `confirm-link` therefore re-checks
+  `ALLOWED_EMAIL_DOMAINS` for the signed-in account and, if it's outside,
+  deletes the new session and answers 400 without the cookie.
+- The confirm page says only "Sign in to {product}" before the click (the
+  link may not be the visitor's own). If the link signs in a different
+  account than the one this browser asked for (login CSRF: someone sent
+  their own link), it says "You're now signed in as {email}. If that's not
+  your account, sign out." with a **Sign out** button instead of
+  redirecting.
 - Or the code (`POST /auth/sign-in/email-otp`) signs in. Link and code
   expire after 15 minutes and work once, independently: using one leaves
   the other working until it expires. A code allows 5 wrong guesses, after
   which even the right one is refused. If the link fails, the confirm page
   offers the code instead.
 - The sign-in page remembers the address and the post-sign-in destination
-  in `localStorage` for the confirm page (they can't ride on the link); the
-  confirm page works without them.
+  in `localStorage` for the confirm page (they can't ride on the link), for
+  15 minutes; older entries are ignored and removed. The confirm page works
+  without them.
 - Abuse limits per address: at most 5 sign-in emails per 15 minutes (more
   requests get the same answer but send nothing), and at most 15 wrong codes
-  per hour across resends. Past that, code sign-in for the address is
-  refused and its emails carry only the link until the hour is up. Someone
-  can therefore lock an address out of codes (not out of links) by guessing.
+  per hour across resends. Only guesses against an outstanding code count,
+  so an address that never asked for a code can't be locked out. Past the
+  cap, code sign-in for the address is refused and its emails carry only
+  the link until the hour is up; a successful sign-in by link or code clears
+  the count. Remaining trade-off: someone who knows an address has just
+  asked for a code can lock it out of codes (not out of links) for an hour.
   Sign-in requests are also throttled per IP (per /64 for IPv6).
 - Only sessions of users with a verified email count (`requireUser`): every
   sign-in proves the address, so an unverified user's session is a leftover

@@ -12,6 +12,7 @@ import {
   newUser,
   putEntry,
   requestCodeThroughUi,
+  requestSignInEmail,
   saveStatus,
   setupUser,
   signIn,
@@ -57,7 +58,8 @@ test("signing in with the emailed link creates the account and starts onboarding
   expect(link).toMatch(/\/auth\/confirm#token=/);
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Sign in to Tidemark" })).toBeVisible();
-  await expect(page.getByText(`as ${user.email}`)).toBeVisible();
+  // The link's account isn't claimed before it's used (it may not be ours).
+  await expect(page.getByText(user.email)).toHaveCount(0);
   await expect(page).toHaveURL(/\/auth\/confirm$/);
   await page.waitForTimeout(500);
   expect((await page.request.get("/api/me")).status()).toBe(401);
@@ -85,6 +87,24 @@ test("signing in with the emailed link creates the account and starts onboarding
   await page.getByLabel("Code").fill(code);
   await page.getByRole("button", { name: "Sign in with the code" }).click();
   await expect(page).toHaveURL(/\/welcome$/);
+});
+
+test("a link for someone else's account says whose account you're now in", async ({ page }) => {
+  // This browser asked to sign in as `me`…
+  const me = newUser("me");
+  await page.goto("/sign-in");
+  await requestCodeThroughUi(page, me);
+  // …but opens a link for `other` (say, sent by them: login CSRF).
+  const other = newUser("other");
+  const { link } = signInDetails(await requestSignInEmail(page.request, other));
+  await page.goto(link);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page.getByRole("alert")).toContainText(`You're now signed in as ${other.email}.`);
+  await expect(page).toHaveURL(/\/auth\/confirm$/);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect((await page.request.get("/api/me")).status()).toBe(401);
 });
 
 test("signing up with an existing email signs into the original account and keeps its name", async ({

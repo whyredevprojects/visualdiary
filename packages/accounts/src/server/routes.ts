@@ -1,4 +1,12 @@
 import { type Context, Hono } from "hono";
+import {
+  allowedDomains,
+  DOMAIN_RESTRICTED_CODE,
+  DOMAIN_RESTRICTED_MESSAGE,
+  isEmailAllowed,
+  signInGuessesIdentifier,
+} from "./auth";
+import { CONFIRM_PAGE_PATH, confirmLinkUrl } from "./confirm-link";
 import { devMailboxEnabled, readDevMailbox } from "./email";
 import { badRequest, forbidden, HttpError, notFound } from "./errors";
 import { type AccountsEnv, authRateLimit } from "./middleware";
@@ -11,20 +19,6 @@ export interface AccountsPublicConfig {
 
 export function publicAccountsConfig(env: AccountsEnv["Bindings"]): AccountsPublicConfig {
   return { turnstileSiteKey: env.TURNSTILE_SECRET_KEY ? (env.TURNSTILE_SITE_KEY ?? null) : null };
-}
-
-/**
- * The SPA page an emailed link opens. The token rides in the fragment, so it
- * never reaches server logs or a Referer header, and the page consumes it
- * only when the person presses "Sign in" (POST /auth/confirm-link). Link
- * scanners (Safe Links, Mimecast…) that fetch or even render the page
- * therefore can't burn it.
- */
-export const CONFIRM_PAGE_PATH = "/auth/confirm";
-
-/** `${origin}/auth/confirm#token=…` for a magic-link token. */
-export function confirmLinkUrl(origin: string, token: string): string {
-  return `${origin}${CONFIRM_PAGE_PATH}#token=${encodeURIComponent(token)}`;
 }
 
 export const LINK_USED_MESSAGE = "This link has already been used or has expired.";
@@ -84,7 +78,8 @@ export function accountsRoutes() {
         // No callbackURL: better-auth then answers 200 with a session cookie,
         // or redirects with ?error=… when the token is unknown, expired or
         // already used.
-        const res = await c.var.auth.api.magicLinkVerify({
+        const auth = c.var.auth;
+        const res = await auth.api.magicLinkVerify({
           query: { token },
           headers: c.req.raw.headers,
           asResponse: true,
@@ -92,12 +87,33 @@ export function accountsRoutes() {
         c.header("Cache-Control", "no-store");
         if (res.status !== 200) {
           const location = res.headers.get("Location");
-          const code = location ? new URL(location, appOrigin(c)).searchParams.get("error") : null;
-          throw new HttpError(400, code ?? "INVALID_TOKEN", LINK_USED_MESSAGE);
+          const params = location ? new URL(location, appOrigin(c)).searchParams : null;
+          // A new account outside ALLOWED_EMAIL_DOMAINS is refused by the
+          // create hook, which better-auth reports as a redirect too.
+          if (params?.get("error") === DOMAIN_RESTRICTED_CODE) {
+            throw new HttpError(400, DOMAIN_RESTRICTED_CODE, DOMAIN_RESTRICTED_MESSAGE);
+          }
+          throw new HttpError(400, params?.get("error") ?? "INVALID_TOKEN", LINK_USED_MESSAGE);
         }
+        const verified = (await res.json()) as { token: string; user: { email: string } };
+        const { internalAdapter } = await auth.$context;
+        // Link tokens live in the shared identity database, so a link issued
+        // by another product (with an open sign-up) works here too. For an
+        // existing account outside this product's allowed domains, undo the
+        // sign-in: drop the new session and withhold its cookie.
+        if (!isEmailAllowed(verified.user.email, allowedDomains(c.env))) {
+          await internalAdapter.deleteSession(verified.token);
+          throw new HttpError(400, DOMAIN_RESTRICTED_CODE, DOMAIN_RESTRICTED_MESSAGE);
+        }
+        // The address is proven: any count of wrong codes for it can go.
+        await internalAdapter.deleteVerificationByIdentifier(
+          signInGuessesIdentifier(verified.user.email),
+        );
         // Only the cookie goes back: the JSON body holds the session token,
-        // which page scripts have no business seeing.
-        const out = c.json({ status: true });
+        // which page scripts have no business seeing. The email lets the
+        // page warn when the link signed in a different account than the
+        // one this browser asked for (login CSRF).
+        const out = c.json({ status: true, email: verified.user.email });
         for (const cookie of res.headers.getSetCookie()) out.headers.append("Set-Cookie", cookie);
         return out;
       })

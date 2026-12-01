@@ -3,7 +3,7 @@
  * calls are intercepted, and the emailed link or code is used.
  */
 import { env } from "cloudflare:workers";
-import { nameFromEmail, signInEmail } from "@workspace/accounts/server";
+import { DOMAIN_RESTRICTED_MESSAGE, nameFromEmail, signInEmail } from "@workspace/accounts/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../../src/worker/app";
 import { BRANDING } from "../../src/worker/auth";
@@ -280,6 +280,27 @@ describe("abuse limits per address", () => {
     expect(await guessesOf(email)).toBeNull();
   });
 
+  it("clears the wrong-code count on a successful link sign-in too", async () => {
+    const email = unique("linky");
+    const browser = new Browser();
+    await browser.requestEmail(email);
+    const mail = await nextEmail();
+    await browser.enterCode(email, codeIn(mail) === "000000" ? "111111" : "000000");
+    expect((await guessesOf(email))?.value).toBe("1");
+    expect((await browser.confirm(mail)).status).toBe(200);
+    expect(await guessesOf(email)).toBeNull();
+  });
+
+  it("doesn't count guesses for an address with no code outstanding", async () => {
+    // Otherwise anyone could lock out any address without it ever asking.
+    const email = unique("bystander");
+    const guesser = new Browser();
+    for (let i = 0; i < 3; i++) {
+      expect((await guesser.enterCode(email, "123456")).status).toBe(400);
+    }
+    expect(await guessesOf(email)).toBeNull();
+  });
+
   it("sends at most 5 sign-in emails per address per 15 minutes, answering the same", async () => {
     const email = unique("flood");
     const answers = new Set<string>();
@@ -304,8 +325,9 @@ describe("signing in with the link", () => {
     const confirmed = await browser.confirm(mail);
     expect(confirmed.status).toBe(200);
     expect(confirmed.headers.get("Cache-Control")).toBe("no-store");
-    // Only the cookie: the session token stays out of page scripts' reach.
-    expect(await confirmed.json()).toEqual({ status: true });
+    // Only the cookie (the session token stays out of page scripts' reach),
+    // plus the account it signed in, so the page can flag a surprise.
+    expect(await confirmed.json()).toEqual({ status: true, email: existing.email });
     expect(confirmed.headers.getSetCookie().join()).toMatch(/session_token=/);
     expect((await browser.me())?.user.name).toBe("Mags");
 
@@ -376,6 +398,56 @@ describe("signing in with the link", () => {
     const me = await browser.me();
     expect(me?.user.email).toBe(email);
     expect(me?.user.name).toMatch(/^Ada Lovelace/);
+  });
+});
+
+describe("links from another product and ALLOWED_EMAIL_DOMAINS", () => {
+  // This product restricts sign-up to acme.com; another product (mailEnv,
+  // open sign-up) shares the identity database and so its link tokens.
+  const restricted = { ...mailEnv, ALLOWED_EMAIL_DOMAINS: "acme.com" };
+  const confirmHere = (mail: SentEmail) =>
+    app.fetch(
+      new Request(`${ORIGIN}/api/auth/confirm-link`, {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "10.8.8.8",
+        },
+        body: JSON.stringify({ token: tokenIn(mail) }),
+      }),
+      restricted,
+    );
+  const sessionsOf = async (email: string) =>
+    (
+      await env.DB.prepare(
+        "select count(*) as n from sessions join users on users.id = sessions.user_id where users.email = ?",
+      )
+        .bind(email)
+        .first<{ n: number }>()
+    )?.n;
+
+  it("won't sign an existing outside account in here", async () => {
+    const outsider = await signUp("Outsider");
+    const before = await sessionsOf(outsider.email);
+    await new Browser().requestEmail(outsider.email);
+    const res = await confirmHere(await nextEmail());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: { code: "domain_restricted", message: DOMAIN_RESTRICTED_MESSAGE },
+    });
+    expect(res.headers.getSetCookie()).toEqual([]);
+    // The session better-auth created is gone again.
+    expect(await sessionsOf(outsider.email)).toBe(before);
+  });
+
+  it("won't create an outside account here either", async () => {
+    const email = unique("newcomer");
+    await new Browser().requestEmail(email);
+    const res = await confirmHere(await nextEmail());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "domain_restricted" } });
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 });
 

@@ -1,18 +1,71 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "planning-poker",
-  "main": "party/server.ts",
+  "main": "party/worker.ts",
   "compatibility_date": "2026-10-01",
+  // The shared account system (better-auth) needs Node's built-ins.
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
   "assets": {
     // Angular's build output. `pnpm run build` must run before `wrangler deploy`.
     "directory": "./dist/planning-poker/browser",
-    // Deep links like /room/ABC123 get index.html so Angular's router handles them.
+    // Deep links like /room/ABC123 or /team/… get index.html so Angular's router handles them.
     "not_found_handling": "single-page-application",
-    // Only the PartyServer WebSocket path reaches the Worker; everything else is a static asset.
-    "run_worker_first": ["/parties/*"]
+    // Only the room WebSockets and the JSON API reach the Worker; everything else is a static asset.
+    "run_worker_first": ["/parties/*", "/api/*"]
+  },
+  "routes": [{ "pattern": "poker.yehudardevelopment.com", "custom_domain": true }],
+  "dev": {
+    // `wrangler dev` otherwise rewrites each request's URL (and a matching Origin) to the route's
+    // host, which better-auth then rejects. Locally the app's origin is the Angular dev server,
+    // which proxies /api and /parties here (proxy.conf.json); BETTER_AUTH_URL in .dev.vars matches.
+    "host": "localhost:4200"
   },
   "durable_objects": {
     "bindings": [{ "name": "PlanningPoker", "class_name": "PlanningPoker" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlanningPoker"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlanningPoker"] }],
+  "d1_databases": [
+    {
+      // Planning Poker's own data: teams, members, invite links, team sessions.
+      // The database does not exist yet. Before the first deploy, create it with
+      // `wrangler d1 create planning-poker` and replace this all-zero id with the one
+      // it prints (CI skips the deploy while it is the placeholder; local dev and
+      // tests work without it).
+      "binding": "DB",
+      "database_name": "planning-poker",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    },
+    {
+      // The shared identity database (users, sessions, sign-in codes) that every
+      // product binds, so one account works everywhere. Its migrations are owned
+      // by apps/sprint-diary; Planning Poker never migrates it remotely.
+      "binding": "ACCOUNTS_DB",
+      "database_name": "visualdiary",
+      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
+      "migrations_dir": "../sprint-diary/migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      // Throttles sign-in requests (sending the email, checking a code) per IP.
+      // Same namespace as the other products' on purpose: the account is shared,
+      // so guessing its code gets one budget across every product.
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
+  "vars": {
+    "BETTER_AUTH_URL": "https://poker.yehudardevelopment.com",
+    "EMAIL_FROM": "Planning Poker <noreply@email.yehudardevelopment.com>",
+    // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
+    // (whose widget must list the poker hostname) is filled in.
+    "TURNSTILE_SITE_KEY": "",
+    "ALLOWED_EMAIL_DOMAINS": ""
+  }
+  // Secrets (created by CI if missing, see scripts/ensure-secrets.ts at the repo root):
+  //   BETTER_AUTH_SECRET     signs Planning Poker's session cookies
+  // Set by hand: RESEND_API_KEY (same value as the other products').
 }

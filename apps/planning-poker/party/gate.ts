@@ -1,0 +1,69 @@
+/**
+ * Who may open a room's WebSocket (or reach a room at all). Runs in the Worker before
+ * `routePartykitRequest`, so a refused request never reaches a Durable Object.
+ *
+ * - `/parties/planning-poker/planning-poker-{CODE}`: anonymous quick rooms, open to anyone.
+ * - `/parties/planning-poker/t-{sessionId}`: team sessions. Needs a session cookie of a user with
+ *   a verified email (401), membership in the session's team (404, like the REST API) and an
+ *   open session (403).
+ * - Anything else is 404, so nobody can mint room names that skip these checks.
+ */
+
+import { HttpError } from "@workspace/accounts/server";
+import {
+  ANONYMOUS_ROOM_PATTERN,
+  type ApiErrorBody,
+  PARTY,
+  teamSessionIdOf,
+} from "../src/app/shared/team-api";
+import { getAuth } from "./api/auth";
+import type { Env } from "./api/env";
+import { roomAccess } from "./api/store";
+import { USER_ID_HEADER } from "./server";
+
+/** Headers only the Worker (or partyserver's router) may set on a request to a room. */
+const INTERNAL_HEADERS = [USER_ID_HEADER, "x-partykit-room", "x-partykit-props"];
+
+function refuse(status: 401 | 403 | 404, code: string, message: string): Response {
+  const body: ApiErrorBody = { error: { code, message } };
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+/** The request to route to the room (internal headers stripped or set), or a refusal. */
+export async function gatePartyRequest(request: Request, env: Env): Promise<Request | Response> {
+  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
+  if (parts.length !== 3 || parts[0] !== "parties" || parts[1] !== PARTY) {
+    return refuse(404, "not_found", "No such room");
+  }
+  const name = parts[2] ?? "";
+  const headers = new Headers(request.headers);
+  for (const h of INTERNAL_HEADERS) headers.delete(h);
+
+  if (ANONYMOUS_ROOM_PATTERN.test(name)) return new Request(request, { headers });
+
+  const sessionId = teamSessionIdOf(name);
+  if (sessionId === null) return refuse(404, "not_found", "No such room");
+
+  // Cross-site WebSocket hijacking: browsers send Origin on upgrades; it must be ours.
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) {
+    return refuse(403, "forbidden", "Cross-origin request blocked");
+  }
+
+  let userId: string;
+  try {
+    const session = await getAuth(env).api.getSession({ headers: request.headers });
+    if (!session?.user.emailVerified) return refuse(401, "unauthorized", "Please sign in");
+    userId = session.user.id;
+  } catch (error) {
+    if (error instanceof HttpError) return refuse(401, "unauthorized", "Please sign in");
+    throw error;
+  }
+
+  const access = await roomAccess(env.DB, sessionId, userId);
+  if (!access || !access.member) return refuse(404, "not_found", "Session not found");
+  if (!access.open) return refuse(403, "session_closed", "This session is closed");
+
+  headers.set(USER_ID_HEADER, userId);
+  return new Request(request, { headers });
+}

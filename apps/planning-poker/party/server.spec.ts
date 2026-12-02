@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { CLOSE_CODES } from "../src/app/shared/team-api";
+import { USER_ID_HEADER, USER_ID_KEY } from "./server";
 import { D, flush, T0 } from "./test/clock";
+import { FakeConnection } from "./test/fake-partyserver";
 import { FakeStorage } from "./test/fake-storage";
 import {
   CONFIDENT,
@@ -766,18 +769,77 @@ describe("persistence", () => {
   });
 });
 
-describe("default fetch", () => {
-  it("falls back to 404 when no party matches", async () => {
-    const { default: worker } = await import("./server");
-    const fetchFn = worker.fetch as (r: Request, env: unknown) => Promise<Response>;
-    const res = await fetchFn(new Request("http://x/unknown"), {});
-    expect(res.status).toBe(404);
-  });
-});
-
 // The confidence buttons' requests travel as y-partyserver custom messages: the provider
 // sends `__YPS:<json>` and YServer.handleMessage routes it to onCustomMessage. These go
 // through that real routing (onMessage) instead of calling onCustomMessage directly.
+describe("team rooms", () => {
+  const TEAM_ROOM = "t-0b8c3f0e-6a1d-4c47-9a53-2f4d1e7c9a10";
+
+  /** Connects like the Worker does: with the user id header on team rooms. */
+  function connect(userId: string | null, id = `c-${Math.random()}`): FakeConnection {
+    const conn = new FakeConnection(id);
+    (h.server as unknown as { connections: Map<string, FakeConnection> }).connections.set(id, conn);
+    const headers = userId ? { [USER_ID_HEADER]: userId } : undefined;
+    h.server.onConnect(asConn(conn), { request: new Request("http://x", { headers }) } as Parameters<
+      typeof h.server.onConnect
+    >[1]);
+    return conn;
+  }
+
+  const asTeamRoom = (): void => {
+    (h.server as unknown as { name: string }).name = TEAM_ROOM;
+  };
+
+  it("SRV-TEAM-01: remembers the user id the Worker attached, next to other state", () => {
+    const conn = connect("user-1");
+    expect(conn.state).toMatchObject({ [USER_ID_KEY]: "user-1" });
+    expect(conn.custom()).toEqual([time(T0)]);
+  });
+
+  it("SRV-TEAM-02: closes a team-room connection that arrives without a user", () => {
+    asTeamRoom();
+    const conn = connect(null);
+    expect(conn.close).toHaveBeenCalledWith(CLOSE_CODES.unauthorized, expect.any(String));
+    expect(conn.custom()).toEqual([]);
+  });
+
+  it("SRV-TEAM-03: anonymous rooms still accept connections without a user", () => {
+    const conn = connect(null);
+    expect(conn.close).not.toHaveBeenCalled();
+    expect(conn.custom()).toEqual([time(T0)]);
+  });
+
+  it("SRV-TEAM-04: disconnect closes one user's sockets, or everyone's", () => {
+    asTeamRoom();
+    const a1 = connect("a");
+    const a2 = connect("a");
+    const b = connect("b");
+    expect(h.server.disconnect("a", CLOSE_CODES.removed, "bye")).toBe(2);
+    expect(a1.close).toHaveBeenCalledWith(CLOSE_CODES.removed, "bye");
+    expect(a2.close).toHaveBeenCalled();
+    expect(b.close).not.toHaveBeenCalled();
+    expect(h.server.disconnect(null, CLOSE_CODES.sessionClosed, "closed")).toBe(3);
+    expect(b.close).toHaveBeenCalledWith(CLOSE_CODES.sessionClosed, "closed");
+  });
+
+  it("SRV-TEAM-05: participantCount counts open sockets once per user", () => {
+    asTeamRoom();
+    connect("a");
+    connect("a");
+    const b = connect("b");
+    connect(null); // refused: no user
+    expect(h.server.participantCount()).toBe(2);
+    b.readyState = 3;
+    expect(h.server.participantCount()).toBe(1);
+  });
+
+  it("SRV-TEAM-06: a hello keeps the user id", async () => {
+    const conn = connect("user-1");
+    await h.request(conn, { type: "hello", clientId: 7 });
+    expect(conn.state).toMatchObject({ [USER_ID_KEY]: "user-1", ppClientId: 7 });
+  });
+});
+
 describe("click path over the wire", () => {
   const wire = (msg: object): string => `__YPS:${JSON.stringify(msg)}`;
 

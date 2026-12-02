@@ -17,6 +17,7 @@ import {
   type ServerMessage,
 } from "../src/app/shared/confidence-protocol";
 import { CLOSE_CODES, teamSessionIdOf } from "../src/app/shared/team-api";
+import type { Env } from "./api/env";
 import { CLIENT_ID_KEY, connectedPlayers } from "./connected-players";
 
 /**
@@ -28,9 +29,6 @@ export const USER_ID_HEADER = "x-pp-user-id";
 /** Connection state key holding the user id the Worker attached at connect (team rooms). */
 export const USER_ID_KEY = "ppUserId";
 
-interface Env {
-  PlanningPoker: DurableObjectNamespace<PlanningPoker>;
-}
 
 const SNAPSHOT_KEY = "snapshot";
 /** Transaction origin for the server's own writes (so they don't re-trigger evaluation). */

@@ -9,5 +9,7 @@
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["server.ts"]
+  // The Worker: entry, room Durable Object, WebSocket gate and the /api app. It also compiles
+  // the parts of @workspace/accounts it imports (TS source, written for TS 7; fine on 6.0).
+  "include": ["worker.ts", "server.ts", "connected-players.ts", "gate.ts", "api"]
 }

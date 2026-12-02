@@ -85,9 +85,7 @@ test.describe("now", () => {
     await expect(page.locator("wa-toast-item").getByText("Clock in now?")).toBeVisible();
     expect((await today(page)).segments).toHaveLength(0);
     await page.getByRole("button", { name: "Yes" }).click();
-    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText(
-      "On it since",
-    );
+    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText("On it since");
     await expect.poll(async () => (await today(page)).segments.length).toBe(1);
     await page.reload();
     await expect(page.getByRole("button", { name: "Step out" })).toBeVisible();
@@ -100,9 +98,7 @@ test.describe("now", () => {
     await expect(page.getByRole("button", { name: "Clock in" })).toBeVisible();
     await context.setOffline(true);
     await page.getByRole("button", { name: "Clock in" }).click();
-    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText(
-      "On it since",
-    );
+    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText("On it since");
     await expect(page.locator(".sg-now-sync")).toContainText("will sync");
     await context.setOffline(false);
     await expect.poll(async () => (await today(page)).segments.length).toBe(1);

@@ -42,9 +42,7 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
 
   /* Sign up from the landing page; the sixth digit of the code signs in. */
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Clock in. The hours are yours." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Clock in. The hours are yours." })).toBeVisible();
   await page.getByRole("link", { name: "Start the clock" }).click();
   await expect(page).toHaveURL(/\/sign-up/);
   await page.getByLabel("Your name").fill(user.name);

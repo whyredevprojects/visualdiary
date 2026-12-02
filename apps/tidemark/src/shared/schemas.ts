@@ -61,6 +61,14 @@ export const updateSettingsSchema = z
         monthly: nudge,
       })
       .partial(),
+    routine: z
+      .object({
+        morning: z.boolean(),
+        evening: z.boolean(),
+        weekly: z.boolean(),
+        monthly: z.boolean(),
+      })
+      .partial(),
     followUpEnabled: z.boolean(),
     quietHours: z.object({ start: localTime, end: localTime }),
     pausedUntil: isoDate.nullable(),

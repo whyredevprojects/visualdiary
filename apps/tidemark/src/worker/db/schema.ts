@@ -53,6 +53,11 @@ export const settings = sqliteTable("settings", {
   weeklyTime: text("weekly_time").notNull(),
   monthlyEnabled: bool("monthly_enabled"),
   monthlyTime: text("monthly_time").notNull(),
+  /** Part of the routine (concept.md §4); false means "only when I choose". */
+  morningRoutine: integer("morning_routine", { mode: "boolean" }).notNull().default(true),
+  eveningRoutine: integer("evening_routine", { mode: "boolean" }).notNull().default(true),
+  weeklyRoutine: integer("weekly_routine", { mode: "boolean" }).notNull().default(true),
+  monthlyRoutine: integer("monthly_routine", { mode: "boolean" }).notNull().default(true),
   followUpEnabled: bool("follow_up_enabled"),
   quietStart: text("quiet_start").notNull(),
   quietEnd: text("quiet_end").notNull(),

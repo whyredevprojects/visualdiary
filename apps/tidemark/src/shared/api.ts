@@ -79,6 +79,7 @@ import type {
   MorningForm,
   NudgeKind,
   PeriodType,
+  Routine,
   Weekday,
 } from "./domain";
 
@@ -119,6 +120,8 @@ export interface SettingsDto {
   timeZone: string;
   workingDays: Weekday[];
   nudges: Record<NudgeKind, NudgeSettingDto>;
+  /** Which reflection points are part of the routine; independent of nudges. */
+  routine: Routine;
   followUpEnabled: boolean;
   quietHours: { start: LocalTime; end: LocalTime };
   /** Local date "YYYY-MM-DD" until which every nudge is paused (inclusive), or null. */

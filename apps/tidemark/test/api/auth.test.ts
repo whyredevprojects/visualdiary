@@ -79,6 +79,7 @@ describe("authentication", () => {
         weekly: { enabled: true, time: "16:00" },
         monthly: { enabled: true, time: "16:00" },
       },
+      routine: { morning: true, evening: true, weekly: true, monthly: true },
       followUpEnabled: true,
       quietHours: { start: "20:00", end: "07:00" },
       pausedUntil: null,

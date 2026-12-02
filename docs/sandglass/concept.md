@@ -24,7 +24,7 @@ It is a personal attendance log. It is not a project or task tracker: there are 
 | **Allowance** | A paid absence budget. Default: Lunch, 30 minutes, one use per day. |
 | **Schedule** | Per-weekday target hours and expected start time. Mon–Thu 9:00 from 09:00, Fri 4:00 from 09:00, Sat–Sun off. |
 | **Day override** | A one-off change for a date: holiday, PTO, sick, or a custom target. Carries credited hours (for example PTO = the day's full target). |
-| **Pay period** | A length (14 days) and an anchor date. Every period is derived from those two values; nothing is stored per period except "submitted on". |
+| **Pay period** | A length (14 days), an anchor date and a payday offset. Every period is derived from those values; nothing is stored per period except "submitted on". Ours: two complete weeks, paid the Thursday after they end (period end + 4 days). |
 
 ### Time arithmetic
 
@@ -64,7 +64,7 @@ One addition makes the two work together: a **"leave even" time**. When the week
 | **Clock skew and offline** | The device's time is used for the punch; the server records its own receipt time too, refuses future times, and marks a punch as edited if it arrives more than 10 minutes late. Punches carry a client-generated id so a retried request is applied once. |
 | **Two devices** | State lives on the server. The countdown is always computed from stored timestamps, never from a running counter, so a second device or a reloaded tab shows the same number. |
 | **Non-working days** | Clocking in on a Saturday works; the target is 0:00, so everything is overtime. |
-| **Holidays, PTO, sick** | A day override sets the type and credited hours. A holiday has target 0; PTO credits the full target. Both show as their own row type on the timesheet. |
+| **Holidays, PTO, sick** | A day override sets the type and credited hours. A holiday has target 0; PTO credits the full target, so the week balance stays honest. On the timesheet and in every export these days are **blank** (no hours), because that is what the official log wants; the app's own totals still show them as a labelled row. |
 
 ## 3. Screens
 
@@ -96,12 +96,12 @@ Opens after the clock has already stopped. A row of tag chips (most-used first),
 Purpose: make filling in the official time log a copy job.
 
 - Opens on the **current pay period**; previous/next arrows and a period picker. The period's dates, total credited hours, target and balance are in the header.
-- **One row per calendar day** in the period, including days off: date, weekday, first in, last out, unpaid break total, credited hours, notes (override type, edited mark, needs-review warning). Week subtotals after each week, period total at the bottom.
+- **One row per calendar day** in the period, including days off: date, weekday, **decimal hours** (the column the official log asks for, visually dominant), then first in, last out and unpaid break total as secondary detail, and notes (override type, edited mark, needs-review warning). Week subtotals after each week, period total at the bottom.
 - Tap a row to expand its segments and absences; tap again to edit.
-- **Format controls** (remembered): hours as `8:45` or `8.75`; rounding none / 5 / 6 / 15 minutes; 12 or 24-hour clock. Rounding affects display and export only, never stored data.
+- **Format controls** (remembered): hours as `8.75` (default, two decimals) or `8:45`; rounding none / 5 / 6 / 15 minutes; 12 or 24-hour clock. Rounding affects display and export only, never stored data.
 - **Getting it out**:
-  - **Copy table**: tab-separated, pastes straight into Excel or Google Sheets cells.
-  - **Copy hours column** only, one value per line, for forms with one box per day.
+  - **Copy hours** (the primary button): the period's decimal hours, one value per line in date order, blank lines for days off and PTO, so it pastes into a column of per-day boxes.
+  - **Copy table**: tab-separated with dates, pastes straight into Excel or Google Sheets cells.
   - Tap any single cell to copy that value.
   - **Download CSV** and a **print view** (which is also the PDF route).
 - **Mark as submitted**: stamps the period, greys it slightly, and warns on later edits.
@@ -131,7 +131,7 @@ Grouped as in section 4: Schedule, Pay period, Allowances, Reminders, Display, A
 ### Onboarding (three steps)
 
 1. **Schedule**: the weekday grid prefilled Mon–Thu 9:00, Fri 4:00.
-2. **Pay period**: length (14 days) and "When did your current period start?" with a date picker. This must be asked: a biweekly cycle has two possible phases and guessing wrong makes the timesheet useless.
+2. **Pay period**: length (14 days), "When did your current period start?" with a date picker, and payday (default: the Thursday after the period ends). This must be asked: a biweekly cycle has two possible phases and guessing wrong makes the timesheet useless. The header shows "Paid Thu 10 Dec" for each period.
 3. **Reminders**: turn on notifications (the browser prompt only after this tap), with Tidemark's iOS "add to Home Screen first" copy.
 
 ### PWA, install and reminders
@@ -164,12 +164,13 @@ Notifications carry action buttons where the platform supports them ("Clock out 
 | Day rollover | 04:00 |
 | Maximum session before "needs review" | 14 h |
 | Pay period length | 14 days (also: 7 days, semi-monthly, calendar month) |
-| Pay period anchor | asked at onboarding |
-| Lunch allowance | 30 min, 1 use per day, on working days |
-| Allowance applies on short days | yes (see open questions) |
+| Pay period anchor | asked at onboarding (ours: Mon 23 Nov 2026 – Sun 6 Dec 2026 is a period) |
+| Payday | period end + 4 days (the following Thursday) |
+| Lunch allowance | 30 min, 1 use per day, Mon–Thu; one continuous break, not splittable |
+| Allowance applies on short days | no (no lunch on Friday; the Lunch button is hidden and stepping out is unpaid) |
 | Additional allowances | none (can add, for example "Coffee, 10 min, 2 per day") |
 | Ask for a reason when leaving early | on |
-| Hours format | `H:MM` |
+| Hours format | decimal, 2 places (`8.75`); the countdown itself stays `H:MM:SS` |
 | Clock format | 24-hour |
 | Timesheet rounding | none |
 | Countdown shows seconds | on |
@@ -261,10 +262,10 @@ Not needed: **Durable Objects** (one user, no live collaboration; per-user alarm
 - Deep links for iOS Shortcuts or an NFC tag at the desk ("tap phone to clock in").
 - Optional link to Tidemark (show the day's hours beside the evening reflection).
 
-## 8. Open questions
+## 8. Answered
 
-1. **What does the official time log ask for?** In/out times per day, or only total hours? Decimal or `H:MM`? Rounded to a quarter hour? This decides the timesheet's default columns and format.
-2. **Is lunch paid on Friday?** A 30-minute paid lunch on a 4-hour day is unusual. Default assumed: yes, the allowance applies on every working day.
-3. **Is the lunch unit all-or-nothing or splittable?** Assumed: one use, up to 30 minutes, the remainder is forfeited.
-4. **Does the official log treat PTO and holidays as credited hours or as blank days?** Decides how overrides appear in totals.
-5. **Pay period anchor**: the start date of any one real period.
+1. **Official time log**: total hours per day only, as a decimal. The timesheet leads with that column and "Copy hours" is the primary action.
+2. **Friday lunch**: none. The lunch allowance is Mon–Thu only.
+3. **Lunch**: one continuous break, not splittable. Coming back ends it; a second break is ordinary stepping out.
+4. **PTO and holidays**: left blank on the official log. Overrides still credit hours internally for the week balance but export as blank.
+5. **Pay period**: two complete weeks, paid on the Thursday after they end. Payday Thu 26 Nov 2026 covered Mon 9 – Sun 22 Nov; the current period is Mon 23 Nov – Sun 6 Dec, paid Thu 10 Dec. The week boundary only matters for weekend work, and is a setting (week starts Monday by default; switch to Sunday if the payroll week runs Sun–Sat).

@@ -310,7 +310,10 @@ describe("auth throttling", () => {
   it("rate-limits code guesses, even for signed-in users", async () => {
     const user = await signUp("Guesser");
     const statuses: number[] = [];
-    for (let i = 0; i < 25; i++) {
+    // The limiter's 60 s windows are aligned to the wall clock, so a burst can
+    // straddle a boundary. 2 * limit + 1 attempts always put more than the
+    // limit (20) into one window; stop at the first 429.
+    for (let i = 0; i < 41 && !statuses.includes(429); i++) {
       const res = await user.request("POST", "/api/auth/sign-in/email-otp", {
         email: user.email,
         otp: String(100000 + i),

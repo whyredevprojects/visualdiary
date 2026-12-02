@@ -79,7 +79,10 @@ describe("auth", () => {
   it("rate-limits repeated code attempts from one IP", async () => {
     const client = new TestClient();
     const statuses: number[] = [];
-    for (let i = 0; i < 25; i++) {
+    // The limiter's 60 s windows are aligned to the wall clock, so a burst can
+    // straddle a boundary. 2 * limit + 1 attempts always put more than the
+    // limit (20) into one window; stop at the first 429.
+    for (let i = 0; i < 41 && !statuses.includes(429); i++) {
       const res = await client.request("POST", "/api/auth/sign-in/email-otp", {
         email: uniqueEmail("brute"),
         otp: "123456",
@@ -137,7 +140,10 @@ describe("auth", () => {
 
   it("rate-limits IPv6 clients by /64, so rotating addresses doesn't help", async () => {
     const statuses: number[] = [];
-    for (let i = 1; i <= 25; i++) {
+    // The limiter's 60 s windows are aligned to the wall clock, so a burst can
+    // straddle a boundary. 2 * limit + 1 attempts always put more than the
+    // limit (20) into one window; stop at the first 429.
+    for (let i = 1; i <= 41 && !statuses.includes(429); i++) {
       const res = await rawFetch("/api/auth/sign-in/email-otp", {
         method: "POST",
         headers: {

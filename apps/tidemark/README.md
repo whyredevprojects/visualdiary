@@ -2,9 +2,11 @@
 
 _A quiet moment at each end of the working day._
 
-Tidemark is a private work journal with a fixed shape: a short look back and
+Tidemark is a private work journal with a simple shape: a short look back and
 one intention each morning and evening, plus a wider review every week and
-month. Gentle browser notifications nudge you at the times you choose, and an
+month. You choose which of these are part of your routine; the others stay a
+quiet link away and are never pushed at you. Gentle browser notifications
+nudge you about your routine at the times you choose, and an
 optional AI coach (on your own Anthropic key) adds a margin note: a pattern it
 noticed, one good question, a small experiment to try, or a suggestion to
 talk something through with your manager.

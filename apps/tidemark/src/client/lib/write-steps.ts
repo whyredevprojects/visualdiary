@@ -10,6 +10,7 @@ import {
   LIMITS,
   type MorningForm,
   PROMPTS,
+  type Routine,
 } from "../../shared/domain";
 
 export interface EntryDraft {
@@ -143,15 +144,27 @@ export function clampStep(index: number, steps: readonly unknown[]): number {
   return Math.max(0, Math.min(index, steps.length - 1));
 }
 
-/** The one calm line on the completion screen (concept §7). */
+/**
+ * The one calm line on the completion screen (concept §7), also used for the
+ * done lines on Today. It only looks ahead to what is part of the routine:
+ * no "See you this evening." when the evening is optional, and no mention of
+ * the weekly review when that is optional.
+ */
 export function completionLine(
   type: EntryType,
-  options: { weekReviewOpen: boolean; isLastWorkingDayOfWeek: boolean },
+  options: {
+    weekReviewOpen: boolean;
+    isLastWorkingDayOfWeek: boolean;
+    routine: Pick<Routine, "evening" | "weekly">;
+  },
 ): string {
-  if (type === "morning") return "Intention set. See you this evening.";
-  if (options.weekReviewOpen && options.isLastWorkingDayOfWeek) {
-    return "That's the week's last entry. The review is open when you want it.";
+  const review = options.routine.weekly && options.weekReviewOpen && options.isLastWorkingDayOfWeek;
+  if (type === "morning") {
+    // The morning is only the day's last entry when the evening is optional.
+    if (options.routine.evening) return "Intention set. See you this evening.";
+    return review ? "Intention set. The review is open when you want it." : "Intention set.";
   }
+  if (review) return "That's the week's last entry. The review is open when you want it.";
   return "That's today. Rest well.";
 }
 

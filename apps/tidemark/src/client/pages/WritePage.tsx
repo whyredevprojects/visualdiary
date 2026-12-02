@@ -24,6 +24,7 @@ import {
 } from "../lib/dates";
 import { drafts, entryDraftKey, localWins } from "../lib/local-drafts";
 import { invalidateAfterEntry, saveEntry, useDay, useMeData, useToday } from "../lib/queries";
+import { routineOf } from "../lib/today";
 import {
   buildSteps,
   clampStep,
@@ -492,6 +493,7 @@ function Completion({
     weekReviewOpen:
       today.data?.openReviews.some((r) => r.periodType === "week" && r.status !== "done") ?? false,
     isLastWorkingDayOfWeek: isoWeekday(day.date) === lastWorkingDay,
+    routine: routineOf(me.settings),
   });
   return (
     <FocusLayout label={label} closeTo={closeTo}>

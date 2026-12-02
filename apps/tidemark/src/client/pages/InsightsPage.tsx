@@ -3,6 +3,7 @@ import { EmptyState, LoadError, PageHeader, SkeletonCards } from "../components/
 import { feelLine, intentionShares, rhythmColumns } from "../lib/calendar";
 import { formatDayMonth, formatShortDate, weekRange } from "../lib/dates";
 import { useCoachMemory, useInsights, useMeData } from "../lib/queries";
+import { routineOf } from "../lib/today";
 
 const WEEKDAY_INITIALS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -240,6 +241,32 @@ function Themes() {
   );
 }
 
+/**
+ * Stones and intention checks come from the evening. When the evening is
+ * optional and those cards have nothing to show, they are left out rather
+ * than reporting an absence.
+ */
+function InsightCards({ insights }: { insights: InsightsDto }) {
+  const { settings } = useMeData();
+  const evening = routineOf(settings).evening;
+  const showFeel = evening || insights.feelByWeek.some((w) => w.average !== null);
+  const showIntentions = evening || intentionShares(insights.intentions).total > 0;
+  return (
+    <div className="wa-stack wa-gap-l">
+      {showFeel ? (
+        <div className="tm-insight-grid">
+          <Rhythm rhythm={insights.rhythm} />
+          <HowDaysFelt weeks={insights.feelByWeek} />
+        </div>
+      ) : (
+        <Rhythm rhythm={insights.rhythm} />
+      )}
+      {showIntentions ? <Intentions counts={insights.intentions} /> : null}
+      <Themes />
+    </div>
+  );
+}
+
 export function InsightsPage() {
   const insights = useInsights();
   return (
@@ -255,14 +282,7 @@ export function InsightsPage() {
       ) : insights.data.totalEntries < 5 ? (
         <EmptyState icon="water">A few more entries and patterns will start to show.</EmptyState>
       ) : (
-        <div className="wa-stack wa-gap-l">
-          <div className="tm-insight-grid">
-            <Rhythm rhythm={insights.data.rhythm} />
-            <HowDaysFelt weeks={insights.data.feelByWeek} />
-          </div>
-          <Intentions counts={insights.data.intentions} />
-          <Themes />
-        </div>
+        <InsightCards insights={insights.data} />
       )}
     </div>
   );

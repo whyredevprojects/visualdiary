@@ -2,7 +2,16 @@ import type { Page } from "@playwright/test";
 import type { TodayDto } from "../src/shared/api";
 import type { PeriodType } from "../src/shared/domain";
 import { reviewOpenDate, reviewWindow, shiftPeriod } from "../src/shared/periods";
-import { ALL_DAYS, createUser, expect, getToday, TIME_ZONE, test } from "./helpers";
+import {
+  ALL_DAYS,
+  answerStep,
+  createUser,
+  expect,
+  getMe,
+  getToday,
+  TIME_ZONE,
+  test,
+} from "./helpers";
 
 const openKinds = async (request: Parameters<typeof getToday>[0]) =>
   (await getToday(request)).openReviews.map((r) => r.periodType);
@@ -143,4 +152,94 @@ test("a skip that fails to save keeps the card", async ({ page }) => {
   ).toBeVisible();
   await expect(reviewWeek).toBeVisible();
   await expect(page.locator(".tm-done-line", { hasText: "Skipped" })).toHaveCount(0);
+});
+
+/* ── Optional reflections ─────────────────────────────────────────────── */
+
+/** The quiet line at the bottom of Today that lists optional reflections. */
+const alsoLine = (page: Page) => page.locator(".tm-also");
+
+test("an optional evening: no card, a quiet link, and written anyway it closes the day", async ({
+  page,
+}) => {
+  await createUser(page);
+
+  // Turned off in Settings.
+  await page.goto("/settings");
+  await page
+    .getByRole("region", { name: "Your routine" })
+    .getByRole("switch", { name: "Evening reflection" })
+    .click({ force: true }); // wa-switch hides its own input
+  await expect.poll(async () => (await getMe(page.request)).settings.routine.evening).toBe(false);
+
+  await page.goto("/today");
+  const eveningHeading = page.getByRole("heading", { name: "Evening reflection" });
+  // The morning leads whatever the hour; the evening has no card.
+  await expect(page.getByRole("heading", { name: "Morning reflection" })).toBeVisible();
+  await expect(eveningHeading).toHaveCount(0);
+  const also = alsoLine(page);
+  await expect(also).toHaveText("Also here when you want it: Evening reflection");
+  // Plain links, not an announcement.
+  await expect(also).not.toHaveAttribute("aria-live");
+  await expect(also).not.toHaveAttribute("role");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Morning reflection" })).toBeVisible();
+  await expect(eveningHeading).toHaveCount(0);
+
+  await also.getByRole("link", { name: "Evening reflection" }).click();
+  await expect(page).toHaveURL(/\/write\/evening$/);
+  await answerStep(page, "What went well today?", "Cleared the review queue.");
+  await answerStep(page, "What didn't go as you'd hoped?", "Lost an hour to a flaky test.");
+  await answerStep(page, "What will you do differently tomorrow?", "Quarantine flaky tests first.");
+  await expect(page.getByRole("heading", { name: "How did today feel?" })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    /^(That's today\. Rest well\.|That's the week's last entry\. The review is open when you want it\.)$/,
+  );
+  await page.getByRole("main").getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/today$/);
+
+  // The finished evening shows its done line; the quiet link has gone.
+  const done = page.locator(".tm-done-line", { hasText: "That's today. Rest well." });
+  await expect(done).toBeVisible();
+  await expect(done.getByRole("button", { name: "View" })).toBeVisible();
+  await expect(eveningHeading).toHaveCount(0);
+  await expect(alsoLine(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Morning reflection" })).toBeVisible();
+  expect((await getToday(page.request)).evening?.status).toBe("done");
+});
+
+test("an optional weekly review: no card, no Skip, a quiet link to the review", async ({
+  page,
+}) => {
+  await createUser(page, { settings: { routine: { weekly: false } } });
+  // Last week's review is open all of this week, so there is always one.
+  const key = shownKey(await getToday(page.request), "week");
+
+  await page.goto("/today");
+  // The monthly review is still part of the routine.
+  await expect(page.getByRole("button", { name: "Review the month" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review the week" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Skip the review of Week/ })).toHaveCount(0);
+
+  const link = alsoLine(page).getByRole("link", { name: /^Review of Week \d+$/ });
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/review/week/${escapeRe(key)}$`));
+  await expect(page.getByRole("heading", { name: "What went well this week?" })).toBeVisible();
+});
+
+test("nothing in the routine today: one quiet line, and everything as links", async ({ page }) => {
+  await createUser(page, {
+    settings: { routine: { morning: false, evening: false, weekly: false, monthly: false } },
+  });
+  await page.goto("/today");
+  await expect(page.getByText("Nothing is waiting. Write when you'd like.")).toBeVisible();
+  await expect(page.locator("wa-card.tm-today-card")).toHaveCount(0);
+  const also = alsoLine(page);
+  await expect(also).toContainText(
+    "Also here when you want it: Morning reflection · Evening reflection · Review of Week",
+  );
+  await expect(also.getByRole("link", { name: /^Review of [A-Z][a-z]+ \d{4}$/ })).toBeVisible();
 });

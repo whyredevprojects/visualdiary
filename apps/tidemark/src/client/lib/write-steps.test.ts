@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EntryDto } from "../../shared/api";
+import { DEFAULT_ROUTINE } from "../../shared/domain";
 import {
   buildSteps,
   clampStep,
@@ -97,15 +98,45 @@ describe("small rules", () => {
   });
 
   it("chooses the completion line", () => {
-    expect(completionLine("morning", { weekReviewOpen: true, isLastWorkingDayOfWeek: true })).toBe(
-      "Intention set. See you this evening.",
-    );
+    const routine = DEFAULT_ROUTINE;
     expect(
-      completionLine("evening", { weekReviewOpen: false, isLastWorkingDayOfWeek: false }),
+      completionLine("morning", { weekReviewOpen: true, isLastWorkingDayOfWeek: true, routine }),
+    ).toBe("Intention set. See you this evening.");
+    expect(
+      completionLine("evening", { weekReviewOpen: false, isLastWorkingDayOfWeek: false, routine }),
     ).toBe("That's today. Rest well.");
-    expect(completionLine("evening", { weekReviewOpen: true, isLastWorkingDayOfWeek: true })).toBe(
-      "That's the week's last entry. The review is open when you want it.",
-    );
+    expect(
+      completionLine("evening", { weekReviewOpen: true, isLastWorkingDayOfWeek: true, routine }),
+    ).toBe("That's the week's last entry. The review is open when you want it.");
+  });
+
+  it("drops 'See you this evening.' when the evening is optional", () => {
+    const routine = { ...DEFAULT_ROUTINE, evening: false };
+    expect(
+      completionLine("morning", { weekReviewOpen: false, isLastWorkingDayOfWeek: false, routine }),
+    ).toBe("Intention set.");
+    // The morning is the week's last routine entry, so it mentions the review.
+    expect(
+      completionLine("morning", { weekReviewOpen: true, isLastWorkingDayOfWeek: true, routine }),
+    ).toBe("Intention set. The review is open when you want it.");
+    // An evening written anyway closes the day as usual.
+    expect(
+      completionLine("evening", { weekReviewOpen: false, isLastWorkingDayOfWeek: true, routine }),
+    ).toBe("That's today. Rest well.");
+  });
+
+  it("doesn't mention the review when the weekly review is optional", () => {
+    const routine = { ...DEFAULT_ROUTINE, weekly: false };
+    expect(
+      completionLine("evening", { weekReviewOpen: true, isLastWorkingDayOfWeek: true, routine }),
+    ).toBe("That's today. Rest well.");
+    expect(
+      completionLine("morning", {
+        weekReviewOpen: true,
+        isLastWorkingDayOfWeek: true,
+        routine: { ...routine, evening: false },
+      }),
+    ).toBe("Intention set.");
   });
 
   it("trims end punctuation from quoted intentions", () => {

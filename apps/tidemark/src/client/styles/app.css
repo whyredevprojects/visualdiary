@@ -1352,3 +1352,15 @@ wa-card.tm-coach {
 .tm-hint {
   flex-wrap: nowrap;
 }
+
+/* ── Today: optional reflections ──────────────────────────────────────── */
+
+/* "Also here when you want it: …": plain links, never a call to action. */
+.tm-also {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.tm-also a {
+  white-space: nowrap;
+}

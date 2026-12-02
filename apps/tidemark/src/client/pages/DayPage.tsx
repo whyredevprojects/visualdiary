@@ -1,12 +1,13 @@
 import { Link, useNavigate, useParams } from "react-router";
 import type { DayDto, EntryDto } from "../../shared/api";
-import type { EntryType } from "../../shared/domain";
+import type { EntryType, Routine } from "../../shared/domain";
 import { CoachSlot } from "../components/coach";
 import { EntryCard } from "../components/entries";
 import { JottingsSection } from "../components/jottings";
 import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
 import { addDays, formatLongDate, isIsoDate } from "../lib/dates";
 import { useDay, useMeData, useToday } from "../lib/queries";
+import { routineOf } from "../lib/today";
 import { paths } from "../paths";
 import { NotFoundPage } from "./NotFoundPage";
 
@@ -68,7 +69,8 @@ export function DayPage() {
 
 function DayBody({ day }: { day: DayDto }) {
   const navigate = useNavigate();
-  const { coach } = useMeData();
+  const { coach, settings } = useMeData();
+  const routine = routineOf(settings);
   const entries = [day.morning, day.evening].filter((e): e is EntryDto => e !== null);
 
   // Jottings sit between the morning and the evening; a day with only
@@ -81,18 +83,7 @@ function DayBody({ day }: { day: DayDto }) {
         {jottings}
         <div className="wa-stack wa-gap-m wa-align-items-start">
           <p className="tm-quiet">Nothing written yet.</p>
-          <div className="wa-cluster wa-gap-s">
-            <wa-button variant="brand" onClick={() => navigate(paths.write("evening", day.date))}>
-              Write this day
-            </wa-button>
-            <wa-button
-              appearance="plain"
-              variant="neutral"
-              onClick={() => navigate(paths.write("morning", day.date))}
-            >
-              Write the morning instead
-            </wa-button>
-          </div>
+          <EmptyDayActions date={day.date} routine={routine} />
         </div>
       </div>
     ) : (
@@ -137,16 +128,7 @@ function DayBody({ day }: { day: DayDto }) {
           ) : null}
         </div>
       ) : day.editable ? (
-        <div>
-          <wa-button
-            appearance="outlined"
-            variant="neutral"
-            onClick={() => navigate(paths.write("morning", day.date))}
-          >
-            <wa-icon slot="start" name="sun" variant="regular"></wa-icon>
-            Write the morning
-          </wa-button>
-        </div>
+        <WriteMissing type="morning" date={day.date} inRoutine={routine.morning} />
       ) : null}
       {jottings}
       {day.evening ? (
@@ -162,20 +144,88 @@ function DayBody({ day }: { day: DayDto }) {
           ) : null}
         </div>
       ) : day.editable ? (
-        <div>
-          <wa-button
-            appearance="outlined"
-            variant="neutral"
-            onClick={() => navigate(paths.write("evening", day.date))}
-          >
-            <wa-icon slot="start" name="moon" variant="regular"></wa-icon>
-            Write the evening
-          </wa-button>
-        </div>
+        <WriteMissing type="evening" date={day.date} inRoutine={routine.evening} />
       ) : null}
       {!day.editable ? (
         <p className="wa-caption-m tm-quiet">Entries older than a week are kept as written.</p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The buttons on an empty, editable day. The brand button writes a routine
+ * entry (the evening if it is one, else the morning); with neither in the
+ * routine both are plain.
+ */
+function EmptyDayActions({ date, routine }: { date: string; routine: Routine }) {
+  const navigate = useNavigate();
+  const lead: EntryType | null = routine.evening ? "evening" : routine.morning ? "morning" : null;
+  if (lead === null) {
+    return (
+      <div className="wa-cluster wa-gap-s">
+        {(["morning", "evening"] as const).map((type) => (
+          <wa-button
+            key={type}
+            appearance="plain"
+            variant="neutral"
+            onClick={() => navigate(paths.write(type, date))}
+          >
+            Write the {type}
+          </wa-button>
+        ))}
+      </div>
+    );
+  }
+  const other: EntryType = lead === "evening" ? "morning" : "evening";
+  return (
+    <div className="wa-cluster wa-gap-s">
+      <wa-button variant="brand" onClick={() => navigate(paths.write(lead, date))}>
+        Write this day
+      </wa-button>
+      <wa-button
+        appearance="plain"
+        variant="neutral"
+        onClick={() => navigate(paths.write(other, date))}
+      >
+        Write the {other} instead
+      </wa-button>
+    </div>
+  );
+}
+
+/** Where a missing entry would be: a button for a routine one, a quiet link otherwise. */
+function WriteMissing({
+  type,
+  date,
+  inRoutine,
+}: {
+  type: EntryType;
+  date: string;
+  inRoutine: boolean;
+}) {
+  const navigate = useNavigate();
+  if (!inRoutine) {
+    return (
+      <p className="wa-body-s">
+        <Link to={paths.write(type, date)}>Write the {type}</Link>
+      </p>
+    );
+  }
+  return (
+    <div>
+      <wa-button
+        appearance="outlined"
+        variant="neutral"
+        onClick={() => navigate(paths.write(type, date))}
+      >
+        <wa-icon
+          slot="start"
+          name={type === "morning" ? "sun" : "moon"}
+          variant="regular"
+        ></wa-icon>
+        Write the {type}
+      </wa-button>
     </div>
   );
 }

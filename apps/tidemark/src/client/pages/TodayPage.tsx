@@ -1,16 +1,30 @@
 import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import type { EntryDto, OpenReviewDto, TodayDto } from "../../shared/api";
-import type { EntryType, PeriodType, Weekday } from "../../shared/domain";
+import {
+  ENTRY_TYPES,
+  type EntryType,
+  type PeriodType,
+  POINT_OF_PERIOD,
+  type Routine,
+  type Weekday,
+} from "../../shared/domain";
 import { reviewOpenDate, reviewWindow, shiftPeriod } from "../../shared/periods";
 import { TYPE_META, TypeLabel } from "../components/entries";
 import { JottingsToday } from "../components/jottings";
 import { deviceTimeZone } from "../components/RequireAuth";
 import { LoadError, PageHeader, SkeletonCards } from "../components/ui";
 import { useLocalFlag } from "../hooks/useLocalFlag";
-import { formatLongDate, formatMonth, formatWeekTitle, greeting, isoWeekday } from "../lib/dates";
+import {
+  formatLongDate,
+  formatMonth,
+  formatWeekTitle,
+  greeting,
+  isoWeekday,
+  weekNumber,
+} from "../lib/dates";
 import {
   refreshToday,
   useMeData,
@@ -19,7 +33,8 @@ import {
   useUpdateSettings,
 } from "../lib/queries";
 import { showToast } from "../lib/toast";
-import { entryState, hourInZone, primaryEntry } from "../lib/today";
+import { entryState, hourInZone, primaryEntry, routineOf } from "../lib/today";
+import { completionLine } from "../lib/write-steps";
 import { paths } from "../paths";
 
 function TimeZoneBanner({ stored }: { stored: string }) {
@@ -89,11 +104,13 @@ function EntryCardToday({
   entry,
   primary,
   today,
+  routine,
 }: {
   type: EntryType;
   entry: EntryDto | null;
   primary: boolean;
   today: TodayDto;
+  routine: Routine;
 }) {
   const navigate = useNavigate();
   const state = entryState(entry);
@@ -104,7 +121,7 @@ function EntryCardToday({
       <div className={`tm-done-line tm-tone-${tone}`}>
         <wa-icon name="check"></wa-icon>
         <span>
-          {type === "morning" ? "Intention set. See you this evening." : "That's today. Rest well."}
+          {completionLine(type, { weekReviewOpen: false, isLastWorkingDayOfWeek: false, routine })}
         </span>
         <wa-button
           size="s"
@@ -160,6 +177,12 @@ function EntryCardToday({
 /** The card's own title: "Week 48 · 23–29 Nov" / "November 2026". */
 const reviewTitle = (r: OpenReviewDto) =>
   r.periodType === "week" ? formatWeekTitle(r.periodKey) : formatMonth(r.periodKey);
+
+/** A quiet link's name: "Review of Week 48" / "Review of November 2026". */
+const offerLabel = (r: OpenReviewDto) =>
+  r.periodType === "week"
+    ? `Review of Week ${weekNumber(r.periodKey)}`
+    : `Review of ${formatMonth(r.periodKey)}`;
 
 /**
  * When the review after a skipped one turns up. The card on Today may be
@@ -358,14 +381,25 @@ export function TodayPage() {
   }
 
   const t = today.data;
-  const morning = entryState(t.morning);
-  const evening = entryState(t.evening);
-  const primary = primaryEntry(hour, morning, evening);
-  const secondary: EntryType | null =
-    primary === null ? null : primary === "morning" ? "evening" : "morning";
+  const routine = routineOf(settings);
+  const entries: Record<EntryType, EntryDto | null> = { morning: t.morning, evening: t.evening };
+  const states = { morning: entryState(t.morning), evening: entryState(t.evening) };
+  const primary = primaryEntry(hour, states.morning, states.evening, routine);
+  const hasRoutineEntry = routine.morning || routine.evening;
+  // Beside the primary card: the other routine entry (its card or done line).
+  // An optional entry only shows once the person has started it: a draft as
+  // a card, a finished one as its done line (unless the all-done line below
+  // already closes the day).
+  const others = ENTRY_TYPES.filter((type) => {
+    if (type === primary) return false;
+    if (routine[type]) return primary !== null;
+    if (states[type] === "draft") return true;
+    return states[type] === "done" && !(primary === null && hasRoutineEntry);
+  });
   // The newest open review of each kind is enough; older ones live in the Journal.
-  // Skipped ones aren't in openReviews at all.
+  // Skipped ones aren't in openReviews at all, and optional ones get no card.
   const reviews = (["week", "month"] as const).flatMap((type) => {
+    if (!routine[POINT_OF_PERIOD[type]]) return [];
     const skipped = skippedHere[type];
     if (skipped) return [{ review: skipped, skipped: true }];
     const open =
@@ -375,11 +409,30 @@ export function TodayPage() {
         : undefined);
     return open ? [{ review: open, skipped: false }] : [];
   });
-  // "The week's last entry" only on the week's last working day (as on the
-  // completion screen): last week's review stays open well into this week.
-  const weekLastEntry =
-    isoWeekday(t.date) === Math.max(...settings.workingDays, 0) &&
-    t.openReviews.some((r) => r.periodType === "week" && r.status !== "done");
+  // Optional points that can be written now and aren't done: plain links.
+  const offers = [
+    ...ENTRY_TYPES.filter((type) => !routine[type] && states[type] === "none").map((type) => ({
+      key: type,
+      label: TITLES[type],
+      to: paths.write(type),
+    })),
+    ...(["week", "month"] as const).flatMap((type) => {
+      if (routine[POINT_OF_PERIOD[type]]) return [];
+      const open = t.openReviews.find((r) => r.periodType === type && r.status !== "done");
+      return open
+        ? [{ key: type, label: offerLabel(open), to: paths.review(type, open.periodKey) }]
+        : [];
+    }),
+  ];
+  // The all-done line follows the day's last written entry. "The week's last
+  // entry" only on the week's last working day (as on the completion
+  // screen): last week's review stays open well into this week.
+  const allDoneLine = completionLine(states.evening === "done" ? "evening" : "morning", {
+    weekReviewOpen: t.openReviews.some((r) => r.periodType === "week" && r.status !== "done"),
+    isLastWorkingDayOfWeek: isoWeekday(t.date) === Math.max(...settings.workingDays, 0),
+    routine,
+  });
+  const nothingWaiting = !hasRoutineEntry && others.length === 0 && reviews.length === 0;
 
   return (
     <div className="wa-stack wa-gap-xl">
@@ -387,32 +440,39 @@ export function TodayPage() {
       <Notices today={t} />
       <IntentionStrip today={t} />
       <JottingsToday today={t} />
-      {primary === null ? (
+      {primary === null && hasRoutineEntry ? (
         <div className="tm-all-done wa-stack wa-gap-s">
-          <p className="tm-prompt tm-prompt-s">
-            {weekLastEntry
-              ? "That's the week's last entry. The review is open when you want it."
-              : "That's today. Rest well."}
-          </p>
+          <p className="tm-prompt tm-prompt-s">{allDoneLine}</p>
         </div>
-      ) : (
+      ) : null}
+      {nothingWaiting ? (
+        <div className="tm-all-done tm-nothing-waiting wa-stack wa-gap-s">
+          <p className="tm-prompt tm-prompt-s">Nothing is waiting. Write when you'd like.</p>
+        </div>
+      ) : null}
+      {primary !== null || others.length > 0 ? (
         <div className="wa-stack wa-gap-l">
-          <EntryCardToday
-            type={primary}
-            entry={primary === "morning" ? t.morning : t.evening}
-            primary
-            today={t}
-          />
-          {secondary ? (
+          {primary !== null ? (
             <EntryCardToday
-              type={secondary}
-              entry={secondary === "morning" ? t.morning : t.evening}
-              primary={false}
+              type={primary}
+              entry={entries[primary]}
+              primary
               today={t}
+              routine={routine}
             />
           ) : null}
+          {others.map((type) => (
+            <EntryCardToday
+              key={type}
+              type={type}
+              entry={entries[type]}
+              primary={false}
+              today={t}
+              routine={routine}
+            />
+          ))}
         </div>
-      )}
+      ) : null}
       {reviews.length > 0 ? (
         <div className="wa-stack wa-gap-l">
           {reviews.map(({ review: r, skipped }) => {
@@ -444,6 +504,17 @@ export function TodayPage() {
             );
           })}
         </div>
+      ) : null}
+      {offers.length > 0 ? (
+        <p className="wa-caption-m tm-quiet tm-also">
+          Also here when you want it:{" "}
+          {offers.map((o, i) => (
+            <Fragment key={o.key}>
+              {i > 0 ? " · " : null}
+              <Link to={o.to}>{o.label}</Link>
+            </Fragment>
+          ))}
+        </p>
       ) : null}
     </div>
   );

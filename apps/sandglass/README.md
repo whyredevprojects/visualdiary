@@ -34,29 +34,38 @@ Rules the domain enforces (tests in `test/unit/domain-*.test.ts`):
 - PTO and sick credit the day's target; holidays have target 0. Override credit is never exported: those days are blank on the timesheet.
 - Pay periods derive from kind, anchor and payday offset (default: 14 days from Mon 23 Nov 2026, paid end + 4 days).
 
-## File ownership
+## Features and where they live
 
-Sandglass is built by four feature slices working in parallel in one tree.
-Each slice edits only its own files; the foundation files are shared and
-nobody edits them (ask for a change instead). New files a slice creates
-belong to it, under its own folders.
+| Feature                      | Worker                                         | Shared (pure, unit-tested)                                  | Client                                                         |
+| ---------------------------- | ---------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------- |
+| Now: countdown and punches   | `routes/now.ts` (`/now`, `/punch`)             | `shared/now/` (hero model, optimistic queue, timeline)      | `pages/NowPage.tsx`, `features/now/` (outbox, tag sheet)       |
+| Timesheet, history, day edit | `routes/days.ts`, `routes/timesheet.ts`        | `shared/export/` (sheet, copy hours, TSV/CSV)               | `pages/{Timesheet,History,Day}Page.tsx`, `features/timesheet/` |
+| Stats and tags               | `routes/stats.ts`, `routes/tags.ts`            | `shared/stats/` (ranges, aggregates, chart geometry, icons) | `pages/{Stats,Tags}Page.tsx`, `features/stats/`                |
+| Settings, onboarding, data   | `routes/settings.ts`, `data/export.ts`         | `shared/settings/`                                          | `pages/{Settings,Welcome}Page.tsx`, `features/settings/`       |
+| Reminders and Web Push       | `cron/reminders.ts`, `push/`, `routes/push.ts` | `shared/reminders/planner.ts`                               | `features/settings/push.ts`, `sw/sw.ts`                        |
 
-| Slice               | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `now`               | `src/worker/routes/now.ts`, `src/shared/api/now.ts`, `src/shared/schemas/now.ts`, `src/client/pages/NowPage.tsx`, `src/client/features/now/**`, `src/client/styles/now.css`, `scripts/icons/now.json`, `test/api/now*.test.ts`, `test/unit/now*.test.ts`, `e2e/now*.spec.ts`                                                                                                                                                                                                                                                                                                                                                                            |
-| `timesheet_history` | `src/worker/routes/days.ts`, `src/worker/routes/timesheet.ts`, `src/shared/api/timesheet.ts`, `src/shared/schemas/timesheet.ts`, `src/client/pages/{TimesheetPage,HistoryPage,DayPage}.tsx`, `src/client/features/timesheet/**`, `src/client/styles/timesheet.css`, `scripts/icons/timesheet.json`, tests named `timesheet*`/`history*`/`days*`                                                                                                                                                                                                                                                                                                         |
-| `stats_tags`        | `src/worker/routes/stats.ts`, `src/worker/routes/tags.ts`, `src/shared/api/stats.ts`, `src/shared/schemas/stats.ts`, `src/shared/stats/**`, `src/client/pages/{StatsPage,TagsPage}.tsx`, `src/client/features/stats/**`, `src/client/styles/stats.css`, `scripts/icons/stats.json`, tests named `stats*`/`tags*`                                                                                                                                                                                                                                                                                                                                        |
-| `settings_pwa`      | `src/worker/routes/settings.ts`, `src/worker/routes/push.ts`, `src/worker/cron/**`, `src/worker/push/**`, `src/shared/api/settings.ts`, `src/shared/schemas/settings.ts`, `src/shared/reminders/**`, `src/client/pages/{SettingsPage,WelcomePage}.tsx`, `src/client/features/settings/**` (incl. `ShellBanners.tsx`), `src/client/sw/sw.ts`, `src/client/styles/settings.css`, `public/manifest.webmanifest`, `public/theme-init.js`, `public/*.png`, `public/*.svg`, `scripts/icons/settings.json`, tests named `settings*`/`push*`/`reminders*`/`onboarding*`                                                                                         |
-| foundation (frozen) | everything else: `src/shared/domain/**`, `src/shared/api/{common,convert,index}.ts`, `src/shared/schemas/{common,index}.ts`, `src/worker/{app,index,env,auth,middleware,context,days,settings}.ts`, `src/worker/db/**`, `src/worker/lib/**`, `src/worker/routes/{config,me}.ts`, `migrations/**`, `src/client/{main,router,paths,wa-components,wa-setup}.ts(x)`, `src/client/components/**`, `src/client/hooks/**`, `src/client/lib/**`, `src/client/pages/{AuthPages,LandingPage,NotFoundPage}.tsx`, `src/client/styles/{app,sandglass-theme}.css`, `scripts/icons/shell.json`, `scripts/copy-icons.mjs`, configs, `test/helpers.ts`, `e2e/helpers.ts` |
+Punches are idempotent (a client id per punch, `punch_log`) and undoable for
+30 seconds; the browser queues them in a localStorage outbox while offline
+and replays them with the same id. Every write to day data (`/punch`, `/now`,
+`/days`) recomputes the user's next reminder through the
+`refreshRemindersAfterWrite` middleware.
 
-Conventions every slice follows:
+A forgotten clock-out is never closed silently: the day needs review
+(`/now` lists it, with one-tap answers). If the user clocks in on a later day
+first, the open segment is closed at the moment the countdown hit zero and
+flagged `segments.needs_review` until the user confirms or changes the end.
+
+Deep links: `/now?do=clock_in|lunch|step_out|back|done` (manifest shortcuts,
+notification buttons, iOS Shortcuts) run once, if the current state allows.
+
+Conventions:
 
 - **Arithmetic** only through `src/shared/domain` (import from the barrel). The browser recomputes live with `liveTotals(dto, settings, now)` from `src/client/lib/live.ts` and `useClock()`.
 - **Reads** of days go through `loadDays` / `loadDay` / `toWorkDayDto` / `ensureWorkDay` in `src/worker/days.ts`; settings through `userContext(c)` (`src/worker/context.ts`).
-- **Routes** are already mounted in `app.ts` (`/now`, `/punch`, `/days`, `/timesheet`, `/stats`, `/tags`, `/settings`, `/allowances`, `/push`, `/data`); add endpoints to your router file. Every handler is behind `requireUser` and scopes every query by `c.var.user.id`. Validate bodies with zod schemas from your `src/shared/schemas/<slice>.ts` via `parseBody` / `parseValue`; throw `badRequest` / `HttpError` from `@workspace/accounts/server`.
-- **Client data** goes through TanStack Query hooks in `src/client/features/<slice>/queries.ts`, using the keys in `src/client/lib/queries.ts` (`keys.now`, `keys.days`, `keys.day`, `keys.timesheet`, `keys.stats`, `keys.tags`, `keys.devices`); after any write that changes day data call `invalidateDayData(qc)`.
-- **UI** is Web Awesome on the Forge tokens: `--wa-*` and `--sg-*` only, no hex in feature CSS, classes prefixed `sg-<slice>-`. Components not registered in `wa-components.ts` are imported at the top of the slice's own file. Icons go in `scripts/icons/<slice>.json`, then `pnpm run icons`.
-- **Migrations**: the schema covers the whole model. If a slice really needs a column, it adds a new numbered migration file and tells the foundation; it never edits `0000_init.sql`.
+- **Routes**: every handler is behind `requireUser` and scopes every query by `c.var.user.id`. Bodies are validated with the zod schemas in `src/shared/schemas/` via `parseBody` / `parseValue`.
+- **Client data** goes through TanStack Query hooks in `src/client/features/<feature>/queries.ts`, using the keys in `src/client/lib/queries.ts`; after any write that changes day data call `invalidateDayData(qc)`.
+- **UI** is Web Awesome on the Forge tokens: `--wa-*` and `--sg-*` only, no hex in feature CSS, classes prefixed `sg-<feature>-`. Icons go in `scripts/icons/<feature>.json`, then `pnpm run icons`.
+- **Migrations** are additive and numbered (`pnpm db:generate` after changing `src/worker/db/schema.ts`).
 
 ## Local development
 
@@ -78,8 +87,35 @@ pnpm run typecheck
 
 ## Deploying
 
-Not deployed yet. Before the first deploy: create the database with
-`wrangler d1 create sandglass` and put its id in `wrangler.jsonc` (the
-committed id is a placeholder), then add Sandglass to the deploy matrix in
-`.github/workflows/ci.yml` with
-`secrets: BETTER_AUTH_SECRET=random32 VAPID_PRIVATE_JWK=vapid-jwk RESEND_API_KEY=manual`.
+CI deploys `main` (see the root README); until Sandglass's database exists
+its deploy job is skipped with a notice. One-time setup:
+
+- Create the database: `pnpm exec wrangler d1 create sandglass`, and replace
+  the all-zero `database_id` in `wrangler.jsonc` with the id it prints.
+- `ACCOUNTS_DB` points at the shared identity database (`visualdiary`).
+- The custom domain `sandglass.yehudardevelopment.com` is declared under
+  `routes`; the CI token needs **Zone → DNS → Edit** for it.
+- Generated secrets (`BETTER_AUTH_SECRET`, `VAPID_PRIVATE_JWK`) are created by
+  CI on first deploy (`scripts/ensure-secrets.ts` at the repo root).
+- Set `RESEND_API_KEY` by hand (the same key as Sprint Diary):
+  `pnpm exec wrangler secret put RESEND_API_KEY`.
+- Optional: Turnstile. Add the Sandglass hostname to the widget, put its site
+  key in `TURNSTILE_SITE_KEY` and `wrangler secret put TURNSTILE_SECRET_KEY`.
+
+**Rotating `VAPID_PRIVATE_JWK`** invalidates every push subscription; devices
+re-subscribe when the user turns reminders on again.
+
+## Configuration
+
+| Name                    | Where              | Purpose                                     |
+| ----------------------- | ------------------ | ------------------------------------------- |
+| `BETTER_AUTH_SECRET`    | secret (generated) | Signs Sandglass's session cookies           |
+| `VAPID_PRIVATE_JWK`     | secret (generated) | Web Push signing key (P-256 JWK)            |
+| `RESEND_API_KEY`        | secret (manual)    | Sends sign-in emails (link + code)          |
+| `BETTER_AUTH_URL`       | var                | Public origin                               |
+| `EMAIL_FROM`            | var                | Sender on a Resend-verified domain          |
+| `TURNSTILE_SITE_KEY`    | var                | Bot check on sign-in emails (optional)      |
+| `ALLOWED_EMAIL_DOMAINS` | var                | Restrict sign-up by email domain (optional) |
+
+Icons are [Font Awesome Free](https://fontawesome.com/license/free) (CC BY 4.0),
+self-hosted under `public/icons/fa`.

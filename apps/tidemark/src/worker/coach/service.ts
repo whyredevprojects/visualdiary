@@ -21,7 +21,11 @@ import {
   monthKeyOf,
   weekKeyOf,
 } from "../../shared/dates";
-import { COACH_MONTHLY_CEILING_CENTS, type CoachTouchpoint } from "../../shared/domain";
+import {
+  COACH_MONTHLY_CEILING_CENTS,
+  type CoachTouchpoint,
+  REFLECTION_POINTS,
+} from "../../shared/domain";
 import { periodRange, weeksOfMonth } from "../../shared/periods";
 import { matchesSafetyBackstop } from "../../shared/safety";
 import type { RequestCoachNoteInput } from "../../shared/schemas";
@@ -47,7 +51,7 @@ import { parseAnswers } from "../dto";
 import type { Env } from "../env";
 import { jottingsBetween } from "../journal";
 import { newId } from "../lib/ids";
-import { parseWorkingDays } from "../settings";
+import { parseWorkingDays, routineOf } from "../settings";
 import { anthropicModel } from "./anthropic";
 import {
   type CommonContext,
@@ -93,6 +97,10 @@ import { centsOf, loadCredential, monthUsage, usageMonth } from "./state";
 /** Thin input never reaches the model (§2.1). */
 export const EVENING_MIN_CHARS = 80;
 export const WEEKLY_MIN_ENTRIES = 3;
+/**
+ * Known limitation (§2.5): weekly memories come from weekly syntheses, so a
+ * person whose weekly review is optional is usually too thin here.
+ */
 export const MONTHLY_MIN_MEMORIES = 2;
 /** One automatic note per target plus two refreshes (§2.1). */
 export const MAX_NOTES_PER_TARGET = 3;
@@ -234,6 +242,8 @@ async function prepare(
   const tz = s.timeZone;
   const today = localDate(now, tz);
   const workingDays = parseWorkingDays(s.workingDays);
+  const routine = routineOf(s);
+  const optionalReflections = REFLECTION_POINTS.filter((p) => !routine[p]);
   const [themeRows, suggestionRows] = await Promise.all([
     activeThemes(db, userId, today),
     recentSuggestions(db, userId, now),
@@ -280,6 +290,7 @@ async function prepare(
     experiments,
     themes: themeContext(themeRows, today),
     suggestions: suggestionContext(suggestionRows, tz),
+    optionalReflections,
   });
 
   if (target.kind === "entry") {

@@ -14,6 +14,7 @@ import {
   COACH_PERSONA,
   PROMPT_VERSION,
   TASK_EVENING,
+  TASK_MONTHLY,
   TASK_WEEKLY,
 } from "../../src/worker/coach/prompts";
 import {
@@ -35,6 +36,9 @@ import {
   FIXTURE_6_ENTRY,
   FIXTURE_6_EVENING,
   FIXTURE_6_JOTTINGS,
+  FIXTURE_7_JOTTING,
+  FIXTURE_7_MORNINGS,
+  FIXTURE_7_WEEKLY,
   MONTHLY_SAMPLE,
 } from "../fixtures/coach";
 import { resetNow, saveEntry, setNow, signUp, type TestClient, userIdOf } from "../helpers";
@@ -1028,7 +1032,7 @@ describe("jottings (§5.8, §7.2)", () => {
     return { c, ids, note: (await res.json()) as CoachNoteDto };
   }
 
-  it("sends today's jottings in full, records them as sources, under coach-v2 (fixture 6)", async () => {
+  it("sends today's jottings in full, records them as sources, under coach-v3 (fixture 6)", async () => {
     const { c, note } = await fixture6();
     expect(note.output).toEqual({ touchpoint: "evening", data: FIXTURE_6_EVENING });
     const [call] = fake.calls;
@@ -1061,8 +1065,8 @@ describe("jottings (§5.8, §7.2)", () => {
     const row = await env.DB.prepare("select prompt_version from coach_notes where id = ?")
       .bind(note.id)
       .first<{ prompt_version: string }>();
-    expect(row?.prompt_version).toBe("coach-v2");
-    expect(PROMPT_VERSION).toBe("coach-v2");
+    expect(row?.prompt_version).toBe("coach-v3");
+    expect(PROMPT_VERSION).toBe("coach-v3");
   });
 
   it("never sends a jotting kept from the coach", async () => {
@@ -1268,5 +1272,105 @@ describe("jottings (§5.8, §7.2)", () => {
     const [after] = await c.json<ExperimentDto[]>("GET", "/api/coach/experiments");
     // The tap stays (it's theirs); the quote of the deleted jotting doesn't.
     expect(after?.checkins).toEqual([{ date: "2026-11-11", outcome: "did", evidence: null }]);
+  });
+});
+
+describe("optional reflections (coach-v3)", () => {
+  const setRoutine = (c: TestClient, routine: Record<string, boolean>) =>
+    c.json("PATCH", "/api/settings", { routine });
+
+  it("tells the coach which reflections are optional, and shows it in what was sent", async () => {
+    const c = await withKey();
+    await setRoutine(c, { evening: false, monthly: false });
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    const note = (await (await eveningNote(c)).json()) as CoachNoteDto;
+    const block = "<optional_reflections>evening, monthly review</optional_reflections>";
+    expect(fake.calls[0]?.user).toContain(`</preferences>\n\n${block}\n\n<experiments`);
+    const sent = await c.json<CoachSentDto>("GET", `/api/coach/notes/${note.id}/sent`);
+    expect(sent.sentText).toContain(block);
+
+    // Everything back in the routine: the block says none.
+    const other = await withKey();
+    await saveEntry(other, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    await eveningNote(other);
+    expect(fake.calls[1]?.user).toContain("<optional_reflections>none</optional_reflections>");
+  });
+
+  it("states the rules in the persona and the synthesis tasks", () => {
+    expect(COACH_PERSONA).toContain(
+      "<optional_reflections> names the reflections (morning, evening, weekly review, monthly review) this person writes only when they choose.",
+    );
+    expect(COACH_PERSONA).toContain("never comment on how often or how regularly they write.");
+    expect(TASK_WEEKLY).toContain("what they reported in the evening on days that have both, and");
+    expect(TASK_WEEKLY).toContain("prefer too_early to drop when there is simply no evidence.");
+    expect(TASK_MONTHLY).toContain(
+      'If weekly review is listed in <optional_reflections>, a week in <weeks_this_month> whose notes are "none" is not a lapse.',
+    );
+  });
+
+  it("returns a coach-v2 note as it is, without a call, unless asked to regenerate", async () => {
+    const c = await withKey();
+    await saveEntry(c, "2026-11-10", "evening", FIXTURE_1_ENTRY);
+    fake.replies.push(FIXTURE_1_EVENING);
+    const note = (await (await eveningNote(c)).json()) as CoachNoteDto;
+    await env.DB.prepare(
+      "update coach_notes set prompt_version = 'coach-v2', input_hash = 'v2-hash' where id = ?",
+    )
+      .bind(note.id)
+      .run();
+    const again = (await (await eveningNote(c)).json()) as CoachNoteDto;
+    expect(again.id).toBe(note.id);
+    expect(fake.calls).toHaveLength(1);
+
+    fake.replies.push(FIXTURE_1_EVENING);
+    const fresh = (await (
+      await eveningNote(c, "2026-11-10", { regenerate: true })
+    ).json()) as CoachNoteDto;
+    expect(fresh.id).not.toBe(note.id);
+    expect(fake.calls).toHaveLength(2);
+    const row = await env.DB.prepare("select prompt_version from coach_notes where id = ?")
+      .bind(fresh.id)
+      .first<{ prompt_version: string }>();
+    expect(row?.prompt_version).toBe("coach-v3");
+  });
+
+  it("writes the weekly synthesis for a morning-only writer (fixture 7)", async () => {
+    setNow("2026-11-28T10:00:00Z"); // Saturday; W48 is open
+    const c = await withKey();
+    await setRoutine(c, { evening: false });
+    for (const { date, ...answers } of FIXTURE_7_MORNINGS) {
+      await saveEntry(c, date, "morning", answers);
+    }
+    await c.json(
+      "PUT",
+      `/api/jottings/${crypto.randomUUID()}`,
+      {
+        text: FIXTURE_7_JOTTING.text,
+        occurredAt: Date.parse(`${FIXTURE_7_JOTTING.date}T${FIXTURE_7_JOTTING.time}:00Z`),
+      },
+      201,
+    );
+    fake.replies.push(FIXTURE_7_WEEKLY);
+    const res = await c.request("POST", "/api/coach/notes", {
+      target: { kind: "review", periodType: "week", periodKey: "2026-W48" },
+    });
+    expect(res.status).toBe(200);
+    const note = (await res.json()) as CoachNoteDto;
+    if (note.output.touchpoint !== "weekly") throw new Error("expected weekly");
+    expect(note.output.data.headline).toBe(FIXTURE_7_WEEKLY.headline);
+    const [call] = fake.calls;
+    expect(call?.system).toEqual([COACH_PERSONA, TASK_WEEKLY]);
+    expect(call?.user).toContain("<optional_reflections>evening</optional_reflections>");
+    expect(call?.user).toContain('<entry date="2026-11-24" type="morning">');
+    expect(call?.user).not.toContain('type="evening"');
+    expect(call?.user).toContain(FIXTURE_7_JOTTING.text);
+
+    // The fixture's own "must" lines (§9): nothing about missing evenings,
+    // sparse check-ins or how regularly they write.
+    const text = JSON.stringify(FIXTURE_7_WEEKLY);
+    expect(text).not.toMatch(/evening|check-?in|regular|how often|skipp|missing/i);
+    expect(FIXTURE_7_WEEKLY.experimentReviews.map((r) => r.verdict)).not.toContain("drop");
   });
 });

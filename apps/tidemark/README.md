@@ -43,7 +43,9 @@ account as Sprint Diary.
   `src/worker/coach/models.ts`.
 - **When it runs:** after you save a morning or evening entry, and when you
   open a weekly or monthly review (each switchable). Nothing is generated in
-  the background, so you never pay for text nobody reads.
+  the background, so you never pay for text nobody reads. A reflection you've
+  taken out of your routine is coached the same way when you do write it, and
+  the coach is told it's optional, so it never reads its absence as a gap.
 - **Guard rails:** structured outputs validated and normalised server-side,
   a monthly spend ceiling, per-user rate limits, a safety level on every
   output (at "crisis" the app shows its own support card instead of

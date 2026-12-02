@@ -432,8 +432,8 @@ describe("after-hours done", () => {
   it("scales the line to the share of the day left, edges inclusive", () => {
     // 5% of nine hours is 0:27, 15% is 1:21, 30% is 2:42.
     expect(msg(27 * M)).toBe("0:27 left. Almost the whole glass.");
-    expect(msg(27 * M + 1)).toBe("0:27 left. Most of the glass. Nice work.");
-    expect(msg(81 * M)).toBe("1:21 left. Most of the glass. Nice work.");
+    expect(msg(27 * M + 1)).toBe("0:27 left. Good work today.");
+    expect(msg(81 * M)).toBe("1:21 left. Good work today.");
     expect(msg(81 * M + 1)).toBe("1:21 left. Pick it up tomorrow.");
     expect(msg(162 * M)).toBe("2:42 left. Pick it up tomorrow.");
     expect(msg(162 * M + 1)).toBe("2:42 left. Fresh start tomorrow.");
@@ -441,14 +441,14 @@ describe("after-hours done", () => {
 
   it("picks the variant by date, the same all day", () => {
     const dates = ["2026-12-01", "2026-12-02", "2026-12-03"];
-    // The closest tier has two lines, so it alternates.
+    // The two closest tiers have two lines each, so they alternate.
     expect(dates.map((d) => msg(5 * M, null, d))).toEqual([
       "0:05 left. Almost the whole glass.",
       "0:05 left. Nice work.",
       "0:05 left. Almost the whole glass.",
     ]);
     expect(dates.map((d) => msg(H(1), null, d))).toEqual([
-      "1:00 left. Most of the glass. Nice work.",
+      "1:00 left. Good work today.",
       "1:00 left. Solid day.",
       "1:00 left. Good work today.",
     ]);

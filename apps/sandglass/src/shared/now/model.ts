@@ -299,7 +299,7 @@ const SHORT_DAY_TIERS: readonly { upTo: number; lines: readonly string[] }[] = [
     upTo: 0.05,
     lines: ["Nice work.", "Almost the whole glass."],
   },
-  { upTo: 0.15, lines: ["Solid day.", "Good work today.", "Most of the glass. Nice work."] },
+  { upTo: 0.15, lines: ["Solid day.", "Good work today."] },
   {
     upTo: 0.3,
     lines: ["Try again tomorrow.", "Tomorrow's a fresh glass.", "Pick it up tomorrow."],

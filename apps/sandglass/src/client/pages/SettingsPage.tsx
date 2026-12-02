@@ -22,6 +22,7 @@ import type { UpdateSettingsInput } from "../../shared/schemas/settings";
 import { describeWeekdays, formatDayLabel, REMINDER_COPY } from "../../shared/settings/model";
 import { deviceTimeZone } from "../components/RequireAuth";
 import { Dialog, PageHeader, Segmented } from "../components/ui";
+import { clearOutbox } from "../features/now/outbox";
 import {
   NumberSelect,
   PayPeriodFields,
@@ -720,6 +721,8 @@ function AccountSection() {
     const { error } = await authClient.signOut();
     setSigningOut(false);
     if (error) return setSignOutError("Couldn't sign you out. Try again.");
+    // Unsent punches stay neither readable nor replayable on this browser.
+    clearOutbox(user.id);
     qc.clear();
     navigate(paths.signIn(), { replace: true });
   }
@@ -735,6 +738,8 @@ function AccountSection() {
         } catch {
           // Best effort.
         }
+        // A punch still queued here would recreate data after the wipe.
+        clearOutbox(user.id);
         qc.clear();
         showToast("Your Sandglass data is deleted.");
         navigate(paths.welcome(), { replace: true });

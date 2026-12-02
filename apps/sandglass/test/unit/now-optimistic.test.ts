@@ -9,7 +9,9 @@ import {
   applyQueued,
   clientIdOfPending,
   isPendingGap,
+  partitionByOwner,
   pendingId,
+  punchBody,
   type QueuedPunch,
 } from "../../src/shared/now/optimistic";
 import { at, day, FRI, LUNCH, LUNCH_TAG, TUE, ZONE } from "./domain-fixtures";
@@ -151,5 +153,33 @@ describe("applyQueued", () => {
     expect(today?.segments[0]?.end).toBe(at(TUE, "12:00"));
     expect(today?.absences[0]?.kind).toBe("lunch");
     expect(view.lunch.available).toBe(false);
+  });
+});
+
+describe("outbox ownership", () => {
+  const owned = (clientId: string, userId: string) => ({
+    clientId,
+    action: "clock_in" as const,
+    at: 1,
+    note: "x",
+    userId,
+    queuedAt: 5,
+  });
+
+  it("sends the owner with each punch and nothing else of the stored record", () => {
+    expect(punchBody(owned("c1", "user-a"))).toEqual({
+      clientId: "c1",
+      action: "clock_in",
+      at: 1,
+      note: "x",
+      expectUserId: "user-a",
+    });
+  });
+
+  it("splits one account's queued punches from everyone else's", () => {
+    const items = [owned("a1", "user-a"), owned("b1", "user-b"), owned("a2", "user-a")];
+    const { own, others } = partitionByOwner(items, "user-a");
+    expect(own.map((p) => p.clientId)).toEqual(["a1", "a2"]);
+    expect(others.map((p) => p.clientId)).toEqual(["b1"]);
   });
 });

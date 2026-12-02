@@ -20,6 +20,11 @@ export const punchSchema = z
     /** Step out: an optional tag and note right away (usually set later). */
     tagId: entityId.nullable().optional(),
     note: note.nullable().optional(),
+    /**
+     * The account the punch was queued under. A replayed punch sent with
+     * another account's session is refused (409 wrong_user), not applied.
+     */
+    expectUserId: z.string().min(1).max(128).optional(),
   })
   .strict();
 export type PunchInput = z.input<typeof punchSchema>;

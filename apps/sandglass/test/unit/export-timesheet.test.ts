@@ -11,6 +11,7 @@ import {
   buildTimesheet,
   copyHoursText,
   csvFileName,
+  defuseFormula,
   signedDecimalHours,
   type TimesheetDayInput,
   timesheetTable,
@@ -170,6 +171,28 @@ describe("getting it out", () => {
     expect(tsv[15]).toBe("Total\t\t58.00\t\t\t\t");
     const twelve = timesheetTable(sheet, { ...DEFAULT_DISPLAY, clockFormat: "12" });
     expect(twelve[1]?.[4]).toBe("6:00 pm");
+  });
+
+  it("defuses notes a spreadsheet would read as a formula, in CSV and TSV", () => {
+    const risky = {
+      ...sheet,
+      rows: sheet.rows.map((r, i) =>
+        i === 0
+          ? { ...r, notes: ['=HYPERLINK("http://x","click")'] }
+          : i === 1
+            ? { ...r, notes: ["-2h dentist"] }
+            : r,
+      ),
+    };
+    const table = timesheetTable(risky, { ...DEFAULT_DISPLAY, clockFormat: "24" });
+    expect(table[1]?.[6]).toBe(`'=HYPERLINK("http://x","click")`);
+    expect(table[2]?.[6]).toBe("'-2h dentist");
+    expect(toCsv(table).split("\r\n")[2]).toBe("2026-11-24,Tue,9.00,09:00,18:00,,'-2h dentist");
+    expect(toTsv(table).split("\n")[2]?.endsWith("\t'-2h dentist")).toBe(true);
+    // Hours stay numeric.
+    expect(table[2]?.[2]).toBe("9.00");
+    expect(defuseFormula("@SUM(A1)")).toBe("'@SUM(A1)");
+    expect(defuseFormula("PTO")).toBe("PTO");
   });
 
   it("CSV quotes what needs quoting and ends lines with CRLF", () => {

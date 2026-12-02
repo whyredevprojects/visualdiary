@@ -807,6 +807,11 @@ async function resolveReview(
   if (!computeRecord(record, ctx, now).needsReview) {
     throw invalidState("That day doesn't need a look yet.");
   }
+  if (input.end > windowOf(record, ctx).end) {
+    throw badRequest("A stretch has to end before the day rolls over.", {
+      end: "After the rollover",
+    });
+  }
   const intervals = new DayIntervals(record);
   try {
     intervals.put({ id: open.id, start: open.startAt, end: input.end }, now);
@@ -987,6 +992,10 @@ export const punchRoutes = new Hono<AppEnv>()
 
   .post("/", async (c) => {
     const input = await parseBody(c, punchSchema);
+    // Checked before userContext, which would seed settings for this account.
+    if (input.expectUserId !== undefined && input.expectUserId !== c.var.user.id) {
+      throw new HttpError(409, "wrong_user", "This punch belongs to someone else's account.");
+    }
     const { row, ctx } = await userContext(c);
     return c.json<PunchResultDto>(await punch(c.var.db, ctx, row, input));
   })

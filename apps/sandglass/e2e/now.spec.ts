@@ -75,10 +75,16 @@ test.describe("now", () => {
     await expect(page.getByRole("button", { name: "Back to work" })).toBeVisible();
   });
 
-  test("a deep link performs its action once", async ({ page }) => {
+  test("a deep link in a browser tab asks first, then performs its action once", async ({
+    page,
+  }) => {
     await createUser(page, { settings: EVERY_DAY });
     await page.goto("/now?do=clock_in");
     await expect(page).toHaveURL(/\/now$/);
+    // Any site can link here, so outside the installed app it needs a tap.
+    await expect(page.locator("wa-toast-item").getByText("Clock in now?")).toBeVisible();
+    expect((await today(page)).segments).toHaveLength(0);
+    await page.getByRole("button", { name: "Yes" }).click();
     await expect(page.getByRole("region", { name: "Today's countdown" })).toContainText(
       "Working since",
     );

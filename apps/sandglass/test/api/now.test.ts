@@ -217,6 +217,50 @@ describe("POST /punch", () => {
     });
   });
 
+  it("keeps a late punch's times as originals through the first hand edit", async () => {
+    clock(TUE, "09:15");
+    const client = await signUp();
+    const late = await punch(client, "clock_in", ams(TUE, "09:00"));
+    const segId = todayOf(late.now).segments[0]?.id;
+    if (!segId) throw new Error("no segment");
+    clock(TUE, "18:00");
+    await punch(client, "done", ams(TUE, "18:00"));
+    clock(WED, "10:00");
+    const edited = await client.json<WorkDayDto>("PATCH", `/api/days/${TUE}/segments/${segId}`, {
+      end: ams(TUE, "17:00"),
+    });
+    expect(edited.segments[0]).toMatchObject({
+      source: "edit",
+      end: ams(TUE, "17:00"),
+      originalStart: ams(TUE, "09:00"),
+      originalEnd: ams(TUE, "18:00"),
+    });
+  });
+
+  it("refuses a queued punch replayed under another account's session", async () => {
+    clock(WED, "09:00");
+    const owner = await signUp();
+    const ownerId = await userIdOf(owner);
+    const other = await signUp();
+    const refused = await other.error(
+      "POST",
+      "/api/punch",
+      {
+        clientId: crypto.randomUUID(),
+        action: "clock_in",
+        at: ams(WED, "09:00"),
+        expectUserId: ownerId,
+      },
+      409,
+    );
+    expect(refused.error.code).toBe("wrong_user");
+    const now = await other.json<NowDto>("GET", "/api/now");
+    expect(todayOf(now).segments).toEqual([]);
+    // The owner's own session still takes it.
+    const applied = await punch(owner, "clock_in", ams(WED, "09:00"), { expectUserId: ownerId });
+    expect(todayOf(applied.now).segments).toHaveLength(1);
+  });
+
   it("refuses future times, overlaps and punches that don't fit the state", async () => {
     clock(WED, "09:00");
     const client = await signUp();
@@ -429,6 +473,22 @@ describe("needs review", () => {
       { clientId: crypto.randomUUID(), date: WED, end: ams(WED, "08:00") },
       409,
     );
+  });
+
+  it("refuses an end past the day's rollover", async () => {
+    clock(TUE, "09:00");
+    const client = await signUp();
+    await punch(client, "clock_in", ams(TUE, "09:00"));
+    clock(WED, "09:00");
+    await punch(client, "clock_in", ams(WED, "09:00"));
+    clock(WED, "12:00");
+    const bad = await client.error(
+      "POST",
+      "/api/punch/resolve-review",
+      { clientId: crypto.randomUUID(), date: TUE, end: ams(WED, "11:00") },
+      400,
+    );
+    expect(bad.error.fields?.end).toBeDefined();
   });
 
   it("closes yesterday at zero when clocking in today, and says so", async () => {

@@ -16,14 +16,18 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import type { NowDto, PunchResultDto } from "../../../shared/api/now";
-import type { QueuedPunch } from "../../../shared/now/optimistic";
+import {
+  type OwnedPunch,
+  partitionByOwner,
+  punchBody,
+  type QueuedPunch,
+} from "../../../shared/now/optimistic";
 import { ApiError, api } from "../../lib/api";
 import { invalidateDayData, keys } from "../../lib/queries";
 
 const STORAGE_KEY = "sg-punch-outbox";
 
-interface StoredPunch extends QueuedPunch {
-  userId: string;
+interface StoredPunch extends OwnedPunch {
   queuedAt: number;
 }
 
@@ -183,7 +187,8 @@ async function drainOnce(qc: QueryClient, userId: string): Promise<void> {
     emit();
     const { userId: _owner, queuedAt: _queuedAt, ...body } = next;
     try {
-      const result = await api<PunchResultDto>("POST", "/punch", body);
+      // Names the owner: the server refuses it if another account is signed in now.
+      const result = await api<PunchResultDto>("POST", "/punch", punchBody(next));
       setOffline(false);
       qc.setQueryData<NowDto>(keys.now, result.now);
       inflight = null;
@@ -195,9 +200,9 @@ async function drainOnce(qc: QueryClient, userId: string): Promise<void> {
     } catch (error) {
       inflight = null;
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
-        if (error.status === 401) {
+        if (error.status === 401 || (error.status === 409 && error.code === "wrong_user")) {
           emit();
-          return; // signed out: keep it for when they sign back in
+          return; // signed out or someone else signed in: keep it for its owner
         }
         items = items.filter((p) => p.clientId !== next.clientId);
         save();
@@ -233,6 +238,18 @@ export function drain(qc: QueryClient, userId: string): Promise<void> {
 /** Waits for any send in progress to finish. */
 export function idle(): Promise<void> {
   return draining ?? Promise.resolve();
+}
+
+/**
+ * Forgets every punch queued for `userId` (sign-out, delete my data), so
+ * none is replayed later or left readable in this browser.
+ */
+export function clearOutbox(userId: string): void {
+  const { own, others } = partitionByOwner(items, userId);
+  if (own.length === 0) return;
+  items = others;
+  save();
+  for (const p of own) settle(p.clientId, null);
 }
 
 /** For tests: forget everything. */

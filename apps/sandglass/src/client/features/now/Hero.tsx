@@ -18,6 +18,7 @@ import {
   type WeekLine,
 } from "../../../shared/domain";
 import {
+  finishLineText,
   formatMinSec,
   type HeroState,
   heatOf,
@@ -137,20 +138,14 @@ function FinishLine(props: HeroProps) {
   if (t.state === "not_started") {
     return <p className="sg-now-finish">Clock in to start the countdown</p>;
   }
-  if (props.finishAt === null) {
-    return t.zeroAt !== null ? (
-      <p className="sg-now-finish">Hit zero at {clock(t.zeroAt)}</p>
-    ) : null;
-  }
-  const strong = props.state === "final";
-  return (
-    <p className={strong ? "sg-now-finish sg-now-finish-strong" : "sg-now-finish"}>
-      Done at {clock(props.finishAt)}
-      {settings.display.showEvenTime && props.leaveEvenAt !== null
-        ? ` · even for the week at ${clock(props.leaveEvenAt)}`
-        : ""}
-    </p>
+  const text = finishLineText(
+    props.finishAt === null ? null : clock(props.finishAt),
+    t.zeroAt === null ? null : clock(t.zeroAt),
+    settings.display.showEvenTime && props.leaveEvenAt !== null ? clock(props.leaveEvenAt) : null,
   );
+  if (text === null) return null;
+  const strong = props.finishAt !== null && props.state === "final";
+  return <p className={strong ? "sg-now-finish sg-now-finish-strong" : "sg-now-finish"}>{text}</p>;
 }
 
 export function WeekLineText({ week }: { week: WeekLine }) {

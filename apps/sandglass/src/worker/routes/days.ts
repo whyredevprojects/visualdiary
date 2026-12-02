@@ -142,19 +142,26 @@ async function assertOwnTag(c: Ctx, tagId: string | null | undefined): Promise<v
 
 const notFound = (what: string) => new HttpError(404, "not_found", `No such ${what} on this day`);
 
-/** First known values: a hand-entered row has no original. */
+/**
+ * First known values: a hand-entered row has no original. Others keep any
+ * original already recorded and fill in the missing ones from the current
+ * times, so late or review-closed punches (edited, but with no originals
+ * yet) keep their punched times through the first hand edit.
+ */
 function originals(row: {
   source: string;
   startAt: Instant;
   endAt: Instant | null;
   originalStartAt: Instant | null;
   originalEndAt: Instant | null;
-  edited: boolean;
 }) {
-  if (row.edited || row.source === "manual") {
+  if (row.source === "manual") {
     return { originalStartAt: row.originalStartAt, originalEndAt: row.originalEndAt };
   }
-  return { originalStartAt: row.startAt, originalEndAt: row.endAt };
+  return {
+    originalStartAt: row.originalStartAt ?? row.startAt,
+    originalEndAt: row.originalEndAt ?? row.endAt,
+  };
 }
 
 const emptyToNull = (s: string | null | undefined) =>

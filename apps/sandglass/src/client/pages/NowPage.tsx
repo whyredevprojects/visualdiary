@@ -27,7 +27,9 @@ import {
 import { isNowAction } from "../../shared/now/actions";
 import {
   actionsFor,
+  deepLinkConfirmText,
   deepLinkProblem,
+  deepLinkRunsAtOnce,
   heroStateOf,
   lunchAvailableOn,
   punchForDeepLink,
@@ -51,7 +53,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { errorMessage } from "../lib/api";
 import { liveTotals } from "../lib/live";
 import { useMeData, useTags } from "../lib/queries";
-import { showToast } from "../lib/toast";
+import { showActionToast, showToast } from "../lib/toast";
 import "../styles/now.css";
 
 const PUNCH_ICONS: Record<PunchAction, string> = {
@@ -247,8 +249,31 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
     );
     if (!isNowAction(doParam)) return;
     const problem = deepLinkProblem(doParam, today);
-    if (problem) showToast(problem, "circle-info");
-    else punchRef.current(punchForDeepLink(doParam, today));
+    if (problem) {
+      showToast(problem, "circle-info");
+      return;
+    }
+    const action = punchForDeepLink(doParam, today);
+    const atOnce = deepLinkRunsAtOnce({
+      standalone: window.matchMedia("(display-mode: standalone)").matches,
+      referrer: document.referrer,
+      origin: window.location.origin,
+    });
+    if (atOnce) {
+      punchRef.current(action);
+      return;
+    }
+    // Opened from a link any site could make: punch only on a tap.
+    showActionToast(deepLinkConfirmText(action), {
+      duration: 15_000,
+      icon: "circle-question",
+      action: {
+        label: "Yes",
+        run: async () => {
+          punchRef.current(action);
+        },
+      },
+    });
   }, [doParam, today, setParams]);
 
   if (!today || !todayDto) return null;

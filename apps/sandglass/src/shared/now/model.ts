@@ -233,3 +233,55 @@ export function punchToastText(action: PunchAction, clock: string, unpaidLunch: 
       return `Done for today at ${clock}`;
   }
 }
+
+/**
+ * The hero's finish line while the day runs: "Done at 18:05", or "Hit zero
+ * at 18:00" once today is covered. The week's even time is appended in
+ * both cases (pass null to leave it out), since paying back an earlier
+ * short day matters most after today's countdown has reached zero.
+ */
+export function finishLineText(
+  finish: string | null,
+  zero: string | null,
+  even: string | null,
+): string | null {
+  const head = finish !== null ? `Done at ${finish}` : zero !== null ? `Hit zero at ${zero}` : null;
+  if (head === null) return null;
+  return even !== null ? `${head} · even for the week at ${even}` : head;
+}
+
+/**
+ * Whether a /now?do=… deep link may punch without a tap. Any site can
+ * navigate to that URL, so only a launch of the installed app (standalone
+ * display mode, from a manifest shortcut or a notification) with no
+ * cross-site referrer runs at once; anything else asks first.
+ */
+export function deepLinkRunsAtOnce(launch: {
+  standalone: boolean;
+  referrer: string;
+  origin: string;
+}): boolean {
+  if (!launch.standalone) return false;
+  if (launch.referrer === "") return true;
+  try {
+    return new URL(launch.referrer).origin === launch.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** The question a deep link asks before punching, when it has to ask. */
+export function deepLinkConfirmText(action: PunchAction): string {
+  switch (action) {
+    case "clock_in":
+      return "Clock in now?";
+    case "lunch":
+      return "Start lunch now?";
+    case "step_out":
+      return "Step out now?";
+    case "back":
+      return "Back to work now?";
+    case "done":
+      return "Finish the day now?";
+  }
+}

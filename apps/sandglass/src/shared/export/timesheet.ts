@@ -213,6 +213,15 @@ export function shortWeekday(weekday: Weekday): string {
   return SHORT_WEEKDAYS[weekday - 1] ?? "";
 }
 
+/**
+ * Keeps a spreadsheet from reading user text as a formula: a cell starting
+ * with =, +, -, @, tab or CR gets a leading apostrophe. For text cells only;
+ * numbers must stay numbers.
+ */
+export function defuseFormula(text: string): string {
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 export const TABLE_HEADER = ["Date", "Day", "Hours", "In", "Out", "Unpaid break", "Notes"] as const;
 
 /** The table as plain cells (header first, total last), for TSV and CSV. */
@@ -231,7 +240,8 @@ export function timesheetTable(
       clock(r.firstIn, r.timeZone),
       clock(r.lastOut, r.timeZone),
       r.breakMs > 0 ? formatDurationHm(r.breakMs) : "",
-      r.notes.join("; "),
+      // Notes carry user text (override, shortfall and absence notes, tag names).
+      defuseFormula(r.notes.join("; ")),
     ]);
   }
   out.push(["Total", "", formatHours(sheet.total.minutes, prefs), "", "", "", ""]);

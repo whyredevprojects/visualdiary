@@ -4,8 +4,11 @@ import { formatClock } from "../../src/shared/domain";
 import { earlierOptions } from "../../src/shared/now/earlier";
 import {
   actionsFor,
+  deepLinkConfirmText,
   deepLinkProblem,
+  deepLinkRunsAtOnce,
   FINAL_MS,
+  finishLineText,
   formatMinSec,
   heatOf,
   heroStateOf,
@@ -293,5 +296,34 @@ describe("timeline", () => {
 
   it("is empty before the first punch", () => {
     expect(timelineBlocks(dto({ segments: [], absences: [] }), at(TUE, "09:00"), tags)).toBeNull();
+  });
+});
+
+describe("finishLineText", () => {
+  it("keeps the week's even time after today hits zero", () => {
+    expect(finishLineText(null, "18:00", "18:20")).toBe(
+      "Hit zero at 18:00 · even for the week at 18:20",
+    );
+    expect(finishLineText("18:05", null, "18:25")).toBe(
+      "Done at 18:05 · even for the week at 18:25",
+    );
+    expect(finishLineText("18:05", null, null)).toBe("Done at 18:05");
+    expect(finishLineText(null, "18:00", null)).toBe("Hit zero at 18:00");
+    expect(finishLineText(null, null, "18:20")).toBeNull();
+  });
+});
+
+describe("deepLinkRunsAtOnce", () => {
+  const origin = "https://sandglass.example";
+  it("punches at once only when the installed app opens it with no cross-site referrer", () => {
+    expect(deepLinkRunsAtOnce({ standalone: true, referrer: "", origin })).toBe(true);
+    expect(deepLinkRunsAtOnce({ standalone: true, referrer: `${origin}/week`, origin })).toBe(true);
+    expect(
+      deepLinkRunsAtOnce({ standalone: true, referrer: "https://evil.example/", origin }),
+    ).toBe(false);
+    // A browser tab: any site can navigate there, so it asks first.
+    expect(deepLinkRunsAtOnce({ standalone: false, referrer: "", origin })).toBe(false);
+    expect(deepLinkRunsAtOnce({ standalone: true, referrer: "not a url", origin })).toBe(false);
+    expect(deepLinkConfirmText("done")).toBe("Finish the day now?");
   });
 });

@@ -7,6 +7,7 @@ import { zonedParts } from "@workspace/dates";
 import type { AllowanceDto, SettingsDto, TagDto } from "../../shared/api/common";
 import type { DataExportDto, ExportWorkDay } from "../../shared/api/settings";
 import { msToMinutes } from "../../shared/domain";
+import { defuseFormula } from "../../shared/export/timesheet";
 import type {
   AbsenceRow,
   DayOverrideRow,
@@ -114,7 +115,7 @@ export const CSV_COLUMNS = [
 export function csvCell(value: string | number | boolean | null): string {
   if (value === null) return "";
   let text = String(value);
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (typeof value === "string") text = defuseFormula(text);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

@@ -18,6 +18,37 @@ import { lunchAvailableOn } from "./model";
 export type QueuedPunch = Required<Pick<PunchInput, "clientId" | "action" | "at">> &
   Pick<PunchInput, "backdated" | "tagId" | "note">;
 
+/** A queued punch as stored in the outbox, tagged with the account it belongs to. */
+export type OwnedPunch = QueuedPunch & { userId: string };
+
+/**
+ * The POST /punch body for a queued punch. It names the owner, so a punch
+ * replayed after someone else signed in on this browser is refused (409
+ * wrong_user) instead of landing on their timesheet.
+ */
+export function punchBody(p: OwnedPunch): PunchInput {
+  return {
+    clientId: p.clientId,
+    action: p.action,
+    at: p.at,
+    ...(p.backdated !== undefined ? { backdated: p.backdated } : {}),
+    ...(p.tagId !== undefined ? { tagId: p.tagId } : {}),
+    ...(p.note !== undefined ? { note: p.note } : {}),
+    expectUserId: p.userId,
+  };
+}
+
+/** Splits the outbox into the punches `userId` owns and everyone else's. */
+export function partitionByOwner<T extends { userId: string }>(
+  items: readonly T[],
+  userId: string,
+): { own: T[]; others: T[] } {
+  return {
+    own: items.filter((p) => p.userId === userId),
+    others: items.filter((p) => p.userId !== userId),
+  };
+}
+
 /** Ids of rows a queued punch creates, until the server gives real ones. */
 export const pendingId = (clientId: string): string => `pending:${clientId}`;
 export const isPendingId = (id: string): boolean => id.startsWith("pending:");

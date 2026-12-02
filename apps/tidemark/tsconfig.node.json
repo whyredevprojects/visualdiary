@@ -11,6 +11,8 @@
     "drizzle.config.ts",
     "playwright.config.ts",
     "e2e",
-    "src/shared"
+    "src/shared",
+    "../../packages/dates/src",
+    "../../packages/push/src/shared"
   ]
 }

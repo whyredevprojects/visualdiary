@@ -1,0 +1,446 @@
+/* =============================================================================
+   Stats and Tags (owned by the `stats_tags` slice). Tokens only (--wa-*,
+   --sg-*). Chart colours follow theming.md §3.6: --sg-work for credited
+   time, --sg-over-fill for overtime, a target tick in text colour, the
+   shortfall as an outlined empty gap, the lunch allowance as hatched
+   spark, tag colours only in the tag chart. No glow outside the hero.
+   Inline style only carries one-off values (--sg-stats-*: positions, widths,
+   a tag's colour token).
+   ============================================================================= */
+
+.sg-stats-page {
+  --sg-stats-plot-h: calc(var(--wa-space-3xl) * 4);
+  --sg-stats-gap-w: var(--wa-border-width-m);
+  --sg-stats-hatch-allowance: repeating-linear-gradient(
+    45deg,
+    var(--sg-lunch) 0 var(--wa-border-width-l),
+    color-mix(in oklab, var(--sg-lunch) 35%, transparent) var(--wa-border-width-l)
+      calc(var(--wa-border-width-l) * 2)
+  );
+  --sg-stats-hatch-lost: repeating-linear-gradient(
+    45deg,
+    var(--wa-color-neutral-60) 0 var(--wa-border-width-m),
+    transparent var(--wa-border-width-m) calc(var(--wa-border-width-m) * 3)
+  );
+}
+
+/* ── Headline tiles ─────────────────────────────────────────────────────── */
+
+.sg-stats-tiles {
+  --min-column-size: 24ch;
+}
+
+.sg-stats-pair {
+  --min-column-size: 30ch;
+}
+
+.sg-stats-figure {
+  font-size: var(--wa-font-size-2xl);
+  font-weight: var(--wa-font-weight-bold);
+  line-height: var(--wa-line-height-condensed);
+  font-variation-settings: "wdth" var(--sg-font-heading-width);
+  white-space: nowrap;
+}
+
+/* ── Card chrome, legend, readout, table ───────────────────────────────── */
+
+.sg-stats-readout {
+  min-height: calc(var(--wa-font-size-s) * var(--wa-line-height-normal) * 2);
+  color: var(--wa-color-text-normal);
+}
+
+.sg-stats-legend {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-stats-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.sg-stats-key {
+  inline-size: var(--wa-space-s);
+  block-size: var(--wa-space-s);
+  border-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-key-work {
+  background: var(--sg-work);
+}
+
+.sg-stats-key-allowance {
+  background: var(--sg-stats-hatch-allowance);
+}
+
+.sg-stats-key-override {
+  background: var(--wa-color-brand-fill-quiet);
+  outline: var(--wa-border-width-s) solid var(--sg-work);
+  outline-offset: calc(var(--wa-border-width-s) * -1);
+}
+
+.sg-stats-key-over {
+  background: var(--sg-over-fill);
+}
+
+.sg-stats-key-lost {
+  background: var(--sg-stats-hatch-lost);
+  outline: var(--wa-border-width-s) solid var(--wa-color-neutral-60);
+  outline-offset: calc(var(--wa-border-width-s) * -1);
+}
+
+.sg-stats-key-tick {
+  block-size: var(--wa-border-width-m);
+  border-radius: 0;
+  background: var(--wa-color-text-normal);
+}
+
+.sg-stats-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-stats-table :is(th, td) {
+  padding: var(--wa-space-2xs) var(--wa-space-xs);
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  text-align: end;
+}
+
+.sg-stats-table :is(th[scope="row"], thead th:first-child) {
+  text-align: start;
+  font-weight: var(--wa-font-weight-normal);
+}
+
+.sg-stats-plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sg-stats-dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--wa-space-2xs) var(--wa-space-m);
+  margin: 0;
+}
+
+.sg-stats-dl dt {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-stats-dl dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Hours per day / week (columns) ────────────────────────────────────── */
+
+.sg-stats-plot-wrap {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: var(--sg-stats-plot-h) auto;
+  column-gap: var(--wa-space-xs);
+}
+
+.sg-stats-yaxis {
+  position: relative;
+  color: var(--wa-color-text-quiet);
+  min-inline-size: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-stats-ytick {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(var(--sg-stats-y) * 1%);
+  transform: translateY(50%);
+}
+
+.sg-stats-plot {
+  position: relative;
+  border-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-plot:focus-visible,
+.sg-stats-line:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+.sg-stats-grid {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--sg-stats-y) * 1%);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.sg-stats-cols {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--sg-stats-n), minmax(0, 1fr));
+}
+
+.sg-stats-col {
+  position: relative;
+  cursor: default;
+}
+
+.sg-stats-col[data-active] {
+  background: color-mix(in oklab, var(--wa-color-text-normal) 6%, transparent);
+  border-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-part,
+.sg-stats-gap {
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: min(70%, var(--wa-space-l));
+  bottom: calc(var(--sg-stats-from) * 1%);
+  height: calc((var(--sg-stats-to) - var(--sg-stats-from)) * 1%);
+  box-sizing: border-box;
+}
+
+/* A surface gap between stacked parts (no strokes around marks). */
+.sg-stats-part + .sg-stats-part {
+  border-block-end: var(--sg-stats-gap-w) solid var(--wa-color-surface-default);
+}
+
+.sg-stats-part-top {
+  border-start-start-radius: var(--wa-border-radius-s);
+  border-start-end-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-part-work {
+  background: var(--sg-work);
+}
+
+.sg-stats-part-allowance {
+  background: var(--sg-stats-hatch-allowance);
+}
+
+.sg-stats-part-override {
+  background: var(--wa-color-brand-fill-quiet);
+  box-shadow: inset 0 0 0 var(--wa-border-width-s) var(--sg-work);
+}
+
+.sg-stats-part-over {
+  background: var(--sg-over-fill);
+}
+
+.sg-stats-gap {
+  border: var(--wa-border-width-s) dashed var(--wa-color-neutral-60);
+  border-block-end: none;
+  border-start-start-radius: var(--wa-border-radius-s);
+  border-start-end-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-col[data-status="open"] .sg-stats-part {
+  opacity: 0.6;
+}
+
+.sg-stats-tick {
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: min(90%, calc(var(--wa-space-l) * 1.5));
+  bottom: calc(var(--sg-stats-y) * 1%);
+  border-block-start: var(--wa-border-width-m) solid var(--wa-color-text-normal);
+  transform: translateY(50%);
+}
+
+.sg-stats-col[data-status="future"] .sg-stats-tick {
+  border-block-start-color: var(--wa-color-text-quiet);
+  border-block-start-style: dashed;
+}
+
+.sg-stats-xaxis {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--sg-stats-n), minmax(0, 1fr));
+  padding-block-start: var(--wa-space-2xs);
+  color: var(--wa-color-text-quiet);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sg-stats-xaxis > span {
+  overflow: visible;
+  min-inline-size: 0;
+}
+
+.sg-stats-xtoday {
+  color: var(--wa-color-text-normal);
+  font-weight: var(--wa-font-weight-bold);
+}
+
+/* ── Lost time by tag (horizontal bars, labelled directly) ─────────────── */
+
+.sg-stats-tags {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sg-stats-tagname wa-icon,
+.sg-stats-plain wa-icon {
+  color: var(--sg-stats-color);
+}
+
+.sg-stats-tagvalue {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-stats-track {
+  display: block;
+  block-size: var(--wa-space-s);
+}
+
+.sg-stats-tagbar {
+  display: block;
+  block-size: 100%;
+  inline-size: max(var(--wa-border-width-l), calc(var(--sg-stats-w) * 1%));
+  background: var(--sg-stats-color);
+  border-start-end-radius: var(--wa-border-radius-s);
+  border-end-end-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-tagbar-untagged {
+  background: transparent;
+  border: var(--wa-border-width-s) dashed var(--sg-untagged);
+  box-sizing: border-box;
+}
+
+/* ── By weekday (horizontal stacked) ───────────────────────────────────── */
+
+.sg-stats-hbar {
+  position: relative;
+  display: flex;
+  gap: var(--sg-stats-gap-w);
+  block-size: var(--wa-space-s);
+}
+
+.sg-stats-hseg {
+  display: block;
+  block-size: 100%;
+  inline-size: calc(var(--sg-stats-w) * 1%);
+}
+
+.sg-stats-hseg:last-of-type {
+  border-start-end-radius: var(--wa-border-radius-s);
+  border-end-end-radius: var(--wa-border-radius-s);
+}
+
+.sg-stats-hseg-work {
+  background: var(--sg-work);
+}
+
+.sg-stats-hseg-over {
+  background: var(--sg-over-fill);
+}
+
+.sg-stats-hseg-lost {
+  background: var(--sg-stats-hatch-lost);
+  box-shadow: inset 0 0 0 var(--wa-border-width-s) var(--wa-color-neutral-60);
+}
+
+.sg-stats-htick {
+  position: absolute;
+  inset-block: calc(var(--wa-space-3xs) * -1);
+  inset-inline-start: calc(var(--sg-stats-x) * 1%);
+  border-inline-start: var(--wa-border-width-m) solid var(--wa-color-text-normal);
+}
+
+/* ── Running balance (SVG) ─────────────────────────────────────────────── */
+
+.sg-stats-line {
+  border-radius: var(--wa-border-radius-s);
+  touch-action: pan-y;
+}
+
+.sg-stats-line svg {
+  display: block;
+  overflow: visible;
+}
+
+.sg-stats-area-above {
+  fill: var(--wa-color-brand-fill-quiet);
+}
+
+.sg-stats-hatch-line {
+  stroke: var(--wa-color-neutral-60);
+  stroke-width: 1.5;
+}
+
+.sg-stats-zero {
+  stroke: var(--wa-color-text-quiet);
+  stroke-width: 1;
+}
+
+.sg-stats-crosshair {
+  stroke: var(--wa-color-text-quiet);
+  stroke-width: 1;
+}
+
+.sg-stats-balance-line {
+  fill: none;
+  stroke: var(--wa-color-text-normal);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.sg-stats-dot {
+  fill: var(--wa-color-text-normal);
+  stroke: var(--wa-color-surface-default);
+  stroke-width: 2;
+}
+
+/* ── Tags page ─────────────────────────────────────────────────────────── */
+
+.sg-stats-taglist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sg-stats-tagrow {
+  padding-block: var(--wa-space-s);
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.sg-stats-tagrow:last-child {
+  border-block-end: none;
+}
+
+.sg-stats-chip {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--wa-space-2xl);
+  block-size: var(--wa-space-2xl);
+  border-radius: var(--wa-border-radius-circle);
+  background: color-mix(in oklab, var(--sg-stats-color) 18%, transparent);
+  color: var(--sg-stats-color);
+  flex: none;
+}
+
+.sg-stats-swatch {
+  display: inline-block;
+  inline-size: var(--wa-space-m);
+  block-size: var(--wa-space-m);
+  border-radius: var(--wa-border-radius-circle);
+  background: var(--sg-stats-color);
+}
+
+.sg-stats-icon-grid::part(form-control-input) {
+  flex-wrap: wrap;
+}
+
+.sg-stats-usage {
+  color: var(--wa-color-text-quiet);
+  font-variant-numeric: tabular-nums;
+}

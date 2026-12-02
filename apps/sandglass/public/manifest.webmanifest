@@ -1,0 +1,116 @@
+{
+  "name": "Sandglass",
+  "short_name": "Sandglass",
+  "description": "Clock in, watch the day run down to zero, and have your timesheet filled in.",
+  "start_url": "/now",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#17120f",
+  "background_color": "#17120f",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Clock in",
+      "description": "Start the countdown now",
+      "url": "/now?do=clock_in",
+      "icons": [
+        {
+          "src": "/shortcut-clock-in.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/shortcut-clock-in.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Lunch",
+      "description": "Start lunch; the allowance keeps the countdown running",
+      "url": "/now?do=lunch",
+      "icons": [
+        {
+          "src": "/shortcut-lunch.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/shortcut-lunch.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Step out",
+      "description": "Stop the clock; tag the time away afterwards",
+      "url": "/now?do=step_out",
+      "icons": [
+        {
+          "src": "/shortcut-step-out.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/shortcut-step-out.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Done for today",
+      "short_name": "Done",
+      "description": "Clock out for the day",
+      "url": "/now?do=done",
+      "icons": [
+        {
+          "src": "/shortcut-done.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/shortcut-done.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ],
+  "id": "/now",
+  "orientation": "portrait",
+  "categories": ["productivity", "business"]
+}

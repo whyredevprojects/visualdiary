@@ -1,0 +1,13 @@
+# TEST-ONLY values for the Playwright end-to-end suite (playwright.config.ts
+# selects this file with CLOUDFLARE_ENV=e2e). Committed on purpose: none of
+# these protect anything real. Never use them in production.
+BETTER_AUTH_SECRET=e2e-only-secret-not-for-production-0123456789
+BETTER_AUTH_URL=http://localhost:5198
+# Test-only P-256 JWK, the same one vitest.config.ts uses.
+VAPID_PRIVATE_JWK={"kty":"EC","crv":"P-256","x":"WB-J5LEcy4ulvD5elkotpd-HiBIjaPJlSP-Wv8rGdjc","y":"B5iR7FwopJaZPsfZinMS7RSUeEVB2PKgjSCr1-_pl_A","d":"V63zhu326JiILtFtheloiQcsdPjz8po8j4JU3E9eG1A"}
+RESEND_API_KEY=
+TURNSTILE_SECRET_KEY=
+# Sign-in emails (link + code) are kept in memory for the tests to read at
+# /api/auth/dev-mailbox (only honoured on a plain-http origin with no
+# RESEND_API_KEY).
+DEV_MAILBOX=1

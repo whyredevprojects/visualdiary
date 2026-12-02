@@ -9,16 +9,21 @@ Worker.
 | [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
 | [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
 | [Planning Poker](apps/planning-poker) | Real-time planning poker rooms (no account needed)         | Worker `planning-poker`              |
+| [Sandglass](apps/sandglass)           | Clock in, count the day down, timesheet filled in          | `sandglass.yehudardevelopment.com`   |
 
 ```
 apps/
   sprint-diary/     Team sprint diary + retro (Worker + React SPA)
   tidemark/         Daily/weekly/monthly reflection with push nudges and an optional AI coach
   planning-poker/   Real-time planning poker (Angular SPA + Durable Object with Yjs)
+  sandglass/        Personal attendance log: countdown, week balance, pay-period timesheet
 packages/
   accounts/         The shared account system (better-auth config, identity schema,
                     auth middleware, sign-in email, Turnstile)
+  dates/            Calendar, time-zone and 04:00 day-rollover arithmetic (pure)
+  push/             Web Push: VAPID, aes128gcm encryption, push-service rules
 docs/tidemark/      Product spec and AI coaching design
+docs/sandglass/     Sandglass concept and theming
 scripts/            CI helpers (secret bootstrap)
 ```
 
@@ -92,13 +97,16 @@ docs describe; `skills-lock.json` records their source. After upgrading
 ## CI and deployment
 
 `.github/workflows/ci.yml` runs typecheck, lint, unit + API tests (inside
-workerd with local D1), builds, and Tidemark's Playwright end-to-end tests.
-On `main` it then deploys each product as its own job: apply D1 migrations,
-create any missing generated secrets, deploy. Planning Poker has no D1
-database or generated secrets, so its job only builds and deploys.
+workerd with local D1), builds, and Tidemark's and Sandglass's Playwright
+end-to-end tests. On `main` it then deploys each product as its own job:
+apply D1 migrations, create any missing generated secrets, deploy. Planning
+Poker has no D1 database or generated secrets, so its job only builds and
+deploys. A product whose `wrangler.jsonc` still has the all-zero placeholder
+D1 id (Sandglass, until its database is created) is skipped with a notice.
 
 **Generated secrets** (`scripts/ensure-secrets.ts`): session-signing secrets,
-Tidemark's AI-key encryption key and its Web Push (VAPID) key are created on
+Tidemark's AI-key encryption key and Tidemark's and Sandglass's Web Push
+(VAPID) keys are created on
 the first deploy if missing. The value is generated in the CI process
 (`randomBytes(32)`, the same as `openssl rand -base64 32`) and written to
 `wrangler secret put` on stdin, so it's never printed, stored or readable
@@ -111,5 +119,5 @@ To turn deploys on, create the `production` environment under the repo's
 
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN`: "Edit Cloudflare Workers" template plus
-  **Account → D1 → Edit**, and for Tidemark's custom domain **Zone → DNS →
-  Edit** on `yehudardevelopment.com`.
+  **Account → D1 → Edit**, and for Tidemark's and Sandglass's custom domains
+  **Zone → DNS → Edit** on `yehudardevelopment.com`.

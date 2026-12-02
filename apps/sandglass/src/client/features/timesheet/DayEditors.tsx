@@ -1,0 +1,438 @@
+/**
+ * The day view's edit dialogs: a stretch of work, time away, and the day
+ * type (holiday, PTO, sick, custom target). Times are typed as wall-clock
+ * times on the work day in the day's own zone (see ./time). The server
+ * refuses overlaps, future times and ends before starts; its message is
+ * shown in the dialog.
+ */
+
+import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
+import { useEffect, useState } from "react";
+import type { AbsenceDto, SegmentDto, TagDto, WorkDayDto } from "../../../shared/api";
+import {
+  defaultOverride,
+  effectiveTargetMinutes,
+  formatHoursMinutes,
+  OVERRIDE_LABELS,
+  OVERRIDE_TYPES,
+  type OverrideType,
+} from "../../../shared/domain";
+import { instantFor, timeOf } from "../../../shared/export/edit-time";
+import { hoursInputValue, parseHoursInput } from "../../../shared/export/labels";
+import { Dialog, Segmented } from "../../components/ui";
+import { useDaySubmit } from "./useDaySubmit";
+
+const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
+
+function ErrorText({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <wa-callout variant="neutral" appearance="filled-outlined" size="s" role="alert">
+      <wa-icon slot="icon" name="circle-info"></wa-icon>
+      {message}
+    </wa-callout>
+  );
+}
+
+function TimeFields({
+  start,
+  end,
+  onStart,
+  onEnd,
+  endOptional,
+}: {
+  start: string;
+  end: string;
+  onStart: (v: string) => void;
+  onEnd: (v: string) => void;
+  endOptional?: boolean;
+}) {
+  return (
+    <div className="wa-grid wa-gap-m sg-timesheet-times">
+      <wa-input
+        type="time"
+        label="From"
+        required
+        value={start}
+        onInput={(e) => onStart(inputValue(e))}
+      ></wa-input>
+      <wa-input
+        type="time"
+        label="Until"
+        required={!endOptional}
+        hint={endOptional ? "Leave empty while still running" : "Before 04:00 is the next morning"}
+        value={end}
+        onInput={(e) => onEnd(inputValue(e))}
+      ></wa-input>
+    </div>
+  );
+}
+
+interface Times {
+  start: number | null;
+  end: number | null;
+  error: string | null;
+}
+
+function readTimes(day: WorkDayDto, rolloverHour: number, start: string, end: string): Times {
+  const s = instantFor(day.date, start, day.timeZone, rolloverHour);
+  const e = end === "" ? null : instantFor(day.date, end, day.timeZone, rolloverHour);
+  if (s === null) return { start: null, end: null, error: "Enter a start time." };
+  if (end !== "" && e === null) return { start: s, end: null, error: "Enter an end time." };
+  return { start: s, end: e, error: null };
+}
+
+/* ── Stretch of work ──────────────────────────────────────────────────── */
+
+export function SegmentDialog({
+  open,
+  day,
+  segment,
+  rolloverHour,
+  onClose,
+}: {
+  open: boolean;
+  day: WorkDayDto;
+  /** Null to add one. */
+  segment: SegmentDto | null;
+  rolloverHour: number;
+  onClose: () => void;
+}) {
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const { busy, error, setError, submit, reset, warning } = useDaySubmit(day.date, onClose);
+
+  useEffect(() => {
+    if (!open) return;
+    setStart(timeOf(segment?.start ?? null, day.timeZone));
+    setEnd(timeOf(segment?.end ?? null, day.timeZone));
+    reset();
+  }, [open, segment, day.timeZone, reset]);
+
+  const isOpen = segment !== null && segment.end === null;
+
+  function save() {
+    const t = readTimes(day, rolloverHour, start, end);
+    if (t.error || t.start === null) return setError(t.error);
+    if (t.end === null && !isOpen) return setError("Enter an end time.");
+    if (segment) {
+      submit({
+        method: "PATCH",
+        path: `/segments/${segment.id}`,
+        body: t.end === null ? { start: t.start } : { start: t.start, end: t.end },
+      });
+    } else {
+      submit({ method: "POST", path: "/segments", body: { start: t.start, end: t.end } });
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      label={segment ? "Edit work" : "Add work"}
+      onClose={onClose}
+      footerStart={
+        segment ? (
+          <wa-button
+            appearance="plain"
+            variant="danger"
+            disabled={busy}
+            onClick={() => submit({ method: "DELETE", path: `/segments/${segment.id}` })}
+          >
+            <wa-icon slot="start" name="trash-can"></wa-icon>
+            Delete
+          </wa-button>
+        ) : undefined
+      }
+      footer={
+        <>
+          <wa-button appearance="outlined" variant="neutral" onClick={onClose}>
+            Cancel
+          </wa-button>
+          <wa-button variant="brand" loading={busy} onClick={save}>
+            Save
+          </wa-button>
+        </>
+      }
+    >
+      <form
+        className="wa-stack wa-gap-m"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <TimeFields
+          start={start}
+          end={end}
+          onStart={setStart}
+          onEnd={setEnd}
+          endOptional={isOpen}
+        />
+        {segment && !segment.edited ? (
+          <p className="wa-caption-m sg-quiet">
+            The punched times are kept as the original, and the row is marked edited.
+          </p>
+        ) : null}
+        <ErrorText message={error} />
+        {warning}
+      </form>
+    </Dialog>
+  );
+}
+
+/* ── Time away ────────────────────────────────────────────────────────── */
+
+const UNTAGGED_VALUE = "untagged";
+
+export function AbsenceDialog({
+  open,
+  day,
+  absence,
+  tags,
+  rolloverHour,
+  onClose,
+}: {
+  open: boolean;
+  day: WorkDayDto;
+  absence: AbsenceDto | null;
+  tags: readonly TagDto[];
+  rolloverHour: number;
+  onClose: () => void;
+}) {
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [tagId, setTagId] = useState<string>(UNTAGGED_VALUE);
+  const [note, setNote] = useState("");
+  const { busy, error, setError, submit, reset, warning } = useDaySubmit(day.date, onClose);
+
+  useEffect(() => {
+    if (!open) return;
+    setStart(timeOf(absence?.start ?? null, day.timeZone));
+    setEnd(timeOf(absence?.end ?? null, day.timeZone));
+    setTagId(absence?.tagId ?? UNTAGGED_VALUE);
+    setNote(absence?.note ?? "");
+    reset();
+  }, [open, absence, day.timeZone, reset]);
+
+  const isOpen = absence !== null && absence.end === null;
+  const choices = tags.filter((t) => !t.archived || t.id === absence?.tagId);
+
+  function save() {
+    const t = readTimes(day, rolloverHour, start, end);
+    if (t.error || t.start === null) return setError(t.error);
+    if (t.end === null && !isOpen) return setError("Enter an end time.");
+    const tag = tagId === UNTAGGED_VALUE ? null : tagId;
+    if (absence) {
+      const body: Record<string, unknown> = { tagId: tag, note };
+      if (t.start !== absence.start) body.start = t.start;
+      if (t.end !== null && t.end !== absence.end) body.end = t.end;
+      submit({ method: "PATCH", path: `/absences/${absence.id}`, body });
+    } else {
+      submit({
+        method: "POST",
+        path: "/absences",
+        body: { start: t.start, end: t.end, tagId: tag, note },
+      });
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      label={absence ? "Edit time away" : "Add time away"}
+      onClose={onClose}
+      footerStart={
+        absence ? (
+          <wa-button
+            appearance="plain"
+            variant="danger"
+            disabled={busy}
+            onClick={() => submit({ method: "DELETE", path: `/absences/${absence.id}` })}
+          >
+            <wa-icon slot="start" name="trash-can"></wa-icon>
+            Delete
+          </wa-button>
+        ) : undefined
+      }
+      footer={
+        <>
+          <wa-button appearance="outlined" variant="neutral" onClick={onClose}>
+            Cancel
+          </wa-button>
+          <wa-button variant="brand" loading={busy} onClick={save}>
+            Save
+          </wa-button>
+        </>
+      }
+    >
+      <form
+        className="wa-stack wa-gap-m"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <TimeFields
+          start={start}
+          end={end}
+          onStart={setStart}
+          onEnd={setEnd}
+          endOptional={isOpen}
+        />
+        <wa-select
+          label="Tag"
+          value={tagId}
+          onChange={(e) => {
+            const next = (e.target as WaSelect).value;
+            if (typeof next === "string" && next) setTagId(next);
+          }}
+        >
+          <wa-option value={UNTAGGED_VALUE}>Untagged</wa-option>
+          {choices.map((t) => (
+            <wa-option key={t.id} value={t.id}>
+              {t.name}
+            </wa-option>
+          ))}
+        </wa-select>
+        <wa-input
+          label="Why? (optional)"
+          maxlength={280}
+          value={note}
+          onInput={(e) => setNote(inputValue(e))}
+        ></wa-input>
+        {!absence ? (
+          <p className="wa-caption-m sg-quiet">
+            Tagged Lunch, it uses the day's lunch allowance if it hasn't been used.
+          </p>
+        ) : null}
+        <ErrorText message={error} />
+        {warning}
+      </form>
+    </Dialog>
+  );
+}
+
+/* ── Day type ─────────────────────────────────────────────────────────── */
+
+const DAY_TYPE_HINTS: Record<OverrideType, string> = {
+  holiday: "No target. The day is blank on the timesheet.",
+  pto: "Credits the day's hours for the balance. Blank on the timesheet.",
+  sick: "Credits the day's hours for the balance. Blank on the timesheet.",
+  custom: "A different target for this day only.",
+};
+
+export function OverrideDialog({
+  open,
+  day,
+  onClose,
+}: {
+  open: boolean;
+  day: WorkDayDto;
+  onClose: () => void;
+}) {
+  const [type, setType] = useState<OverrideType>("pto");
+  const [hours, setHours] = useState("");
+  const [note, setNote] = useState("");
+  const { busy, error, setError, submit, reset, warning } = useDaySubmit(day.date, onClose);
+  const scheduled = day.targetMinutes;
+
+  useEffect(() => {
+    if (!open) return;
+    const current = day.override;
+    const t = current?.type ?? "pto";
+    setType(t);
+    setNote(current?.note ?? "");
+    reset();
+    if (current?.type === "custom") {
+      setHours(hoursInputValue(effectiveTargetMinutes(scheduled, current)));
+    } else if (current) {
+      setHours(hoursInputValue(current.creditedMinutes));
+    } else {
+      setHours(hoursInputValue(scheduled));
+    }
+  }, [open, day.override, scheduled, reset]);
+
+  function changeType(next: OverrideType) {
+    setType(next);
+    const base = defaultOverride(next, scheduled);
+    setHours(hoursInputValue(next === "custom" ? scheduled : base.creditedMinutes));
+  }
+
+  function save() {
+    const body: Record<string, unknown> = { type, note };
+    if (type !== "holiday") {
+      const minutes = parseHoursInput(hours);
+      if (minutes === null) return setError("Enter hours like 7.5 or 7:30.");
+      if (type === "custom") body.targetMinutes = minutes;
+      else body.creditedMinutes = minutes;
+    }
+    submit({ method: "PUT", path: "/override", body });
+  }
+
+  return (
+    <Dialog
+      open={open}
+      label="Set day type"
+      onClose={onClose}
+      footerStart={
+        day.override ? (
+          <wa-button
+            appearance="plain"
+            variant="neutral"
+            disabled={busy}
+            onClick={() => submit({ method: "DELETE", path: "/override" })}
+          >
+            Back to a normal day
+          </wa-button>
+        ) : undefined
+      }
+      footer={
+        <>
+          <wa-button appearance="outlined" variant="neutral" onClick={onClose}>
+            Cancel
+          </wa-button>
+          <wa-button variant="brand" loading={busy} onClick={save}>
+            Save
+          </wa-button>
+        </>
+      }
+    >
+      <form
+        className="wa-stack wa-gap-m"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <Segmented
+          label="Day type"
+          hideLabel={false}
+          value={type}
+          options={OVERRIDE_TYPES.map((t) => ({ value: t, label: OVERRIDE_LABELS[t] }))}
+          onChange={(v) => {
+            if (v) changeType(v);
+          }}
+        />
+        <p className="wa-caption-m sg-quiet">{DAY_TYPE_HINTS[type]}</p>
+        {type !== "holiday" ? (
+          <wa-input
+            label={type === "custom" ? "Target (hours)" : "Hours credited"}
+            hint={`Scheduled: ${formatHoursMinutes(scheduled)}`}
+            inputmode="decimal"
+            value={hours}
+            onInput={(e) => setHours(inputValue(e))}
+          ></wa-input>
+        ) : null}
+        <wa-input
+          label="Note (optional)"
+          maxlength={280}
+          value={note}
+          onInput={(e) => setNote(inputValue(e))}
+        ></wa-input>
+        <ErrorText message={error} />
+        {warning}
+      </form>
+    </Dialog>
+  );
+}

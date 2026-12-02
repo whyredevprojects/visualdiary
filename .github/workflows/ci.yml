@@ -48,11 +48,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter tidemark exec playwright install --with-deps chromium
       - run: pnpm --filter tidemark run e2e
+      - run: pnpm --filter sandglass run e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: tidemark-playwright-report
-          path: apps/tidemark/playwright-report
+          name: playwright-reports
+          path: |
+            apps/tidemark/playwright-report
+            apps/sandglass/playwright-report
           retention-days: 7
 
   # Deploys each product on main after the checks pass, as separate jobs so
@@ -81,6 +84,14 @@ jobs:
               COACH_KEY_ENCRYPTION_KEY=random32
               VAPID_PRIVATE_JWK=vapid-jwk
               RESEND_API_KEY=manual
+          # Sandglass's own D1 (`sandglass`) must exist with its real id in
+          # wrangler.jsonc before this first runs (see apps/sandglass/README.md).
+          - app: sandglass
+            d1: true
+            secrets: >-
+              BETTER_AUTH_SECRET=random32
+              VAPID_PRIVATE_JWK=vapid-jwk
+              RESEND_API_KEY=manual
           # Static Angular app + a Durable Object: no D1, no accounts, no secrets.
           - app: planning-poker
             d1: false
@@ -101,6 +112,10 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::Skipping deploy: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the production environment."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' "apps/${{ matrix.app }}/wrangler.jsonc" 2>/dev/null; then
+            # A new product's D1 database isn't created yet (placeholder id).
+            echo "::notice::Skipping ${{ matrix.app }}: create its D1 database and put the id in wrangler.jsonc."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"

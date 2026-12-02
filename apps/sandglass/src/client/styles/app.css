@@ -1,0 +1,403 @@
+/* =============================================================================
+   Sandglass app styles: the shell and shared pieces.
+   Tokens only; the theme lives in sandglass-theme.css. Layout comes from Web
+   Awesome utilities; this file covers the shell and the few shared pieces
+   Web Awesome has no component for.
+
+   Feature slices put their CSS in src/client/styles/<slice>.css (now.css,
+   timesheet.css, stats.css, settings.css), imported from their own page or
+   feature files, with classes prefixed sg-<slice>- so nothing collides.
+   ============================================================================= */
+
+:root {
+  --sg-gutter: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  --sg-tabbar-total: calc(var(--sg-tabbar-height) + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 600px) {
+  :root {
+    --sg-gutter: var(--wa-space-xl);
+  }
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
+}
+
+/* Archivo's digits are tabular by default; headings use the narrower width. */
+:where(h1, h2, h3) {
+  font-variation-settings: "wdth" var(--sg-font-heading-width);
+}
+
+/* Spacing comes from stack/cluster gaps, not element margins. */
+:where(h1, h2, h3, h4, p, ul, ol, figure) {
+  margin: 0;
+}
+
+/* Visible focus everywhere, including custom pieces. */
+:where(a, button, [tabindex]):focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+  border-radius: var(--wa-border-radius-s);
+}
+
+a {
+  color: var(--wa-color-text-link);
+}
+
+.sg-quiet {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-center {
+  text-align: center;
+}
+
+.sg-full {
+  width: 100%;
+}
+
+.sg-link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--wa-color-text-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Labels kept for assistive tech but hidden visually. */
+.sg-hide-label::part(form-control-label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sg-invalid::part(hint) {
+  color: var(--wa-color-warning-on-quiet);
+}
+
+.sg-skip {
+  position: absolute;
+  inset-inline-start: var(--wa-space-m);
+  top: -10rem;
+  z-index: 100;
+  padding: var(--wa-space-xs) var(--wa-space-m);
+  background: var(--wa-color-surface-raised);
+  border-radius: var(--wa-border-radius-m);
+}
+
+.sg-skip:focus {
+  top: var(--wa-space-m);
+}
+
+.sg-status {
+  color: var(--wa-color-text-quiet);
+}
+
+/* ── Shell: top bar, bottom tab bar on phones, left rail from 960px ─────── */
+
+.sg-app {
+  min-height: 100dvh;
+}
+
+.sg-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--sg-topbar-height);
+  padding: 0 var(--sg-gutter);
+  padding-top: env(safe-area-inset-top);
+  background: var(--wa-color-surface-default);
+  border-bottom: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.sg-account {
+  display: inline-flex;
+  border-radius: var(--wa-border-radius-circle);
+  text-decoration: none;
+}
+
+.sg-avatar {
+  --size: 2.25rem;
+}
+
+.sg-main {
+  padding: var(--wa-space-l) var(--sg-gutter) calc(var(--sg-tabbar-total) + var(--wa-space-2xl));
+}
+
+.sg-main:focus {
+  outline: none;
+}
+
+.sg-column {
+  max-width: var(--sg-content-max);
+  margin-inline: auto;
+}
+
+.sg-nav {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 20;
+  height: var(--sg-tabbar-total);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--wa-color-surface-raised);
+  border-top: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  box-shadow: var(--wa-shadow-s);
+}
+
+.sg-nav-brand {
+  display: none;
+}
+
+.sg-nav-list {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: var(--sg-tabbar-height);
+  margin: 0;
+  padding: 0 var(--wa-space-2xs);
+}
+
+.sg-nav-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wa-space-3xs);
+  height: 100%;
+  margin: 0 var(--wa-space-3xs);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+  text-decoration: none;
+  border-radius: var(--wa-border-radius-l);
+}
+
+.sg-nav-link wa-icon {
+  font-size: var(--wa-font-size-l);
+}
+
+/* The active tab: ember as a 2–3px accent, never a background (heat budget). */
+.sg-nav-link[aria-current="page"] {
+  color: var(--wa-color-text-normal);
+  box-shadow: inset 0 calc(var(--wa-border-width-l) * -1) 0 var(--wa-color-brand-fill-loud);
+}
+
+.sg-nav-link[aria-current="page"] wa-icon {
+  color: var(--wa-color-brand-on-quiet);
+}
+
+@media (min-width: 960px) {
+  .sg-topbar .sg-wordmark {
+    visibility: hidden;
+  }
+
+  .sg-nav {
+    inset-block: 0;
+    inset-inline-end: auto;
+    width: var(--sg-rail-width);
+    height: auto;
+    padding: var(--wa-space-l) var(--wa-space-m);
+    border-top: none;
+    border-inline-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+    box-shadow: none;
+    background: var(--wa-color-surface-default);
+  }
+
+  .sg-nav-brand {
+    display: block;
+    padding: 0 var(--wa-space-s) var(--wa-space-2xl);
+  }
+
+  .sg-nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--wa-space-2xs);
+    height: auto;
+    padding: 0;
+  }
+
+  .sg-nav-link {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--wa-space-s);
+    height: auto;
+    margin: 0;
+    padding: var(--wa-space-s) var(--wa-space-m);
+    font-size: var(--wa-font-size-m);
+  }
+
+  .sg-nav-link:hover {
+    color: var(--wa-color-text-normal);
+    background: var(--wa-color-neutral-fill-quiet);
+  }
+
+  .sg-nav-link[aria-current="page"] {
+    box-shadow: inset var(--wa-border-width-l) 0 0 var(--wa-color-brand-fill-loud);
+    background: var(--wa-color-neutral-fill-quiet);
+  }
+
+  .sg-topbar,
+  .sg-main {
+    margin-inline-start: var(--sg-rail-width);
+  }
+
+  .sg-main {
+    padding-top: var(--wa-space-2xl);
+    padding-bottom: var(--wa-space-4xl);
+  }
+}
+
+.sg-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  color: var(--wa-color-text-normal);
+  font-weight: var(--wa-font-weight-bold);
+  font-size: var(--wa-font-size-l);
+  font-variation-settings: "wdth" var(--sg-font-heading-width);
+  text-decoration: none;
+}
+
+.sg-wordmark img {
+  border-radius: var(--wa-border-radius-m);
+}
+
+.sg-boot {
+  min-height: 100dvh;
+  padding: var(--wa-space-3xl) var(--sg-gutter);
+}
+
+/* ── States ───────────────────────────────────────────────────────────── */
+
+.sg-empty {
+  padding-block: var(--wa-space-3xl);
+  color: var(--wa-color-text-quiet);
+  text-align: center;
+}
+
+.sg-empty-icon {
+  font-size: var(--wa-font-size-2xl);
+}
+
+.sg-skeleton-card::part(indicator) {
+  height: 9rem;
+  border-radius: var(--wa-panel-border-radius);
+}
+
+.sg-skeleton-line::part(indicator) {
+  height: 3.5rem;
+  border-radius: var(--wa-border-radius-m);
+}
+
+.sg-loading-spacer {
+  min-height: 12rem;
+}
+
+.sg-chips::part(form-control-input),
+.sg-segmented::part(form-control-input) {
+  flex-wrap: wrap;
+}
+
+/* ── Auth & landing ───────────────────────────────────────────────────── */
+
+.sg-auth {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sg-auth-top,
+.sg-landing-top {
+  padding: var(--wa-space-l) var(--sg-gutter);
+}
+
+.sg-auth-main {
+  flex: 1;
+  padding: var(--wa-space-l) var(--sg-gutter) var(--wa-space-3xl);
+}
+
+.sg-auth-card {
+  max-width: 26rem;
+  margin-inline: auto;
+  padding: var(--wa-space-xl);
+  background: var(--wa-color-surface-raised);
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border-radius: var(--wa-panel-border-radius);
+  box-shadow: var(--wa-shadow-s);
+}
+
+@media (max-width: 599px) {
+  .sg-auth-card {
+    padding: var(--wa-space-l);
+  }
+}
+
+.sg-auth-footer {
+  max-width: 26rem;
+  margin: var(--wa-space-l) auto 0;
+  text-align: center;
+}
+
+.sg-sent-icon {
+  font-size: var(--wa-font-size-2xl);
+  color: var(--wa-color-brand-on-quiet);
+}
+
+/* The 6-digit sign-in code: large, monospaced and spaced like the email's. */
+.sg-code-input::part(input) {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xl);
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.sg-turnstile {
+  min-height: 4.0625rem;
+}
+
+.sg-landing-main {
+  max-width: 60rem;
+  margin-inline: auto;
+  padding: var(--wa-space-l) var(--sg-gutter) var(--wa-space-3xl);
+}
+
+/* The landing hero borrows the Now hero's dark panel (the furnace door). */
+.sg-landing-hero {
+  padding: var(--wa-space-2xl) var(--wa-space-xl);
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
+  border-radius: var(--wa-panel-border-radius);
+  box-shadow: inset 0 calc(var(--wa-border-width-l) * -1) 0 var(--wa-color-brand-fill-loud);
+}
+
+.sg-landing-title {
+  font-size: clamp(var(--wa-font-size-2xl), 1.6rem + 2.4vw, var(--wa-font-size-4xl));
+  font-weight: var(--wa-font-weight-bold);
+  font-variation-settings: "wdth" var(--sg-font-display-width);
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.sg-landing-points {
+  --min-column-size: 15rem;
+}
+
+.sg-notfound {
+  padding-top: var(--wa-space-2xl);
+}

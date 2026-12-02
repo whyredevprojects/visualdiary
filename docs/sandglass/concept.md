@@ -74,7 +74,7 @@ Mobile-first, single column, bottom tab bar: **Now · Timesheet · History · St
 
 Purpose: clock in and out in one tap and see how much is left.
 
-- **The countdown**, very large, `H:MM:SS`, with a ring or sand-level that drains. Above it the state in words: "Working since 09:02", "At lunch", "Stepped out · Errand", "Done for today".
+- **The countdown**, very large, `H:MM:SS`, with a ring that fills as hours are banked (decided; see theming.md). Above it the state in words: "Working since 09:02", "At lunch", "Stepped out · Errand", "Done for today".
 - **Finish line** under it: `Done at 18:05` (now + remaining, live), plus `even for the week at 18:25` when the balance isn't zero.
 - **Week line**: `Week 22:15 of 40:00 · 0:20 ahead`.
 - **Action buttons**, thumb-height, changing with state:

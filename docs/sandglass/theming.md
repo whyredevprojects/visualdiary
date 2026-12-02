@@ -493,7 +493,7 @@ These are app tokens (`--sg-tag-1` … `--sg-tag-6`), defined per scheme. Checke
 
 ### 3.9 Open points
 
-1. **Hero always dark in light mode.** Recommended above; the alternative is a bone hero with no glow, which loses most of the effect. Worth one look on a real phone in daylight before committing.
-2. **Ring fills versus drains.** Recommended: fills. This contradicts the letter of the concept ("drains"), so it needs a yes.
+1. **Hero always dark in light mode.** Accepted (2 Dec 2026); the alternative is a bone hero with no glow, which loses most of the effect. Worth one look on a real phone in daylight before committing.
+2. **Ring fills versus drains.** Decided: fills (approved 2 Dec 2026).
 3. **Vibration at zero.** Works on Android only and is off by default if the "Day complete" notification is already on, to avoid a double buzz.
 4. **More than six tag colours.** Needs the colour-blind check extended, or a decision that extra tags reuse colours and rely on icons.

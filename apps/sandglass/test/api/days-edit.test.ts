@@ -1,0 +1,251 @@
+import { env } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
+import { afterEach, describe, expect, it } from "vitest";
+import type { TagDto, WorkDayDto } from "../../src/shared/api";
+import { createDatabase } from "../../src/worker/db/client";
+import { segments, workDays } from "../../src/worker/db/schema";
+import { newId } from "../../src/worker/lib/ids";
+import { resetNow, setNow, signUp, type TestClient, userIdOf } from "../helpers";
+
+afterEach(resetNow);
+
+const H = 3_600_000;
+const at = (iso: string) => Date.parse(iso);
+
+/** Amsterdam is UTC+1 in December: 09:00 local = 08:00Z. */
+async function withDay(client: TestClient, date = "2026-12-01") {
+  return client.json<WorkDayDto>("POST", `/api/days/${date}/segments`, {
+    start: at(`${date}T08:00:00Z`),
+    end: at(`${date}T12:00:00Z`),
+  });
+}
+
+describe("adding a missed day by hand", () => {
+  it("creates a manual day with a hand-entered, edited segment", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    const day = await withDay(client);
+    expect(day.exists).toBe(true);
+    expect(day.manual).toBe(true);
+    expect(day.edited).toBe(true);
+    expect(day.segments).toHaveLength(1);
+    expect(day.segments[0]).toMatchObject({ source: "manual", edited: true, originalStart: null });
+    expect(day.totals.workedMs).toBe(4 * H);
+    expect(day.targetMinutes).toBe(540);
+  });
+
+  it("POST /days/:date creates an empty manual day, but not in the future", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    const day = await client.json<WorkDayDto>("POST", "/api/days/2026-11-30");
+    expect(day).toMatchObject({ exists: true, manual: true });
+    await client.error("POST", "/api/days/2026-12-03", undefined, 400);
+  });
+});
+
+describe("validation", () => {
+  it("refuses overlaps, end-before-start, future times and times outside the day", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    await withDay(client);
+    const add = (start: string, end: string) =>
+      client.error(
+        "POST",
+        "/api/days/2026-12-01/segments",
+        { start: at(start), end: at(end) },
+        400,
+      );
+
+    const overlap = await add("2026-12-01T11:00:00Z", "2026-12-01T13:00:00Z");
+    expect(overlap.error.message).toBe("That overlaps another stretch of the day.");
+    const backwards = await add("2026-12-01T15:00:00Z", "2026-12-01T14:00:00Z");
+    expect(backwards.error.message).toBe("The end is before the start.");
+    const future = await client.error(
+      "POST",
+      "/api/days/2026-12-02/segments",
+      { start: at("2026-12-02T09:00:00Z"), end: at("2026-12-02T11:00:00Z") },
+      400,
+    );
+    expect(future.error.message).toBe("That time is in the future.");
+    // 02:00 local on the 1st belongs to the 30th (04:00 rollover).
+    const otherDay = await add("2026-12-01T01:00:00Z", "2026-12-01T02:00:00Z");
+    expect(otherDay.error.fields?.start).toBeDefined();
+    // Touching ends are fine; work until 01:30 belongs to the day.
+    const late = await client.json<WorkDayDto>("POST", "/api/days/2026-12-01/segments", {
+      start: at("2026-12-01T12:00:00Z"),
+      end: at("2026-12-02T00:30:00Z"),
+    });
+    expect(late.segments).toHaveLength(2);
+    // Absences can't overlap work either.
+    await client.error(
+      "POST",
+      "/api/days/2026-12-01/absences",
+      { start: at("2026-12-01T09:00:00Z"), end: at("2026-12-01T09:30:00Z") },
+      400,
+    );
+  });
+});
+
+describe("editing", () => {
+  it("marks punched segments edited and keeps the first original values", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    const userId = await userIdOf(client);
+    const db = createDatabase(env.DB);
+    const day = await client.json<WorkDayDto>("POST", "/api/days/2026-12-01");
+    const wd = await db
+      .select()
+      .from(workDays)
+      .where(and(eq(workDays.userId, userId), eq(workDays.date, day.date)))
+      .get();
+    if (!wd) throw new Error("no day");
+    const id = newId();
+    await db.insert(segments).values({
+      id,
+      userId,
+      workDayId: wd.id,
+      startAt: at("2026-12-01T08:00:00Z"),
+      endAt: at("2026-12-01T17:00:00Z"),
+      startZone: "Europe/Amsterdam",
+      endZone: "Europe/Amsterdam",
+      source: "punch",
+      edited: false,
+      originalStartAt: null,
+      originalEndAt: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const first = await client.json<WorkDayDto>("PATCH", `/api/days/2026-12-01/segments/${id}`, {
+      start: at("2026-12-01T07:30:00Z"),
+    });
+    expect(first.segments[0]).toMatchObject({
+      source: "edit",
+      edited: true,
+      start: at("2026-12-01T07:30:00Z"),
+      originalStart: at("2026-12-01T08:00:00Z"),
+      originalEnd: at("2026-12-01T17:00:00Z"),
+    });
+    const second = await client.json<WorkDayDto>("PATCH", `/api/days/2026-12-01/segments/${id}`, {
+      end: at("2026-12-01T16:00:00Z"),
+    });
+    expect(second.segments[0]).toMatchObject({
+      end: at("2026-12-01T16:00:00Z"),
+      originalStart: at("2026-12-01T08:00:00Z"),
+      originalEnd: at("2026-12-01T17:00:00Z"),
+    });
+    expect(second.totals.workedMs).toBe(8.5 * H);
+
+    const gone = await client.json<WorkDayDto>("DELETE", `/api/days/2026-12-01/segments/${id}`);
+    expect(gone.segments).toHaveLength(0);
+    await client.error("DELETE", `/api/days/2026-12-01/segments/${id}`, undefined, 404);
+  });
+
+  it("adds absences; the Lunch tag draws on the allowance once; tag edits aren't record edits", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    const tags = await client.json<TagDto[]>("GET", "/api/tags");
+    const lunch = tags.find((t) => t.builtin === "lunch");
+    const errand = tags.find((t) => t.name === "Errand");
+    await client.json("POST", "/api/days/2026-12-01/segments", {
+      start: at("2026-12-01T08:00:00Z"),
+      end: at("2026-12-01T11:00:00Z"),
+    });
+    await client.json("POST", "/api/days/2026-12-01/segments", {
+      start: at("2026-12-01T11:45:00Z"),
+      end: at("2026-12-01T17:00:00Z"),
+    });
+    const day = await client.json<WorkDayDto>("POST", "/api/days/2026-12-01/absences", {
+      start: at("2026-12-01T11:00:00Z"),
+      end: at("2026-12-01T11:45:00Z"),
+      tagId: lunch?.id,
+      note: "  ",
+    });
+    const absence = day.absences[0];
+    expect(absence).toMatchObject({ kind: "lunch", source: "manual", note: null });
+    expect(absence?.allowanceId).not.toBeNull();
+    expect(day.totals.allowanceMs).toBe(0.5 * H);
+    expect(day.totals.lostMs).toBe(0.25 * H);
+
+    const retagged = await client.json<WorkDayDto>(
+      "PATCH",
+      `/api/days/2026-12-01/absences/${absence?.id}`,
+      { tagId: errand?.id, note: "Bank" },
+    );
+    expect(retagged.absences[0]).toMatchObject({ tagId: errand?.id, note: "Bank" });
+    expect(retagged.absences[0]?.originalStart).toBeNull();
+
+    await client.error(
+      "PATCH",
+      `/api/days/2026-12-01/absences/${absence?.id}`,
+      { tagId: "not-mine" },
+      400,
+    );
+  });
+
+  it("scopes edits to the owner", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const a = await signUp();
+    const b = await signUp();
+    const day = await withDay(a);
+    const id = day.segments[0]?.id;
+    await b.error("DELETE", `/api/days/2026-12-01/segments/${id}`, undefined, 404);
+    await b.error("PATCH", `/api/days/2026-12-01/segments/${id}`, { end: Date.now() }, 404);
+  });
+});
+
+describe("day overrides", () => {
+  it("PTO credits the scheduled target, holiday zeroes it, custom sets it; overrides need no work day", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    const pto = await client.json<WorkDayDto>("PUT", "/api/days/2026-12-03/override", {
+      type: "pto",
+    });
+    expect(pto.exists).toBe(false);
+    expect(pto.override).toEqual({
+      type: "pto",
+      targetMinutes: null,
+      creditedMinutes: 540,
+      note: null,
+    });
+    expect(pto.totals.overrideCreditMs).toBe(9 * H);
+    expect(pto.totals.exportMs).toBe(0);
+
+    const holiday = await client.json<WorkDayDto>("PUT", "/api/days/2026-12-03/override", {
+      type: "holiday",
+      targetMinutes: 300,
+    });
+    expect(holiday.override?.targetMinutes).toBe(0);
+    expect(holiday.totals.targetMs).toBe(0);
+
+    const custom = await client.json<WorkDayDto>("PUT", "/api/days/2026-12-04/override", {
+      type: "custom",
+      targetMinutes: 120,
+      note: "Half day",
+    });
+    expect(custom.totals.targetMs).toBe(2 * H);
+    expect(custom.override?.note).toBe("Half day");
+
+    const cleared = await client.json<WorkDayDto>("DELETE", "/api/days/2026-12-04/override");
+    expect(cleared.override).toBeNull();
+    expect(cleared.totals.targetMs).toBe(4 * H);
+    await client.error("PUT", "/api/days/2026-12-04/override", { type: "vacation" }, 400);
+  });
+});
+
+describe("submitted periods", () => {
+  it("warns (409) before changing a day in a submitted period, then accepts with confirmation", async () => {
+    setNow("2026-12-02T10:00:00Z");
+    const client = await signUp();
+    await client.json("POST", "/api/timesheet/2026-11-23/submitted");
+    const err = await client.error("PUT", "/api/days/2026-11-30/override", { type: "sick" }, 409);
+    expect(err.error.code).toBe("period_submitted");
+    const ok = await client.json<WorkDayDto>(
+      "PUT",
+      "/api/days/2026-11-30/override?confirmSubmitted=1",
+      { type: "sick" },
+    );
+    expect(ok.override?.type).toBe("sick");
+    // The next period is untouched.
+    await client.json("PUT", "/api/days/2026-12-07/override", { type: "pto" });
+  });
+});

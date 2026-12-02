@@ -1,0 +1,397 @@
+/* =============================================================================
+   Timesheet, History and the day view (timesheet_history slice).
+   Cold surfaces (theming.md §3.4): white or coal, thin iron rules, Archivo
+   400 with totals at 700. Ember appears once: the left border on today's
+   row (or today's calendar cell). Overtime is "+" and the word in --sg-over.
+   Tokens only.
+   ============================================================================= */
+
+/* ── Timesheet ──────────────────────────────────────────────────────────── */
+
+.sg-timesheet-picker {
+  inline-size: 11rem;
+}
+
+.sg-timesheet-summary {
+  padding-block: var(--wa-space-s);
+  border-block: var(--wa-border-width-m) solid var(--wa-color-text-normal);
+}
+
+.sg-timesheet-total {
+  font-size: var(--wa-font-size-3xl);
+  font-weight: var(--wa-font-weight-bold);
+  line-height: var(--wa-line-height-condensed);
+  font-variation-settings: "wdth" var(--sg-font-heading-width);
+}
+
+.sg-timesheet-sheet {
+  overflow-x: auto;
+}
+
+.sg-timesheet-submitted {
+  opacity: 0.82;
+}
+
+.sg-timesheet-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--wa-font-size-s);
+}
+
+.sg-timesheet-table :is(th, td) {
+  padding: var(--wa-space-2xs) var(--wa-space-xs);
+  text-align: start;
+  vertical-align: middle;
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  white-space: nowrap;
+}
+
+.sg-timesheet-date,
+.sg-timesheet-cell,
+.sg-timesheet-row-button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: start;
+}
+
+.sg-timesheet-date {
+  text-decoration: underline dotted var(--wa-color-surface-border);
+  text-underline-offset: 0.2em;
+}
+
+.sg-timesheet-table thead th {
+  font-weight: var(--wa-font-weight-semibold);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-xs);
+  border-block-end: var(--wa-border-width-m) solid var(--wa-color-text-normal);
+}
+
+.sg-timesheet-table tbody th {
+  font-weight: var(--wa-font-weight-normal);
+}
+
+/* The column the official log asks for: dominant. */
+.sg-timesheet-col-hours {
+  font-size: var(--wa-font-size-l);
+  font-weight: var(--wa-font-weight-bold);
+  text-align: end;
+  min-inline-size: 5ch;
+}
+
+.sg-timesheet-table thead .sg-timesheet-col-hours {
+  font-size: var(--wa-font-size-xs);
+  color: var(--wa-color-text-normal);
+}
+
+.sg-timesheet-day-row > :not(.sg-timesheet-col-hours, th) {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-timesheet-table .sg-timesheet-off th,
+.sg-timesheet-off .sg-timesheet-date {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-timesheet-table .sg-timesheet-today > th {
+  box-shadow: inset var(--wa-border-width-l) 0 0 var(--wa-color-brand-fill-loud);
+}
+
+.sg-timesheet-cell {
+  font-weight: inherit;
+  font-size: inherit;
+  padding-inline: var(--wa-space-3xs);
+  border-radius: var(--wa-border-radius-s);
+}
+
+.sg-timesheet-cell:hover {
+  background: var(--wa-color-neutral-fill-quiet);
+}
+
+.sg-timesheet-subtotal :is(th, td) {
+  font-weight: var(--wa-font-weight-bold);
+  border-block-end: var(--wa-border-width-m) solid var(--wa-color-text-normal);
+}
+
+.sg-timesheet-subtotal td:last-child {
+  font-weight: var(--wa-font-weight-normal);
+  font-size: var(--wa-font-size-xs);
+}
+
+.sg-timesheet-grandtotal :is(th, td) {
+  font-weight: var(--wa-font-weight-bold);
+  border-block-end: none;
+  padding-block-start: var(--wa-space-s);
+}
+
+.sg-timesheet-table .sg-timesheet-grandtotal .sg-timesheet-col-hours {
+  font-size: var(--wa-font-size-xl);
+}
+
+.sg-timesheet-detail td {
+  white-space: normal;
+  background: var(--wa-color-surface-lowered);
+  padding: var(--wa-space-s);
+}
+
+.sg-timesheet-ot {
+  color: var(--sg-over);
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+/* ── Day view ───────────────────────────────────────────────────────────── */
+
+.sg-timesheet-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--wa-space-m);
+  margin: 0;
+}
+
+.sg-timesheet-facts dt {
+  font-size: var(--wa-font-size-xs);
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-timesheet-facts dd {
+  margin: 0;
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.sg-timesheet-facts-hours {
+  font-size: var(--wa-font-size-xl);
+}
+
+.sg-timesheet-times {
+  --min-column-size: 9rem;
+}
+
+.sg-timesheet-rows > li {
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.sg-timesheet-row-button {
+  inline-size: 100%;
+  padding-block: var(--wa-space-s);
+  display: grid;
+  gap: var(--wa-space-3xs);
+}
+
+.sg-timesheet-span {
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.sg-timesheet-row-button:hover .sg-timesheet-span {
+  text-decoration: underline;
+}
+
+.sg-timesheet-swatch {
+  inline-size: var(--wa-space-s);
+  block-size: var(--wa-space-s);
+  border-radius: var(--wa-border-radius-circle);
+  background: var(--sg-timesheet-color, var(--sg-untagged));
+}
+
+/* ── Timeline ───────────────────────────────────────────────────────────── */
+
+.sg-timesheet-timeline-track {
+  position: relative;
+  block-size: var(--wa-space-l);
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-lowered);
+  overflow: hidden;
+}
+
+.sg-timesheet-timeline-s .sg-timesheet-timeline-track {
+  block-size: var(--wa-space-xs);
+}
+
+.sg-timesheet-block {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--sg-timesheet-left);
+  inline-size: var(--sg-timesheet-width);
+}
+
+.sg-timesheet-block-work {
+  background: var(--sg-work);
+}
+
+.sg-timesheet-block-lunch {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--sg-lunch) 0 var(--wa-space-3xs),
+    transparent var(--wa-space-3xs) var(--wa-space-xs)
+  );
+}
+
+.sg-timesheet-block-away {
+  background: var(--sg-timesheet-color, var(--sg-untagged));
+}
+
+/* ── History calendar ───────────────────────────────────────────────────── */
+
+.sg-timesheet-month {
+  min-inline-size: 10em;
+  text-align: center;
+}
+
+.sg-timesheet-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--wa-space-3xs);
+}
+
+.sg-timesheet-cal-head {
+  text-align: center;
+}
+
+.sg-timesheet-cal-day a {
+  display: grid;
+  gap: var(--wa-space-3xs);
+  min-block-size: 3.5rem;
+  padding: var(--wa-space-2xs);
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-raised);
+  color: inherit;
+  text-decoration: none;
+  align-content: space-between;
+}
+
+.sg-timesheet-cal-day a:hover {
+  border-color: var(--wa-color-neutral-border-loud);
+}
+
+.sg-timesheet-cal-outside a {
+  background: transparent;
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-timesheet-cal-today a {
+  box-shadow: inset var(--wa-border-width-l) 0 0 var(--wa-color-brand-fill-loud);
+}
+
+/* Pay-period boundary: a heavy rule on the period's first day. */
+.sg-timesheet-cal-period a {
+  border-inline-start: var(--wa-border-width-l) solid var(--wa-color-text-normal);
+}
+
+.sg-timesheet-legend-period {
+  padding-inline-start: var(--wa-space-xs);
+  border-inline-start: var(--wa-border-width-l) solid var(--wa-color-text-normal);
+}
+
+.sg-timesheet-cal-num {
+  font-size: var(--wa-font-size-xs);
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.sg-timesheet-cal-flag {
+  color: var(--wa-color-warning-on-quiet);
+  font-size: var(--wa-font-size-2xs);
+}
+
+.sg-timesheet-cal-pay {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-2xs);
+}
+
+.sg-timesheet-cal-hours {
+  font-size: var(--wa-font-size-xs);
+  font-weight: var(--wa-font-weight-semibold);
+  min-block-size: 1lh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The small bar against target: full, short, over (same as the timesheet). */
+.sg-timesheet-bar {
+  position: relative;
+  block-size: var(--wa-space-3xs);
+  border-radius: var(--wa-border-radius-pill);
+  background: var(--wa-color-surface-lowered);
+  overflow: hidden;
+}
+
+.sg-timesheet-bar::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: calc(var(--sg-timesheet-fill, 0) * 100%);
+  background: var(--sg-work);
+}
+
+.sg-timesheet-bar-short::after {
+  background: var(--wa-color-neutral-fill-loud);
+}
+
+.sg-timesheet-bar-over::after {
+  background: var(--sg-over-fill);
+}
+
+.sg-timesheet-bar-none {
+  visibility: hidden;
+}
+
+.sg-timesheet-tag-filter {
+  inline-size: 10rem;
+}
+
+.sg-timesheet-list-item {
+  padding: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-raised);
+  color: inherit;
+  text-decoration: none;
+}
+
+.sg-timesheet-list-item:hover {
+  border-color: var(--wa-color-neutral-border-loud);
+}
+
+.sg-timesheet-list-hours {
+  font-weight: var(--wa-font-weight-bold);
+  font-size: var(--wa-font-size-l);
+}
+
+@media (max-width: 30rem) {
+  .sg-timesheet-cal-day a {
+    min-block-size: 3rem;
+    padding: var(--wa-space-3xs);
+  }
+  .sg-timesheet-table :is(th, td) {
+    padding-inline: var(--wa-space-3xs);
+  }
+}
+
+/* ── Print: the forced light scheme (set on beforeprint), no colour ─────── */
+
+@media print {
+  .sg-timesheet-noprint,
+  body:has(.sg-timesheet-page) :is(.sg-topbar, .sg-nav, .sg-skip) {
+    /* biome-ignore lint/complexity/noImportantStyles: must beat the layout utilities on paper */
+    display: none !important;
+  }
+  .sg-timesheet-submitted {
+    opacity: 1;
+  }
+  .sg-timesheet-table .sg-timesheet-today > th {
+    box-shadow: none;
+  }
+  .sg-timesheet-ot {
+    color: inherit;
+  }
+  .sg-timesheet-sheet {
+    overflow: visible;
+  }
+  .sg-timesheet-table wa-copy-button::part(button) {
+    padding: 0;
+  }
+}

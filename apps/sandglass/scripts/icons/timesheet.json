@@ -1,1 +1,14 @@
-{ "regular": [], "solid": [] }
+{
+  "regular": [],
+  "solid": [
+    "plus",
+    "stamp",
+    "circle-exclamation",
+    "trash-can",
+    "copy",
+    "table",
+    "file-csv",
+    "print",
+    "money-bill"
+  ]
+}

@@ -236,7 +236,7 @@ function ScheduleSection({
         hint="Done for today with time left asks once, optionally, for a tag."
         onChange={(e) => save({ askReasonWhenEarly: (e.target as WaSwitch).checked })}
       >
-        Ask for a reason when leaving early
+        Ask for a reason when leaving before the scheduled end
       </wa-switch>
     </Section>
   );

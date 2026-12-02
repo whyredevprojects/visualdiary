@@ -1,12 +1,12 @@
 import type { WorkDayDto } from "../src/shared/api/common";
 import type { NowDto } from "../src/shared/api/now";
-import type { UpdateSettingsInput } from "../src/shared/schemas/settings";
-import { api, createUser, expect, test } from "./helpers";
+import { api, createUser, everyDayFrom, expect, hourNow, test } from "./helpers";
 
-/** Nine hours every day, so the tests read the same on any weekday. */
-const EVERY_DAY = {
-  schedule: Array.from({ length: 7 }, () => ({ targetMinutes: 540, start: "09:00" })),
-} as unknown as UpdateSettingsInput;
+/**
+ * Nine hours every day from this hour, so the tests read the same on any
+ * weekday and the day's scheduled end is always ahead.
+ */
+const EVERY_DAY = everyDayFrom(0, 540);
 
 async function today(page: import("@playwright/test").Page): Promise<WorkDayDto> {
   const now = await api<NowDto>(page.request, "GET", "/now");
@@ -103,5 +103,30 @@ test.describe("now", () => {
     await context.setOffline(false);
     await expect.poll(async () => (await today(page)).segments.length).toBe(1);
     await expect(page.locator(".sg-now-sync")).toBeHidden();
+  });
+
+  test("done with time left after the scheduled end skips the sheet and says what was left", async ({
+    page,
+  }) => {
+    // A one-hour day that started two hours ago has ended; the work day starts at 04:00.
+    test.skip((hourNow() - 4 + 24) % 24 < 2, "no ended day this early in the work day");
+    await createUser(page, { settings: everyDayFrom(2, 60) });
+    await page.goto("/now");
+    await page.getByRole("button", { name: "Clock in" }).click();
+    await expect.poll(async () => (await today(page)).segments.length).toBe(1);
+    await page.getByRole("button", { name: "Done for today" }).click();
+
+    await expect(
+      page
+        .locator("wa-toast-item")
+        .getByText(
+          /Done for today at .+ · 1:00 left\. (Better luck tomorrow\.|Some days run short\.|Fresh start tomorrow\.)/,
+        ),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText(
+      "Wrapped for today",
+    );
+    await expect(page.locator("wa-drawer[open]")).toHaveCount(0);
+    await expect.poll(async () => (await today(page)).closedAt).not.toBeNull();
   });
 });

@@ -22,6 +22,8 @@ import {
   formatClock,
   type Instant,
   leaveEvenAt,
+  MINUTE,
+  scheduledEndAt,
   weekLine,
 } from "../../shared/domain";
 import { isNowAction } from "../../shared/now/actions";
@@ -31,9 +33,11 @@ import {
   deepLinkProblem,
   deepLinkRunsAtOnce,
   heroStateOf,
+  isAfterHours,
   lunchAvailableOn,
   punchForDeepLink,
   punchToastText,
+  shortDayMessage,
   titleOf,
 } from "../../shared/now/model";
 import { applyQueued, pendingId } from "../../shared/now/optimistic";
@@ -119,6 +123,7 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
   const todayDto = view.week.find((d) => d.date === view.today) ?? view.week[0];
   const weekTotals = view.week.map((d) => liveTotals(d, settings, now));
   const today = weekTotals.find((t) => t.date === view.today) ?? weekTotals[0];
+  const wl = weekLine(weekTotals, view.today, settings.trackingSince);
 
   usePageTitle(today ? (titleOf(today) ?? "Now") : "Now");
 
@@ -188,10 +193,37 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
     const at = options.at ?? Date.now();
     const before = today;
     const lunchPaid = lunchAvailableOn(todayDto);
+    const shortMs = before.remainingMs;
+    // Done with time in hand but past the scheduled end: no "Leaving early?",
+    // the toast says how much was left instead.
+    const afterHours =
+      action === "done" &&
+      isAfterHours(
+        at,
+        scheduledEndAt(
+          settings.schedule,
+          todayDto.date,
+          todayDto.timeZone,
+          Math.round(before.targetMs / MINUTE),
+          settings.rolloverHour,
+        ),
+        before.targetMs,
+        shortMs,
+      );
+    // The week's balance after today, gated like the hero's even time.
+    const weekApplies = settings.display.showEvenTime && todayDto.date >= settings.trackingSince;
+    const tail = afterHours
+      ? shortDayMessage({
+          date: todayDto.date,
+          shortMs,
+          targetMs: before.targetMs,
+          weekAfterMs: weekApplies ? wl.priorBalanceMs - shortMs : null,
+        })
+      : undefined;
     addPunch(userId, { clientId, action, at, ...(options.backdated ? { backdated: true } : {}) });
     void drain(qc, userId);
     showUndoToast(
-      punchToastText(action, clockOf(at), action === "lunch" && !lunchPaid),
+      punchToastText(action, clockOf(at), action === "lunch" && !lunchPaid, tail),
       PUNCH_ICONS[action],
       () => undoPunch(qc, clientId),
     );
@@ -204,7 +236,7 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
         label: "Why did you step out?",
         open: true,
       });
-    } else if (action === "done" && before.remainingMs > 0 && settings.askReasonWhenEarly) {
+    } else if (action === "done" && shortMs > 0 && settings.askReasonWhenEarly && !afterHours) {
       setSheet({
         key: clientId,
         kind: "shortfall",
@@ -278,7 +310,6 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
 
   if (!today || !todayDto) return null;
 
-  const wl = weekLine(weekTotals, view.today, settings.trackingSince);
   const finish = finishAt(today, now);
   const even = leaveEvenAt(today, wl.priorBalanceMs, now);
   const expectedStart =

@@ -12,6 +12,7 @@ import type { PunchAction } from "../api/now";
 import {
   availableAllowance,
   type DayTotals,
+  describeBalance,
   formatCountdown,
   formatDurationHm,
   type Instant,
@@ -254,8 +255,16 @@ export function instantOnWorkDate(
   return zonedTimeToUtc(hour < rolloverHour ? addDays(date, 1) : date, time, timeZone);
 }
 
-/** Toast text after a punch. */
-export function punchToastText(action: PunchAction, clock: string, unpaidLunch: boolean): string {
+/**
+ * Toast text after a punch. `tail` extends Done ("Done for today at 18:10 ·
+ * 0:42 left. Solid day."), see shortDayMessage; other punches ignore it.
+ */
+export function punchToastText(
+  action: PunchAction,
+  clock: string,
+  unpaidLunch: boolean,
+  tail?: string,
+): string {
   switch (action) {
     case "clock_in":
       return `Clocked in at ${clock}`;
@@ -266,8 +275,67 @@ export function punchToastText(action: PunchAction, clock: string, unpaidLunch: 
     case "back":
       return `Back to work at ${clock}`;
     case "done":
-      return `Done for today at ${clock}`;
+      return tail ? `Done for today at ${clock} · ${tail}` : `Done for today at ${clock}`;
   }
+}
+
+/**
+ * Done with time still in hand, at or after the scheduled end (expected
+ * start + target): the day ran its length, so there is no "Leaving early?"
+ * to ask. Never true on a day off or a day with nothing left.
+ */
+export function isAfterHours(
+  at: Instant,
+  endAt: Instant,
+  targetMs: number,
+  shortMs: number,
+): boolean {
+  return targetMs > 0 && shortMs > 0 && at >= endAt;
+}
+
+/** Encouragement by how short the day fell: share of the target left, at most. */
+const SHORT_DAY_TIERS: readonly { upTo: number; lines: readonly string[] }[] = [
+  {
+    upTo: 0.05,
+    lines: ["Nice work.", "Almost the whole glass."],
+  },
+  { upTo: 0.15, lines: ["Solid day.", "Good work today.", "Most of the glass. Nice work."] },
+  {
+    upTo: 0.3,
+    lines: ["Try again tomorrow.", "Tomorrow's a fresh glass.", "Pick it up tomorrow."],
+  },
+  {
+    upTo: Number.POSITIVE_INFINITY,
+    lines: ["Better luck tomorrow.", "Some days run short.", "Fresh start tomorrow."],
+  },
+];
+
+/**
+ * The after-hours Done toast's tail: "0:42 left. Solid day." The line is
+ * picked by the share of the target left (≤ 5%, ≤ 15%, ≤ 30%, more) and
+ * varies by date, the same all day. When the week stays even or ahead
+ * despite today (`weekAfterMs` ≥ 0, null when the week line doesn't
+ * apply), that is said instead: "Still 0:20 ahead for the week."
+ */
+export function shortDayMessage(input: {
+  date: LocalDate;
+  shortMs: number;
+  targetMs: number;
+  weekAfterMs: number | null;
+}): string {
+  const { date, shortMs, targetMs, weekAfterMs } = input;
+  const formatted = formatDurationHm(shortMs);
+  const left = `${formatted === "0:00" ? "0:01" : formatted} left.`;
+  if (weekAfterMs !== null && weekAfterMs >= 0) {
+    const balance = describeBalance(weekAfterMs);
+    return balance === "even"
+      ? `${left} Still even for the week.`
+      : `${left} Still ${balance} for the week.`;
+  }
+  const ratio = targetMs > 0 ? shortMs / targetMs : 1;
+  const lines = SHORT_DAY_TIERS.find((t) => ratio <= t.upTo)?.lines ?? [];
+  const line = lines[Number(date.replaceAll("-", "")) % lines.length] ?? "";
+  return `${left} ${line}`;
 }
 
 /**

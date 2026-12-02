@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TagDto, WorkDayDto } from "../../src/shared/api/common";
-import { formatClock } from "../../src/shared/domain";
+import { formatClock, scheduledEndAt, type WeekSchedule } from "../../src/shared/domain";
 import { earlierOptions } from "../../src/shared/now/earlier";
 import {
   actionsFor,
@@ -14,11 +14,13 @@ import {
   heatOf,
   heroStateOf,
   instantOnWorkDate,
+  isAfterHours,
   isStrike,
   lunchTimerOf,
   punchForDeepLink,
   punchToastText,
   ringValueOf,
+  shortDayMessage,
   stockLabelOf,
   stockWords,
   strikeText,
@@ -396,5 +398,92 @@ describe("deepLinkRunsAtOnce", () => {
     expect(deepLinkRunsAtOnce({ standalone: false, referrer: "", origin })).toBe(false);
     expect(deepLinkRunsAtOnce({ standalone: true, referrer: "not a url", origin })).toBe(false);
     expect(deepLinkConfirmText("done")).toBe("Finish the day now?");
+  });
+});
+
+describe("after-hours done", () => {
+  const T = H(9); // a nine-hour target
+  const END = at(TUE, "18:00");
+  /** TUE is 20261201: variant 2 of three lines (1 of two); the next dates follow. */
+  const msg = (shortMs: number, weekAfterMs: number | null = null, date = TUE) =>
+    shortDayMessage({ date, shortMs, targetMs: T, weekAfterMs });
+
+  it("is after hours from the scheduled end on, only with time left on a working day", () => {
+    expect(isAfterHours(END, END, T, 42 * M)).toBe(true);
+    expect(isAfterHours(END + M, END, T, 42 * M)).toBe(true);
+    expect(isAfterHours(END - 1, END, T, 42 * M)).toBe(false);
+    expect(isAfterHours(END, END, 0, 42 * M)).toBe(false);
+    expect(isAfterHours(END, END, T, 0)).toBe(false);
+  });
+
+  it("finds the end of a night shift that starts after midnight", () => {
+    const night = Array.from({ length: 7 }, () => ({
+      targetMinutes: 540,
+      start: "02:00",
+    })) as unknown as WeekSchedule;
+    // 02:00 is before the 04:00 rollover, so TUE's shift runs 02:00-11:00 on WED.
+    const end = scheduledEndAt(night, TUE, ZONE, 540, 4);
+    expect(end).toBe(at("2026-12-02", "11:00"));
+    expect(isAfterHours(at("2026-12-02", "10:59"), end, T, 30 * M)).toBe(false);
+    expect(isAfterHours(at("2026-12-02", "11:00"), end, T, 30 * M)).toBe(true);
+    expect(isAfterHours(at(TUE, "18:00"), end, T, 30 * M)).toBe(false);
+  });
+
+  it("scales the line to the share of the day left, edges inclusive", () => {
+    // 5% of nine hours is 0:27, 15% is 1:21, 30% is 2:42.
+    expect(msg(27 * M)).toBe("0:27 left. Almost the whole glass.");
+    expect(msg(27 * M + 1)).toBe("0:27 left. Most of the glass. Nice work.");
+    expect(msg(81 * M)).toBe("1:21 left. Most of the glass. Nice work.");
+    expect(msg(81 * M + 1)).toBe("1:21 left. Pick it up tomorrow.");
+    expect(msg(162 * M)).toBe("2:42 left. Pick it up tomorrow.");
+    expect(msg(162 * M + 1)).toBe("2:42 left. Fresh start tomorrow.");
+  });
+
+  it("picks the variant by date, the same all day", () => {
+    const dates = ["2026-12-01", "2026-12-02", "2026-12-03"];
+    // The closest tier has two lines, so it alternates.
+    expect(dates.map((d) => msg(5 * M, null, d))).toEqual([
+      "0:05 left. Almost the whole glass.",
+      "0:05 left. Nice work.",
+      "0:05 left. Almost the whole glass.",
+    ]);
+    expect(dates.map((d) => msg(H(1), null, d))).toEqual([
+      "1:00 left. Most of the glass. Nice work.",
+      "1:00 left. Solid day.",
+      "1:00 left. Good work today.",
+    ]);
+    expect(dates.map((d) => msg(H(2), null, d))).toEqual([
+      "2:00 left. Pick it up tomorrow.",
+      "2:00 left. Try again tomorrow.",
+      "2:00 left. Tomorrow's a fresh glass.",
+    ]);
+    expect(dates.map((d) => msg(H(4), null, d))).toEqual([
+      "4:00 left. Fresh start tomorrow.",
+      "4:00 left. Better luck tomorrow.",
+      "4:00 left. Some days run short.",
+    ]);
+    expect(msg(H(4), null, "2026-12-02")).toBe(msg(H(4), null, "2026-12-02"));
+  });
+
+  it("says the week is still even or ahead instead, when it is", () => {
+    expect(msg(H(2), 0)).toBe("2:00 left. Still even for the week.");
+    expect(msg(H(2), 20_000)).toBe("2:00 left. Still even for the week.");
+    expect(msg(H(2), 20 * M)).toBe("2:00 left. Still 0:20 ahead for the week.");
+    expect(msg(H(2), -M)).toBe("2:00 left. Pick it up tomorrow.");
+    expect(msg(H(2), null)).toBe("2:00 left. Pick it up tomorrow.");
+  });
+
+  it("never says 0:00 left", () => {
+    expect(msg(1)).toBe("0:01 left. Almost the whole glass.");
+    expect(msg(29_999)).toBe("0:01 left. Almost the whole glass.");
+    expect(msg(30_000)).toBe("0:01 left. Almost the whole glass.");
+  });
+
+  it("extends only the Done toast with the tail", () => {
+    expect(punchToastText("done", "18:10", false, "0:42 left. Solid day.")).toBe(
+      "Done for today at 18:10 · 0:42 left. Solid day.",
+    );
+    expect(punchToastText("done", "18:10", false)).toBe("Done for today at 18:10");
+    expect(punchToastText("back", "18:10", false, "x")).toBe("Back to work at 18:10");
   });
 });

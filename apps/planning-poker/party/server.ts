@@ -18,6 +18,7 @@ import {
 } from "../src/app/shared/confidence-protocol";
 import { CLOSE_CODES, teamSessionIdOf } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
+import { roomAccess } from "./api/store";
 import { CLIENT_ID_KEY, connectedPlayers } from "./connected-players";
 
 /**
@@ -29,8 +30,10 @@ export const USER_ID_HEADER = "x-pp-user-id";
 /** Connection state key holding the user id the Worker attached at connect (team rooms). */
 export const USER_ID_KEY = "ppUserId";
 
-
 const SNAPSHOT_KEY = "snapshot";
+/** WebSocket readyState values (the same on workerd and in the fakes). */
+const OPEN = 1;
+const CLOSED = 3;
 /** Transaction origin for the server's own writes (so they don't re-trigger evaluation). */
 const SERVER_ORIGIN = "planning-poker-server";
 
@@ -76,28 +79,55 @@ export class PlanningPoker extends YServer<Env> {
     this.queueEvaluate();
   }
 
-  override onConnect(conn: Connection, ctx: ConnectionContext): void {
-    const userId = ctx.request.headers.get(USER_ID_HEADER);
-    if (!userId && teamSessionIdOf(this.name) !== null) {
-      // Defence in depth: the Worker never routes an unauthenticated upgrade to a team room.
-      conn.close(CLOSE_CODES.unauthorized, "Sign in required");
-      return;
-    }
-    if (userId) {
+  /**
+   * Every socket accepted here, by object. partyserver's own list (getConnections) is a Map keyed
+   * by the connection id, which comes from the client's `_pk` query parameter: a second socket
+   * with the same id replaces the first there, and the first stays open unseen. Revocation
+   * (`disconnect`) and counting go through this set instead, so no socket can hide from them.
+   */
+  private readonly sockets = new Set<Connection>();
+
+  override async onConnect(conn: Connection, ctx: ConnectionContext): Promise<void> {
+    this.sockets.add(conn);
+    const sessionId = teamSessionIdOf(this.name);
+    if (sessionId !== null) {
+      const userId = ctx.request.headers.get(USER_ID_HEADER);
+      if (!userId) {
+        // Defence in depth: the Worker never routes an unauthenticated upgrade to a team room.
+        this.refuse(conn, CLOSE_CODES.unauthorized, "Sign in required");
+        return;
+      }
+      // Recorded before the check below, so a `disconnect` that runs meanwhile finds it.
       conn.setState((prev: unknown) => ({
         ...(isRecord(prev) ? prev : {}),
         [USER_ID_KEY]: userId,
       }));
+      // The Worker's gate checked access before routing here, but a close or removal can commit
+      // between that check and this connect, and its `disconnect` RPC may already have run. Check
+      // again now that the socket is registered: either this read sees the change, or the change
+      // came later and its `disconnect` will find this socket. The client can't send anything
+      // until this returns (the 101 response waits for onConnect).
+      const refusal = await this.teamRoomRefusal(sessionId, userId);
+      if (refusal) {
+        this.refuse(conn, refusal.code, refusal.reason);
+        return;
+      }
+      // Closed by `disconnect` while the check ran
+      if (conn.readyState !== OPEN) {
+        this.sockets.delete(conn);
+        return;
+      }
     }
     super.onConnect(conn, ctx);
-    // INVARIANT: send `time` synchronously here, before any `await`. The client treats a server
-    // that hasn't sent `time` by the time it syncs as outdated (RoomService `serverOutdated`), and
-    // its sync completes with our reply to its first sync message. Sending `time` now puts it
-    // ahead of that reply. Pinned by SRV-WIRE-03.
+    // INVARIANT: send `time` before the reply to the client's first sync message. The client
+    // treats a server that hasn't sent `time` by the time it syncs as outdated (RoomService
+    // `serverOutdated`), and its sync completes with our reply to its first sync message. Nothing
+    // may `await` between super.onConnect and this. Pinned by SRV-WIRE-03.
     this.sendTime(conn);
   }
 
   override onClose(conn: Connection, code: number, reason: string, wasClean: boolean): void {
+    this.sockets.delete(conn);
     super.onClose(conn, code, reason, wasClean);
     // y-partyserver only fires an awareness change for the awareness ids it recorded on this
     // connection. A player known through `hello` alone leaves without one, so re-evaluate here.
@@ -174,7 +204,7 @@ export class PlanningPoker extends YServer<Env> {
    */
   disconnect(userId: string | null, code: number, reason: string): number {
     let closed = 0;
-    for (const conn of this.getConnections()) {
+    for (const conn of this.liveSockets()) {
       if (userId !== null && userIdOf(conn) !== userId) continue;
       try {
         conn.close(code, reason);
@@ -189,11 +219,47 @@ export class PlanningPoker extends YServer<Env> {
   /** Distinct signed-in people with an open socket here (several tabs count once). */
   participantCount(): number {
     const users = new Set<string>();
-    for (const conn of this.getConnections()) {
+    for (const conn of this.liveSockets()) {
       const id = userIdOf(conn);
-      if (conn.readyState === 1 /* OPEN */ && id) users.add(id);
+      if (conn.readyState === OPEN && id) users.add(id);
     }
     return users.size;
+  }
+
+  /** Sockets not yet closed (closed ones are dropped from `sockets` on the way). */
+  private liveSockets(): Connection[] {
+    const live: Connection[] = [];
+    for (const conn of this.sockets) {
+      if (conn.readyState === CLOSED) this.sockets.delete(conn);
+      else live.push(conn);
+    }
+    return live;
+  }
+
+  /** Why `userId` may not be in team session `sessionId` right now, per D1 (null: they may). */
+  private async teamRoomRefusal(
+    sessionId: string,
+    userId: string,
+  ): Promise<{ code: number; reason: string } | null> {
+    try {
+      const access = await roomAccess(this.env.DB, sessionId, userId);
+      if (!access?.member) return { code: CLOSE_CODES.removed, reason: "Not in this team" };
+      if (!access.open) return { code: CLOSE_CODES.sessionClosed, reason: "Session closed" };
+      return null;
+    } catch (err) {
+      console.error("room access check failed", err);
+      // 1011: a server error; the client reconnects, through the gate again.
+      return { code: 1011, reason: "Try again" };
+    }
+  }
+
+  private refuse(conn: Connection, code: number, reason: string): void {
+    this.sockets.delete(conn);
+    try {
+      conn.close(code, reason);
+    } catch (err) {
+      console.error("close failed", err);
+    }
   }
 
   // --- Requests ---

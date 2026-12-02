@@ -7,6 +7,18 @@ export const PARTY = "planning-poker";
 /** Anonymous quick rooms: `planning-poker-{code}`, code = 6 of A-Z / 0-9. No sign-in. */
 export const ANONYMOUS_ROOM_PATTERN = /^planning-poker-[A-Z0-9]{6}$/;
 
+/** An anonymous room code: 6 of A-Z / 0-9. The Worker refuses any other room name. */
+export const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
+
+/**
+ * A typed or linked room code as the Worker expects it (trimmed, uppercase), or null when it
+ * can't be one. Hand-typed lowercase links (/room/abc123) keep working.
+ */
+export function normaliseRoomCode(input: string): string | null {
+  const code = input.trim().toUpperCase();
+  return ROOM_CODE_PATTERN.test(code) ? code : null;
+}
+
 /** Ids the Worker generates (teams, sessions): lowercase UUIDs. */
 export const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

@@ -31,7 +31,8 @@ function refuse(status: 401 | 403 | 404, code: string, message: string): Respons
 
 /** The request to route to the room (internal headers stripped or set), or a refusal. */
 export async function gatePartyRequest(request: Request, env: Env): Promise<Request | Response> {
-  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
+  const url = new URL(request.url);
+  const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length !== 3 || parts[0] !== "parties" || parts[1] !== PARTY) {
     return refuse(404, "not_found", "No such room");
   }
@@ -46,7 +47,7 @@ export async function gatePartyRequest(request: Request, env: Env): Promise<Requ
 
   // Cross-site WebSocket hijacking: browsers send Origin on upgrades; it must be ours.
   const origin = request.headers.get("Origin");
-  if (origin && origin !== new URL(request.url).origin) {
+  if (origin && origin !== url.origin) {
     return refuse(403, "forbidden", "Cross-origin request blocked");
   }
 
@@ -61,9 +62,17 @@ export async function gatePartyRequest(request: Request, env: Env): Promise<Requ
   }
 
   const access = await roomAccess(env.DB, sessionId, userId);
-  if (!access || !access.member) return refuse(404, "not_found", "Session not found");
+  if (!access?.member) return refuse(404, "not_found", "Session not found");
   if (!access.open) return refuse(403, "session_closed", "This session is closed");
 
   headers.set(USER_ID_HEADER, userId);
-  return new Request(request, { headers });
+  // partyserver uses the client's `_pk` query parameter as the connection id and keeps
+  // connections in a map by that id, where a second socket with the same id hides the first.
+  // Team rooms get an id only the Worker picks (the client never needs to know it).
+  url.searchParams.set("_pk", crypto.randomUUID());
+  return new Request(url.toString(), {
+    method: request.method,
+    headers,
+    body: request.body,
+  });
 }

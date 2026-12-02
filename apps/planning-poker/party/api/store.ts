@@ -97,9 +97,32 @@ export async function renameTeam(db: D1Database, teamId: string, name: string): 
   await db.prepare("UPDATE teams SET name = ? WHERE id = ?").bind(name, teamId).run();
 }
 
-/** Deletes the team; members, invite and sessions go with it (ON DELETE CASCADE). */
-export async function deleteTeam(db: D1Database, teamId: string): Promise<void> {
-  await db.prepare("DELETE FROM teams WHERE id = ?").bind(teamId).run();
+/**
+ * Deletes the team while `ownerId` is its owner (and, with `onlyIfSoleMember`, its only member),
+ * in one statement, so a concurrent ownership transfer or invite accept can't slip in between a
+ * check and the delete. Members, invite and sessions go with it (ON DELETE CASCADE).
+ * `openSessionIds` are the sessions that were open when it went, read in the same transaction.
+ */
+export async function deleteTeam(
+  db: D1Database,
+  teamId: string,
+  ownerId: string,
+  { onlyIfSoleMember = false }: { onlyIfSoleMember?: boolean } = {},
+): Promise<{ deleted: boolean; openSessionIds: string[] }> {
+  const [open, del] = await db.batch([
+    db.prepare("SELECT id FROM team_sessions WHERE team_id = ? AND closed_at IS NULL").bind(teamId),
+    db
+      .prepare(
+        `DELETE FROM teams WHERE id = ?1
+           AND EXISTS (SELECT 1 FROM team_members
+                       WHERE team_id = ?1 AND user_id = ?2 AND role = 'owner')
+           AND (?3 = 0 OR (SELECT COUNT(*) FROM team_members WHERE team_id = ?1) = 1)`,
+      )
+      .bind(teamId, ownerId, onlyIfSoleMember ? 1 : 0),
+  ]);
+  const deleted = (del?.meta.changes ?? 0) > 0;
+  const ids = ((open?.results ?? []) as { id: string }[]).map((r) => r.id);
+  return { deleted, openSessionIds: deleted ? ids : [] };
 }
 
 export async function members(db: D1Database, teamId: string): Promise<MemberRow[]> {
@@ -133,28 +156,50 @@ export async function memberRole(
   return row?.role ?? null;
 }
 
-/** Adds a member; false when they already were one. */
-export async function addMember(
+/**
+ * Adds `userId` to the team whose current invite has `tokenHash`, in one statement: if the invite
+ * was regenerated or the team deleted meanwhile, nothing is added. True when a row was added
+ * (false: already a member, or the invite no longer leads to `teamId`).
+ */
+export async function addMemberByInvite(
   db: D1Database,
   teamId: string,
+  tokenHash: string,
   userId: string,
   now: number,
 ): Promise<boolean> {
+  // The WHERE clause also keeps SQLite from reading ON CONFLICT as a join constraint.
   const res = await db
     .prepare(
-      `INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)
+      `INSERT INTO team_members (team_id, user_id, role, joined_at)
+       SELECT team_id, ?3, 'member', ?4 FROM team_invites WHERE team_id = ?1 AND token_hash = ?2
        ON CONFLICT (team_id, user_id) DO NOTHING`,
     )
-    .bind(teamId, userId, now)
+    .bind(teamId, tokenHash, userId, now)
     .run();
   return res.meta.changes > 0;
 }
 
-export async function removeMember(db: D1Database, teamId: string, userId: string): Promise<void> {
-  await db
-    .prepare("DELETE FROM team_members WHERE team_id = ? AND user_id = ?")
-    .bind(teamId, userId)
+/**
+ * Removes `userId` while they are a plain member (never the owner: a concurrent ownership
+ * transfer can't make this delete the new owner) and, with `ownerId`, while that user is still
+ * the owner. False when nothing was removed.
+ */
+export async function removeMember(
+  db: D1Database,
+  teamId: string,
+  userId: string,
+  ownerId: string | null = null,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `DELETE FROM team_members WHERE team_id = ?1 AND user_id = ?2 AND role = 'member'
+         AND (?3 IS NULL OR EXISTS (SELECT 1 FROM team_members
+                                    WHERE team_id = ?1 AND user_id = ?3 AND role = 'owner'))`,
+    )
+    .bind(teamId, userId, ownerId)
     .run();
+  return res.meta.changes > 0;
 }
 
 /**

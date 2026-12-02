@@ -1,14 +1,14 @@
 # Yehudar Development work tools
 
-A pnpm monorepo of small work-productivity products. Most share one account
-system; Planning Poker needs no sign-in. Each product is its own Cloudflare
-Worker.
+A pnpm monorepo of small work-productivity products. They share one account
+system (Planning Poker's quick rooms still need no sign-in; its teams do).
+Each product is its own Cloudflare Worker.
 
 | Product                               | What it is                                                 | Domain                               |
 | ------------------------------------- | ---------------------------------------------------------- | ------------------------------------ |
 | [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
 | [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
-| [Planning Poker](apps/planning-poker) | Real-time planning poker rooms (no account needed)         | Worker `planning-poker`              |
+| [Planning Poker](apps/planning-poker) | Real-time planning poker: quick rooms, or team sessions    | `poker.yehudardevelopment.com`       |
 | [Sandglass](apps/sandglass)           | Clock in, count the day down, timesheet filled in          | `sandglass.yehudardevelopment.com`   |
 
 ```
@@ -57,9 +57,10 @@ How it works:
   for one product is useless on another. Session _rows_ are shared, so
   "sign out everywhere" ends sessions in every product.
 - **Product data stays separate.** Each newer product keeps its own data in
-  its own D1 database (Tidemark: `tidemark`) and refers to users by id. SQLite
-  can't enforce a foreign key across databases, so products scope every
-  query by the signed-in user's id and clean up their own rows when asked.
+  its own D1 database (Tidemark: `tidemark`, Sandglass: `sandglass`, Planning
+  Poker: `planning-poker`) and refers to users by id. SQLite can't enforce a
+  foreign key across databases, so products scope every query by the
+  signed-in user's id and clean up their own rows when asked.
 - **Signing up in a second product** with an existing email just signs you in
   to your existing account (its name is kept): sign-in and sign-up are the
   same request, answered the same way whether or not the email has an
@@ -84,7 +85,8 @@ each app's README.
 **Planning Poker is the odd one out:** it's an Angular 22 app on its own
 TypeScript (6.0, which Angular 22 requires; the rest of the repo is on TS 7).
 Biome lints and formats it like every other package. It doesn't use
-`tsconfig.base.json`, the account system or D1.
+`tsconfig.base.json`; its Worker (`party/`) compiles `@workspace/accounts`
+with that TS 6.0, and its own D1 tables are plain SQL rather than Drizzle.
 
 ## Agent skills
 
@@ -99,10 +101,9 @@ docs describe; `skills-lock.json` records their source. After upgrading
 `.github/workflows/ci.yml` runs typecheck, lint, unit + API tests (inside
 workerd with local D1), builds, and Tidemark's and Sandglass's Playwright
 end-to-end tests. On `main` it then deploys each product as its own job:
-apply D1 migrations, create any missing generated secrets, deploy. Planning
-Poker has no D1 database or generated secrets, so its job only builds and
-deploys. A product whose `wrangler.jsonc` still has the all-zero placeholder
-D1 id (Sandglass, until its database is created) is skipped with a notice.
+apply D1 migrations, create any missing generated secrets, deploy. A new
+product whose `wrangler.jsonc` still has the all-zero placeholder D1 id
+(its database isn't created yet) is skipped with a notice.
 
 **Generated secrets** (`scripts/ensure-secrets.ts`): session-signing secrets,
 Tidemark's AI-key encryption key and Tidemark's and Sandglass's Web Push
@@ -119,5 +120,5 @@ To turn deploys on, create the `production` environment under the repo's
 
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN`: "Edit Cloudflare Workers" template plus
-  **Account → D1 → Edit**, and for Tidemark's and Sandglass's custom domains
-  **Zone → DNS → Edit** on `yehudardevelopment.com`.
+  **Account → D1 → Edit**, and for Tidemark's, Sandglass's and Planning
+  Poker's custom domains **Zone → DNS → Edit** on `yehudardevelopment.com`.

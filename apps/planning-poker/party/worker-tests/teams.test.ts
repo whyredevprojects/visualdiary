@@ -11,6 +11,7 @@ import type {
   TeamSessionDetailDto,
   TeamSummaryDto,
 } from "../../src/app/shared/team-api";
+import * as store from "../api/store";
 import { anonymous, signUp, type TestClient } from "./helpers";
 
 async function createTeam(owner: TestClient, name = "Platform"): Promise<CreateTeamResponse> {
@@ -26,12 +27,7 @@ async function createSession(
   teamId: string,
   name = "Sprint 42 refinement",
 ): Promise<TeamSessionDetailDto> {
-  return client.json<TeamSessionDetailDto>(
-    "POST",
-    `/api/teams/${teamId}/sessions`,
-    { name },
-    201,
-  );
+  return client.json<TeamSessionDetailDto>("POST", `/api/teams/${teamId}/sessions`, { name }, 201);
 }
 
 /** A team with an owner, one member and one open session. */
@@ -178,7 +174,12 @@ describe("authorization", () => {
     await owner.error("GET", "/api/teams/not-a-uuid", undefined, 404);
     await owner.error("GET", `/api/teams/${crypto.randomUUID()}`, undefined, 404);
     await owner.error("GET", `/api/teams/${team.id}/sessions/nope`, undefined, 404);
-    await owner.error("GET", `/api/teams/${team.id}/sessions/${crypto.randomUUID()}`, undefined, 404);
+    await owner.error(
+      "GET",
+      `/api/teams/${team.id}/sessions/${crypto.randomUUID()}`,
+      undefined,
+      404,
+    );
   });
 
   it("does not expose a session through another team's path", async () => {
@@ -360,6 +361,22 @@ describe("leaving", () => {
       .first<{ n: number }>();
     expect(row?.n).toBe(0);
   });
+
+  it("the owner can leave after handing over ownership", async () => {
+    const { owner, member, team } = await teamWithMember();
+    await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
+    await owner.json("POST", `/api/teams/${team.id}/leave`, {}, 204);
+    await owner.error("GET", `/api/teams/${team.id}`, undefined, 404);
+    const detail = await member.json<TeamDetailDto>("GET", `/api/teams/${team.id}`);
+    expect(detail.members).toEqual([expect.objectContaining({ userId: member.id, role: "owner" })]);
+  });
+
+  it("someone who left can come back through the invite link", async () => {
+    const { member, team, invite } = await teamWithMember();
+    await member.json("POST", `/api/teams/${team.id}/leave`, {}, 204);
+    expect(await join(member, invite.token)).toEqual({ teamId: team.id, joined: true });
+    expect((await member.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).role).toBe("member");
+  });
 });
 
 describe("team sessions", () => {
@@ -437,5 +454,97 @@ describe("team sessions", () => {
       { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
     );
     expect(res.status).toBe(403);
+  });
+});
+
+/*
+ * Races between two requests. A route reads the caller's role first and writes afterwards; the
+ * writes (the store functions below) must hold on their own when another request commits in
+ * between. Each test makes the other request's change first, then runs the write the stale
+ * request would run.
+ */
+describe("concurrent changes", () => {
+  const hashOf = async (token: string): Promise<string> => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  };
+  const roleOf = (teamId: string, userId: string) => store.memberRole(env.DB, teamId, userId);
+
+  it("a leave that read 'member' doesn't remove someone who just became owner", async () => {
+    const { owner, member, team } = await teamWithMember();
+    await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
+    // The member's leave request, which saw role = member before the transfer:
+    expect(await store.removeMember(env.DB, team.id, member.id)).toBe(false);
+    expect(await roleOf(team.id, member.id)).toBe("owner");
+    // Their leave now, with the new role, is refused like any owner's
+    await member.error("POST", `/api/teams/${team.id}/leave`, {}, 409);
+  });
+
+  it("an owner's removal doesn't remove the member they just made owner", async () => {
+    const { owner, member, team } = await teamWithMember();
+    await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
+    // The removal from another tab, which saw the caller as owner and the target as member:
+    expect(await store.removeMember(env.DB, team.id, member.id, owner.id)).toBe(false);
+    expect(await roleOf(team.id, member.id)).toBe("owner");
+    expect(await roleOf(team.id, owner.id)).toBe("member");
+  });
+
+  it("an owner's removal of a member needs them to still be owner", async () => {
+    const { owner, member, team, invite } = await teamWithMember();
+    const third = await signUp();
+    await join(third, invite.token);
+    await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
+    expect(await store.removeMember(env.DB, team.id, third.id, owner.id)).toBe(false);
+    expect(await roleOf(team.id, third.id)).toBe("member");
+    expect(await store.removeMember(env.DB, team.id, third.id, member.id)).toBe(true);
+  });
+
+  it("the last owner's leave doesn't delete a team someone just joined", async () => {
+    const owner = await signUp();
+    const { team, invite } = await createTeam(owner);
+    const { session } = await createSession(owner, team.id);
+    // The owner's leave saw one member; then someone accepts the invite:
+    const late = await signUp();
+    expect(await join(late, invite.token)).toEqual({ teamId: team.id, joined: true });
+    expect(await store.deleteTeam(env.DB, team.id, owner.id, { onlyIfSoleMember: true })).toEqual({
+      deleted: false,
+      openSessionIds: [],
+    });
+    expect((await late.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).role).toBe("member");
+    // Alone, it goes, and reports the sessions that were open
+    await owner.json("DELETE", `/api/teams/${team.id}/members/${late.id}`, undefined, 204);
+    expect(await store.deleteTeam(env.DB, team.id, owner.id, { onlyIfSoleMember: true })).toEqual({
+      deleted: true,
+      openSessionIds: [session.id],
+    });
+  });
+
+  it("deleting needs the caller to still be owner", async () => {
+    const { owner, member, team } = await teamWithMember();
+    await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
+    expect((await store.deleteTeam(env.DB, team.id, owner.id)).deleted).toBe(false);
+    await member.json("GET", `/api/teams/${team.id}`);
+  });
+
+  it("accepting an invite whose team was just deleted adds nothing and doesn't throw", async () => {
+    const owner = await signUp();
+    const { team, invite } = await createTeam(owner);
+    const hash = await hashOf(invite.token);
+    // The accept found the team by its invite; then the owner deleted it:
+    await owner.json("DELETE", `/api/teams/${team.id}`, undefined, 204);
+    const late = await signUp();
+    expect(await store.addMemberByInvite(env.DB, team.id, hash, late.id, Date.now())).toBe(false);
+    expect(await roleOf(team.id, late.id)).toBeNull();
+    await late.error("POST", "/api/invites/accept", { token: invite.token }, 404);
+  });
+
+  it("accepting an invite that was just regenerated adds nothing", async () => {
+    const owner = await signUp();
+    const { team, invite } = await createTeam(owner);
+    const hash = await hashOf(invite.token);
+    await owner.json<InviteDto>("POST", `/api/teams/${team.id}/invite`, {}, 201);
+    const late = await signUp();
+    expect(await store.addMemberByInvite(env.DB, team.id, hash, late.id, Date.now())).toBe(false);
+    expect(await roleOf(team.id, late.id)).toBeNull();
   });
 });

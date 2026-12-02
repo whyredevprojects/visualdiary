@@ -4,6 +4,7 @@ import {
   CUSTOM_ELEMENTS_SCHEMA,
   computed,
   inject,
+  input,
 } from "@angular/core";
 import { RoomService } from "../../services/room.service";
 
@@ -13,10 +14,10 @@ import { RoomService } from "../../services/room.service";
   template: `
     <div class="wa-flank">
       <div class="wa-stack wa-gap-3xs">
-        <h1>Planning Poker</h1>
+        <h1>{{ heading() }}</h1>
         <button class="session-code-btn" (click)="copyLink()" title="Click to copy link">
           <wa-icon name="link"></wa-icon>
-          Session: {{ roomCode() }}
+          Session: {{ label() }}
           @if (showCopied) {
             <wa-badge variant="success" appearance="filled" pill>Copied!</wa-badge>
           }
@@ -65,10 +66,15 @@ export class SessionHeaderComponent {
   room = inject(RoomService);
   showCopied = false;
 
+  readonly heading = input("Planning Poker");
+  /** Shown on the copy-link button; defaults to the room code (the URL's last segment). */
+  readonly sessionLabel = input<string | null>(null);
+
   roomCode = computed(() => {
     const url = window.location.pathname;
     return url.split("/").pop() ?? "";
   });
+  readonly label = computed(() => this.sessionLabel() ?? this.roomCode());
 
   copyLink(): void {
     navigator.clipboard.writeText(window.location.href);

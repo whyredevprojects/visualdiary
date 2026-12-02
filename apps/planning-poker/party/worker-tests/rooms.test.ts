@@ -55,6 +55,22 @@ describe("anonymous code rooms", () => {
     accept(res).ws.close();
   });
 
+  it("don't expose the Worker-only room methods over HTTP", async () => {
+    const room = "planning-poker-RPC001";
+    const socket = accept(await anonymous().connect(room));
+    for (const path of ["", "/disconnect", "/participantCount"]) {
+      const res = await dispatch(
+        new Request(`${ORIGIN}/parties/planning-poker/${room}${path}`, {
+          method: "POST",
+          body: JSON.stringify([null, 4410, "closed"]),
+        }),
+      );
+      expect(res.status, path).not.toBe(200);
+    }
+    expect(await closedWithin(socket, 100)).toBe("open");
+    socket.ws.close();
+  });
+
   it("ignore a user id header sent by the client", async () => {
     const room = "planning-poker-FORGE1";
     const socket = accept(await anonymous().connect(room, { [USER_ID_HEADER]: "someone" }));
@@ -195,6 +211,101 @@ describe("team session rooms", () => {
     const event = await closedWithin(socket);
     expect(event).not.toBe("open");
     if (event !== "open") expect(event.code).toBe(CLOSE_CODES.removed);
+  });
+
+  it("the last member leaving deletes the team, disconnecting its rooms", async () => {
+    const owner = await signUp("Solo Owner");
+    const { team } = await owner.json<CreateTeamResponse>(
+      "POST",
+      "/api/teams",
+      { name: "Solo" },
+      201,
+    );
+    const { session } = await owner.json<TeamSessionDetailDto>(
+      "POST",
+      `/api/teams/${team.id}/sessions`,
+      { name: "Alone" },
+      201,
+    );
+    const a = accept(await owner.connect(session.roomName));
+    const b = accept(await owner.connect(session.roomName)); // a second tab
+    await owner.json("POST", `/api/teams/${team.id}/leave`, {}, 204);
+    for (const s of [a, b]) {
+      const event = await closedWithin(s);
+      expect(event).not.toBe("open");
+      if (event !== "open") expect(event.code).toBe(CLOSE_CODES.sessionClosed);
+    }
+    expect((await owner.connect(session.roomName)).status).toBe(404);
+  });
+
+  // partyserver keys connections by the client's `_pk`; a reused id must not hide a socket.
+  it("removing a member closes all their sockets, even ones sharing a connection id", async () => {
+    const { owner, member, teamId, room } = await setup();
+    const first = accept(await member.connect(`${room}?_pk=same`));
+    const second = accept(await member.connect(`${room}?_pk=same`));
+    const ownerSocket = accept(await owner.connect(`${room}?_pk=same`));
+    expect(await roomStub(room).participantCount()).toBe(2);
+    await owner.json("DELETE", `/api/teams/${teamId}/members/${member.id}`, undefined, 204);
+    for (const s of [first, second]) {
+      const event = await closedWithin(s);
+      expect(event).not.toBe("open");
+      if (event !== "open") expect(event.code).toBe(CLOSE_CODES.removed);
+    }
+    expect(await closedWithin(ownerSocket, 100)).toBe("open");
+    ownerSocket.ws.close();
+  });
+
+  it("closing a session closes every socket, even ones sharing a connection id", async () => {
+    const { owner, member, teamId, session, room } = await setup();
+    const sockets = [
+      accept(await member.connect(`${room}?_pk=dup`)),
+      accept(await member.connect(`${room}?_pk=dup`)),
+      accept(await owner.connect(`${room}?_pk=dup`)),
+    ];
+    await close(owner, teamId, session.id);
+    for (const s of sockets) {
+      const event = await closedWithin(s);
+      expect(event).not.toBe("open");
+      if (event !== "open") expect(event.code).toBe(CLOSE_CODES.sessionClosed);
+    }
+  });
+
+  // An upgrade that passed the gate just before a close/removal committed reaches the room after
+  // the disconnect RPC ran. Simulated by going to the room directly, as the Worker would.
+  describe("an upgrade that passed the gate before access was taken away", () => {
+    const pastGate = (room: string, userId: string) =>
+      roomStub(room).fetch(
+        new Request(`${ORIGIN}/parties/planning-poker/${room}`, {
+          headers: { Upgrade: "websocket", [USER_ID_HEADER]: userId },
+        }),
+      );
+
+    it("is refused by the room once the session is closed", async () => {
+      const { member, teamId, session, room } = await setup();
+      await close(member, teamId, session.id);
+      const socket = accept(await pastGate(room, member.id));
+      const event = await closedWithin(socket);
+      expect(event).not.toBe("open");
+      if (event !== "open") expect(event.code).toBe(CLOSE_CODES.sessionClosed);
+      expect(await roomStub(room).participantCount()).toBe(0);
+    });
+
+    it("is refused by the room once the member is removed", async () => {
+      const { owner, member, teamId, room } = await setup();
+      await owner.json("DELETE", `/api/teams/${teamId}/members/${member.id}`, undefined, 204);
+      const socket = accept(await pastGate(room, member.id));
+      const event = await closedWithin(socket);
+      expect(event).not.toBe("open");
+      if (event !== "open") expect(event.code).toBe(CLOSE_CODES.removed);
+    });
+
+    it("is let in while access holds", async () => {
+      const { member, room } = await setup();
+      const socket = accept(await pastGate(room, member.id));
+      expect(await closedWithin(socket, 100)).toBe("open");
+      expect(await roomStub(room).participantCount()).toBe(1);
+      socket.ws.close();
+    });
   });
 
   it("deleting the team disconnects everyone and keeps them out", async () => {

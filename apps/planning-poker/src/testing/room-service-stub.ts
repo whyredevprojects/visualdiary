@@ -5,6 +5,7 @@ import type {
   CheckPhase,
   HistoryEntry,
   Player,
+  RoomEnd,
   RoomMode,
 } from "../app/services/room.service";
 
@@ -39,7 +40,11 @@ export function createRoomServiceStub() {
     skipNotice: signal<string | null>(null),
     joinedMidCheck: signal(false),
     amConfident: signal(false),
+    onlineCount: signal(0),
+    ended: signal<RoomEnd | null>(null),
+    failedAttempts: signal(0),
     connect: vi.fn<(code: string, name: string) => void>(),
+    connectTo: vi.fn<(roomName: string, name: string, stateKey?: string) => void>(),
     disconnect: vi.fn<() => void>(),
     revealVotes: vi.fn<() => void>(),
     resetRound: vi.fn<() => void>(),

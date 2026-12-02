@@ -17,6 +17,7 @@ import {
   parseServerMessage,
   type RoomMode,
 } from "../shared/confidence-protocol";
+import { anonymousRoomName, CLOSE_CODES, PARTY } from "../shared/team-api";
 import {
   confidencePlayers,
   confidentIdsForRound,
@@ -33,9 +34,25 @@ export interface ProviderLike {
   on(event: "status", cb: (e: { status: string }) => void): void;
   on(event: "synced", cb: (synced: boolean) => void): void;
   on(event: "custom-message", cb: (raw: string) => void): void;
+  /** Every WebSocket close, before the provider schedules a reconnect. */
+  on(event: "connection-close", cb: (e: CloseEvent | null) => void): void;
   sendMessage(msg: string): void;
+  /** Closes the socket and stops reconnecting (the doc and awareness stay). */
+  disconnect(): void;
   destroy(): void;
 }
+
+/**
+ * Why the server ended this client's connection for good (team rooms only): the session was
+ * closed or its team deleted, the user left or was removed, or no signed-in user reached it.
+ */
+export type RoomEnd = "closed" | "removed" | "unauthorized";
+
+const END_BY_CLOSE_CODE: ReadonlyMap<number, RoomEnd> = new Map([
+  [CLOSE_CODES.sessionClosed, "closed"],
+  [CLOSE_CODES.removed, "removed"],
+  [CLOSE_CODES.unauthorized, "unauthorized"],
+]);
 
 export type YProviderFactory = (
   host: string,
@@ -144,6 +161,14 @@ export class RoomService {
   /** Confidence-check requests (mode / start / cancel / skip / next) can take effect. */
   readonly canRequestChecks = computed(() => this.connected() && this.serverReady());
   readonly isObserver = signal(false);
+  /** Set when the server closed the connection for good; no reconnect is attempted then. */
+  readonly ended = signal<RoomEnd | null>(null);
+  /**
+   * Closes since the last successful connection (other than an end). A team room's upgrade
+   * refused by the Worker (closed session, no access) shows up only as these, so the team room
+   * page asks the API why once they pile up.
+   */
+  readonly failedAttempts = signal(0);
 
   readonly resolvedHistory = computed(() =>
     resolveHistory(
@@ -153,41 +178,61 @@ export class RoomService {
     ),
   );
 
+  /** Joins an anonymous quick room by its 6-character code. */
   connect(roomCode: string, playerName: string): void {
+    this.connectTo(anonymousRoomName(roomCode), playerName, roomCode);
+  }
+
+  /**
+   * Joins a room by its full name (a team session's `t-{id}`). `stateKey` names the room in
+   * this tab's stored state (defaults to the room name).
+   */
+  connectTo(roomName: string, playerName: string, stateKey: string = roomName): void {
     this.disconnect();
 
     this.doc = new Y.Doc();
     const peerId = this.getOrCreatePeerId();
     this.myPeerId.set(peerId);
-    this.roomCode = roomCode;
+    this.roomCode = stateKey;
     let synced = false;
 
     // `party` is the kebab-cased Durable Object binding name in wrangler.jsonc
-    this.provider = this.createProvider(
-      environment.partyHost,
-      `planning-poker-${roomCode}`,
-      this.doc,
-      { party: "planning-poker" },
-    );
-    this.provider.on("status", ({ status }: { status: string }) => {
+    const provider = this.createProvider(environment.partyHost, roomName, this.doc, {
+      party: PARTY,
+    });
+    this.provider = provider;
+    provider.on("status", ({ status }: { status: string }) => {
       this.connected.set(status === "connected");
       if (status === "connected" && this.doc) {
+        this.failedAttempts.set(0);
         this.send({ type: "hello", clientId: this.doc.clientID });
       }
     });
-    this.provider.on("synced", (isSynced: boolean) => {
+    provider.on("connection-close", (event) => {
+      if (this.provider !== provider) return;
+      const end = event ? END_BY_CLOSE_CODE.get(event.code) : undefined;
+      if (end) {
+        // The server refuses this client from now on: stop the provider's reconnect loop
+        provider.disconnect();
+        this.connected.set(false);
+        this.ended.set(end);
+      } else {
+        this.failedAttempts.update((n) => n + 1);
+      }
+    });
+    provider.on("synced", (isSynced: boolean) => {
       // A current server sends `time` on connect, ahead of the sync reply
       if (isSynced) this.serverOutdated.set(!this.serverReady());
       if (!isSynced || synced) return;
       synced = true;
       initSession();
     });
-    this.provider.on("custom-message", (raw: string) => this.onServerMessage(raw));
+    provider.on("custom-message", (raw: string) => this.onServerMessage(raw));
 
     // Set awareness
     const savedObserver = localStorage.getItem("pp-observer") === "true";
     this.isObserver.set(savedObserver);
-    this.provider.awareness.setLocalState({
+    provider.awareness.setLocalState({
       name: playerName,
       peerId,
       observer: savedObserver || undefined,
@@ -277,7 +322,7 @@ export class RoomService {
     syncHistory();
 
     // Observe awareness for players
-    const awareness = this.provider.awareness;
+    const awareness = provider.awareness;
     const syncPlayers = () => {
       const states = awareness.getStates();
       const playerList: Player[] = [];
@@ -308,6 +353,8 @@ export class RoomService {
       this.doc = null;
     }
     this.connected.set(false);
+    this.ended.set(null);
+    this.failedAttempts.set(0);
     this.serverReady.set(false);
     this.serverOutdated.set(false);
     this.isObserver.set(false);

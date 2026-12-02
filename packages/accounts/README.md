@@ -17,6 +17,12 @@ README's "One account, every product" for the design.
 - `@workspace/accounts/client`: `createAccountsClient()` (better-auth's
   browser client with the magic-link and email-OTP plugins),
   `signInCodeErrorMessage()` and `safeNext()` for post-sign-in redirects.
+  That entry builds better-auth's React client; apps on another framework
+  (Planning Poker's Angular app) use `@workspace/accounts/client/vanilla`
+  (the same client from `better-auth/client`, same helpers), and
+  `@workspace/accounts/client/core` has just the helpers (sign-in link and
+  pending-sign-in handling, error messages, `safeNext()`) without
+  better-auth, for code that must stay out of the initial bundle.
 
 How sign-in works:
 

@@ -137,7 +137,9 @@ async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<
   ]);
   const ids = [
     ...memberRows.map((m) => m.user_id),
-    ...[...open, ...closed].flatMap((s) => (s.closed_by ? [s.created_by, s.closed_by] : [s.created_by])),
+    ...[...open, ...closed].flatMap((s) =>
+      s.closed_by ? [s.created_by, s.closed_by] : [s.created_by],
+    ),
   ];
   const [names, counts] = await Promise.all([
     store.userNames(ACCOUNTS_DB, ids),
@@ -186,15 +188,23 @@ async function sessionAccess(c: Ctx) {
   return { team, role, row };
 }
 
-/** Deletes a team and closes its open sessions' sockets. */
-async function deleteTeamAndCloseRooms(c: Ctx, teamId: string): Promise<void> {
-  const open = await store.openSessions(c.env.DB, teamId);
-  await store.deleteTeam(c.env.DB, teamId);
-  await disconnectRooms(
-    c.env,
-    open.map((s) => s.id),
-    null,
+/**
+ * Deletes the team (while the caller is its owner; with `onlyIfSoleMember`, while they are its
+ * only member) and closes its open sessions' sockets. False when the condition no longer held.
+ */
+async function deleteTeamAndCloseRooms(
+  c: Ctx,
+  teamId: string,
+  options: { onlyIfSoleMember?: boolean } = {},
+): Promise<boolean> {
+  const { deleted, openSessionIds } = await store.deleteTeam(
+    c.env.DB,
+    teamId,
+    c.var.user.id,
+    options,
   );
+  if (deleted) await disconnectRooms(c.env, openSessionIds, null);
+  return deleted;
 }
 
 /** Closes `userId`'s sockets in the team's open sessions (after they left or were removed). */
@@ -254,7 +264,11 @@ export const teamRoutes = new Hono<AppEnv>()
   })
   .delete("/:teamId", async (c) => {
     const team = await ownerAccess(c);
-    await deleteTeamAndCloseRooms(c, team.id);
+    if (!(await deleteTeamAndCloseRooms(c, team.id))) {
+      // Ownership moved (or the team went) since the check above
+      await ownerAccess(c);
+      throw conflict("The team changed. Reload and try again");
+    }
     return c.body(null, 204);
   })
   // Invite link: owner only. The token is returned here and nowhere else.
@@ -274,14 +288,19 @@ export const teamRoutes = new Hono<AppEnv>()
     const { team, role } = await teamAccess(c);
     const userId = c.var.user.id;
     if (role === "owner") {
-      if ((await store.memberCount(c.env.DB, team.id)) > 1) {
-        throw conflict("Make someone else the owner before leaving the team");
+      // The last member leaving: the team goes. Conditional on still being the only member, so
+      // someone accepting the invite meanwhile isn't joined to a team that is then deleted.
+      if (await deleteTeamAndCloseRooms(c, team.id, { onlyIfSoleMember: true })) {
+        return c.body(null, 204);
       }
-      // The last member leaving: the team goes.
-      await deleteTeamAndCloseRooms(c, team.id);
-      return c.body(null, 204);
+      throw conflict("Make someone else the owner before leaving the team");
     }
-    await store.removeMember(c.env.DB, team.id, userId);
+    // Only while still a plain member: an ownership transfer to them may have just committed.
+    if (!(await store.removeMember(c.env.DB, team.id, userId))) {
+      const now = await store.memberRole(c.env.DB, team.id, userId);
+      if (now === null) throw notFound("Team");
+      throw conflict("Make someone else the owner before leaving the team");
+    }
     await disconnectMember(c, team.id, userId);
     return c.body(null, 204);
   })
@@ -289,8 +308,13 @@ export const teamRoutes = new Hono<AppEnv>()
     const team = await ownerAccess(c);
     const userId = idParam(c, "userId", "Member");
     if (userId === c.var.user.id) throw badRequest("Use leave to remove yourself");
-    if (!(await store.memberRole(c.env.DB, team.id, userId))) throw notFound("Member");
-    await store.removeMember(c.env.DB, team.id, userId);
+    // Only a plain member, and only while the caller is still the owner.
+    if (!(await store.removeMember(c.env.DB, team.id, userId, c.var.user.id))) {
+      await ownerAccess(c);
+      const role = await store.memberRole(c.env.DB, team.id, userId);
+      if (role === null) throw notFound("Member");
+      throw conflict("That member is the owner now");
+    }
     await disconnectMember(c, team.id, userId);
     return c.body(null, 204);
   })
@@ -327,10 +351,12 @@ export const teamRoutes = new Hono<AppEnv>()
     const { team, role, row } = await sessionAccess(c);
     const now = Date.now();
     if (await store.closeSession(c.env.DB, row.id, c.var.user.id, now)) {
-      await disconnectRooms(c.env, [row.id], null);
       row.closed_at = now;
       row.closed_by = c.var.user.id;
     }
+    // Closed now, by this request or an earlier one: disconnect either way, so pressing Close
+    // again is a retry if a room didn't answer the first time.
+    await disconnectRooms(c.env, [row.id], null);
     return c.json<TeamSessionDetailDto>(await sessionDetail(c, team, role, row));
   })
   .post("/:teamId/sessions/:sessionId/reopen", async (c) => {
@@ -366,6 +392,11 @@ export const inviteRoutes = new Hono<AppEnv>()
     const hash = await sha256Hex(tokenField(await jsonBody(c)));
     const team = await store.teamByInviteHash(c.env.DB, hash);
     if (!team) throw notFound("Invite");
-    const joined = await store.addMember(c.env.DB, team.id, c.var.user.id, Date.now());
-    return c.json<JoinTeamResponse>({ teamId: team.id, joined });
+    const userId = c.var.user.id;
+    // Inserted only while the invite still leads to this team (not regenerated, team not deleted)
+    if (await store.addMemberByInvite(c.env.DB, team.id, hash, userId, Date.now())) {
+      return c.json<JoinTeamResponse>({ teamId: team.id, joined: true });
+    }
+    if ((await store.memberRole(c.env.DB, team.id, userId)) === null) throw notFound("Invite");
+    return c.json<JoinTeamResponse>({ teamId: team.id, joined: false });
   });

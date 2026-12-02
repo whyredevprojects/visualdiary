@@ -26,6 +26,28 @@ export { expect };
 /** Matches playwright.config.ts (timezoneId). */
 export const TIME_ZONE = "Europe/Amsterdam";
 
+/** The hour of the day now in TIME_ZONE, 0-23. */
+export function hourNow(): number {
+  const hour = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date());
+  return Number(hour);
+}
+
+/**
+ * The same day every weekday, starting `hoursAgo` whole hours before the
+ * current hour, so a spec reads the same whatever the time it runs.
+ * Done for today asks "Leaving early?" only before the scheduled end.
+ */
+export function everyDayFrom(hoursAgo: number, targetMinutes: number): UpdateSettingsInput {
+  const start = `${String((hourNow() - hoursAgo + 24) % 24).padStart(2, "0")}:00`;
+  return {
+    schedule: Array.from({ length: 7 }, () => ({ targetMinutes, start })),
+  } as unknown as UpdateSettingsInput;
+}
+
 /** A random private client IP; collisions within a minute are vanishingly rare. */
 function randomIp(): string {
   const byte = () => Math.floor(Math.random() * 254) + 1;

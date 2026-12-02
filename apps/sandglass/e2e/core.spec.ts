@@ -11,6 +11,7 @@ import { payPeriodContaining } from "../src/shared/domain";
 import type { UpdateSettingsInput } from "../src/shared/schemas/settings";
 import {
   api,
+  everyDayFrom,
   expect,
   getMe,
   latestEmail,
@@ -20,11 +21,11 @@ import {
   test,
 } from "./helpers";
 
-/** Nine hours every day, so the path reads the same on any weekday. */
-const EVERY_DAY = {
-  timeZone: TIME_ZONE,
-  schedule: Array.from({ length: 7 }, () => ({ targetMinutes: 540, start: "09:00" })),
-} as unknown as UpdateSettingsInput;
+/**
+ * Nine hours every day from this hour, so the path reads the same on any
+ * weekday and Done for today still leaves early.
+ */
+const EVERY_DAY = { timeZone: TIME_ZONE, ...everyDayFrom(0, 540) } as UpdateSettingsInput;
 
 async function today(page: import("@playwright/test").Page): Promise<WorkDayDto> {
   const now = await api<NowDto>(page.request, "GET", "/now");

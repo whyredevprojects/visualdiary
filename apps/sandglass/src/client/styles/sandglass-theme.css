@@ -227,7 +227,7 @@
     --wa-form-control-border-color: var(--wa-color-neutral-50);
 
     /* ---- App-level tokens (extensions; Web Awesome has no word for these) ---- */
-    --sg-heat: 0; /* 0..1, set inline by the countdown from credited / target */
+    --sg-charge: 1; /* 0..1, hours in hand / target, set inline by the hero */
     --sg-font-display-width: 66; /* font-variation-settings "wdth" for hero digits */
     --sg-font-heading-width: 85;
     --sg-digit-size: clamp(3.5rem, 19vw, 6.5rem);
@@ -240,6 +240,8 @@
     --sg-ease-strike: cubic-bezier(0.3, 1.6, 0.5, 1); /* overshoot: zero moment only */
     --sg-strike: 1200ms; /* total length of the zero celebration */
     --sg-breathe: 2400ms; /* last-30-minutes glow cycle */
+    --sg-pulse: 1800ms; /* leading-edge pulse */
+    --sg-ignite: 600ms; /* glow swell on entering working */
   }
 
   /* ---------------------------------------------------------------------------
@@ -273,6 +275,7 @@
     --wa-color-danger-on-loud: var(--wa-color-danger-05);
     --wa-color-danger-border-loud: var(--wa-color-danger-50);
 
+    --sg-ring-spent: var(--wa-color-brand-90);
     --sg-over: var(--wa-color-blue-40); /* overtime text and bars */
     --sg-over-fill: var(--wa-color-blue-50);
     --sg-work: var(--wa-color-brand-50); /* timeline and chart fill for credited time */
@@ -321,6 +324,7 @@
     --wa-color-danger-on-loud: var(--wa-color-danger-05);
     --wa-color-danger-border-loud: var(--wa-color-danger-80);
 
+    --sg-ring-spent: var(--wa-color-brand-20);
     --sg-over: var(--wa-color-blue-80);
     --sg-over-fill: var(--wa-color-blue-70);
     --sg-work: var(--wa-color-brand-60);
@@ -337,25 +341,29 @@
   }
 
   /* ---------------------------------------------------------------------------
-     4. Heat: the hero is always dark, in both schemes (class="sg-hero wa-dark").
-     The Now slice sets --sg-heat (credited / target, 0..1) and data-state on it:
-     working | lunch | away | final (last 30 min) | over.
+     4. Hours in hand: the hero is always dark, in both schemes
+     (class="sg-hero wa-dark"). The Now slice sets --sg-charge (remaining /
+     target, 0..1) and data-state on it:
+     ready | working | lunch | away | final (last 30 min) | over.
+     The ring is the stock; the track behind it is what has been spent.
      --------------------------------------------------------------------------- */
   .sg-hero {
-    --sg-ring-color: color-mix(
-      in oklch,
-      var(--wa-color-brand-50),
-      var(--wa-color-brand-60) calc(var(--sg-heat) * 100%)
-    );
-    --sg-ring-track: var(--wa-color-neutral-20);
-    --sg-glow: 0 0 calc(var(--sg-heat) * var(--wa-space-l))
-      color-mix(in oklab, var(--sg-ring-color) 55%, transparent);
+    --sg-ring-color: var(--wa-color-brand-60);
+    --sg-ring-track: var(--sg-ring-spent);
+    --sg-ring-edge: var(--wa-color-yellow-90);
+    --sg-glow: 0 0 var(--wa-space-m) color-mix(in oklab, var(--sg-ring-color) 55%, transparent);
+  }
+  .sg-hero[data-state="ready"] {
+    --sg-ring-color: var(--wa-color-brand-50);
+    --sg-glow: none;
   }
   .sg-hero[data-state="final"] {
     --sg-ring-color: var(--wa-color-yellow-80);
+    --sg-ring-edge: var(--wa-color-neutral-95);
   }
   .sg-hero[data-state="away"] {
     --sg-ring-color: var(--wa-color-neutral-60);
+    --sg-ring-track: var(--wa-color-neutral-20);
     --sg-glow: none;
   }
   .sg-hero[data-state="lunch"] {
@@ -376,6 +384,8 @@
       --wa-button-transform-active: none;
       --sg-strike: 0ms;
       --sg-breathe: 0ms;
+      --sg-pulse: 0ms;
+      --sg-ignite: 0ms;
     }
   }
 }

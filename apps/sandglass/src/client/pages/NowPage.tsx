@@ -437,8 +437,8 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
 }
 
 function announce(t: DayTotals, hero: string): string {
-  if (hero === "over" && t.state === "working") return "Target reached. Overtime started.";
-  if (hero === "final") return "30 minutes left.";
+  if (hero === "over" && t.state === "working") return "Full day spent. Extra time started.";
+  if (hero === "final") return "Last 30 minutes in hand.";
   switch (t.state) {
     case "working":
       return "Clocked in.";
@@ -447,7 +447,7 @@ function announce(t: DayTotals, hero: string): string {
     case "away":
       return "Stepped out.";
     case "done":
-      return "Done for today.";
+      return "Wrapped for today.";
     default:
       return "";
   }

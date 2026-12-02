@@ -2,9 +2,11 @@
 
 _A quiet moment at each end of the working day._
 
-Tidemark is a private work journal with a fixed shape: a short look back and
+Tidemark is a private work journal with a simple shape: a short look back and
 one intention each morning and evening, plus a wider review every week and
-month. Gentle browser notifications nudge you at the times you choose, and an
+month. You choose which of these are part of your routine; the others stay a
+quiet link away and are never pushed at you. Gentle browser notifications
+nudge you about your routine at the times you choose, and an
 optional AI coach (on your own Anthropic key) adds a margin note: a pattern it
 noticed, one good question, a small experiment to try, or a suggestion to
 talk something through with your manager.
@@ -43,7 +45,9 @@ account as Sprint Diary.
   `src/worker/coach/models.ts`.
 - **When it runs:** after you save a morning or evening entry, and when you
   open a weekly or monthly review (each switchable). Nothing is generated in
-  the background, so you never pay for text nobody reads.
+  the background, so you never pay for text nobody reads. A reflection you've
+  taken out of your routine is coached the same way when you do write it, and
+  the coach is told it's optional, so it never reads its absence as a gap.
 - **Guard rails:** structured outputs validated and normalised server-side,
   a monthly spend ceiling, per-user rate limits, a safety level on every
   output (at "crisis" the app shows its own support card instead of

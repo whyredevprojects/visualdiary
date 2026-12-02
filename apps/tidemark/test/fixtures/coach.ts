@@ -1,5 +1,5 @@
 /**
- * Ideal outputs from docs/tidemark/ai-coaching.md §9 (fixtures 1–5), used
+ * Ideal outputs from docs/tidemark/ai-coaching.md §9 (fixtures 1–7), used
  * by the fake model in API tests and by the normaliser tests.
  */
 
@@ -180,4 +180,83 @@ export const FIXTURE_6_EVENING: EveningNote = {
   experiment: null,
   talkTo: null,
   safety: { level: "none", note: null },
+};
+
+/**
+ * Fixture 7 (§9): a weekly synthesis for someone whose evening reflection is
+ * optional (`<optional_reflections>evening</optional_reflections>`). Five
+ * mornings, no evenings, a jotting on the 25th. The synthesis judges the
+ * experiment from what the mornings and jottings say, and never mentions
+ * missing evenings, sparse check-ins or how regularly they write.
+ */
+export const FIXTURE_7_MORNINGS = [
+  {
+    date: "2026-11-23",
+    wentWell: "Finished the billing migration notes on Friday.",
+    didntGo: "Review queue sat untouched all Friday, three PRs waiting.",
+    doDifferently: "Review queue before stand-up.",
+  },
+  {
+    date: "2026-11-24",
+    wentWell: "Cleared the review queue before stand-up yesterday, all three PRs.",
+    didntGo: "Planning ran over by half an hour.",
+    doDifferently: "Review queue before stand-up again.",
+  },
+  {
+    date: "2026-11-25",
+    wentWell: "Two reviews done first thing yesterday, Sam merged before lunch.",
+    didntGo: "Got paged late, slept badly.",
+    doDifferently: "Hand the pager over cleanly at noon.",
+  },
+  {
+    date: "2026-11-26",
+    wentWell: "Pager handover went fine.",
+    didntGo: "On-call ate the whole of yesterday morning, queue untouched.",
+    doDifferently: "Back to the review queue before stand-up.",
+  },
+  {
+    date: "2026-11-27",
+    wentWell: "Queue cleared first thing yesterday, then a long focus block.",
+    didntGo: "Nothing much.",
+    doDifferently: "Keep the queue first on Monday too.",
+  },
+] as const;
+
+export const FIXTURE_7_JOTTING = {
+  date: "2026-11-25",
+  time: "11:20",
+  text: "queue untouched, on-call all morning",
+} as const;
+
+export const FIXTURE_7_WEEKLY: WeeklySynthesis = {
+  headline:
+    "The review queue got cleared on the mornings it came first, and on-call took the one in between.",
+  wins: [
+    "Clearing the review queue before stand-up on the 24th and 26th, the two mornings you started with it.",
+  ],
+  patterns: [],
+  experimentReviews: [
+    {
+      experimentId: "x2",
+      verdict: "keep",
+      note: "Your mornings say the queue came first on the 24th and 26th; on-call took the 25th. Too early to call it a habit, worth keeping.",
+      adjustedPlan: null,
+    },
+  ],
+  focus: null,
+  question:
+    "What made the queue the first thing on the 24th and 26th, and would it survive an on-call week?",
+  talkTo: null,
+  safety: { level: "none", note: null },
+  themes: [
+    {
+      key: "review_queue_first",
+      label: "Review queue before stand-up",
+      kind: "habit",
+      withinControl: "yes",
+      seenOnDates: ["2026-11-24", "2026-11-26"],
+    },
+  ],
+  memory:
+    "Week of 23 Nov. They ran experiment x2 (review queue before stand-up); their morning entries say the queue came first on the 24th and 26th, and on-call took the morning of the 25th. Kept for another week. Open question for next week: whether it holds through an on-call week.",
 };

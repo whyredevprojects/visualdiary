@@ -3,6 +3,10 @@
  * scheduler loads the inputs, calls this, then logs and sends.
  *
  * Rules:
+ * - Only reflection points that are part of the user's routine are nudged:
+ *   the effective switch is `routine[kind] && nudges[kind].enabled`. An
+ *   optional point gets no nudge, follow-up or review repeat, whatever its
+ *   stored nudge switch says (the switch and time are kept as they are).
  * - Morning/evening nudges on working days at the user's times; skipped when
  *   that entry exists (draft or done).
  * - One follow-up 60 minutes after a sent morning/evening nudge, while the
@@ -19,6 +23,13 @@
  *   opens the app again. Paused-until dates pause everything too.
  * - A slot is due when its instant is in the last DUE_WINDOW_MS: a late cron
  *   still sends, a stale one doesn't fire hours later.
+ *
+ * Known limitations (by design, not fixed):
+ * - With the morning optional, a review repeat is never sent: repeats only
+ *   travel folded into the morning nudge.
+ * - With both morning and evening optional, the going-quiet message never
+ *   fires: it replaces a daily nudge, and there is none. The silent-day count
+ *   itself is unchanged (a day with either entry type counts as active).
  */
 
 import {
@@ -46,7 +57,9 @@ import {
   type NudgeKind,
   PAUSE_ALL_AFTER_DAYS,
   type PeriodType,
+  POINT_OF_PERIOD,
   QUIET_FOLLOW_UPS_AFTER_DAYS,
+  type Routine,
   type Weekday,
 } from "../../shared/domain";
 import { isSkipped, reviewWindow, type SkippedThrough } from "../../shared/periods";
@@ -60,6 +73,8 @@ export interface NudgeSettings {
   timeZone: string;
   workingDays: readonly Weekday[];
   nudges: Record<NudgeKind, { enabled: boolean; time: LocalTime }>;
+  /** Which reflection points are part of the routine; optional ones are never nudged. */
+  routine: Routine;
   followUpEnabled: boolean;
   quietHours: { start: LocalTime; end: LocalTime };
   pausedUntil: LocalDate | null;
@@ -209,6 +224,8 @@ export function planNudges(
     for (const l of state.log) {
       if (l.kind !== "weekly" && l.kind !== "monthly") continue;
       const type: PeriodType = l.kind === "weekly" ? "week" : "month";
+      // A point made optional after its nudge went out gets no repeat.
+      if (!settings.routine[POINT_OF_PERIOD[type]]) continue;
       const sentOn =
         type === "week" ? weeklyNudgeDate(l.targetKey, wd) : lastWorkingDayOfMonth(l.targetKey, wd);
       if (nextWorkingDayAfter(sentOn, wd) !== date) continue;
@@ -224,7 +241,9 @@ export function planNudges(
   for (const calendarDay of days) {
     for (const kind of ["morning", "evening"] as const) {
       const setting = settings.nudges[kind];
-      if (!setting.enabled) continue;
+      // Checked before the follow-up too: a point made optional after its
+      // nudge went out gets no follow-up.
+      if (!settings.routine[kind] || !setting.enabled) continue;
       const at = zonedTimeToUtc(calendarDay, setting.time, tz);
       // A slot before the 04:00 rollover belongs to the previous journal day.
       const target =
@@ -302,7 +321,12 @@ export function planNudges(
     const monthKey = monthKeyOf(calendarDay);
     const monthlySetting = settings.nudges.monthly;
     const monthDay = lastWorkingDayOfMonth(monthKey, wd) === calendarDay;
-    const monthlyToday = monthlySetting.enabled && monthDay && !reviewHandled("month", monthKey);
+    // An optional monthly doesn't hold back the weekly on the shared day.
+    const monthlyToday =
+      settings.routine.monthly &&
+      monthlySetting.enabled &&
+      monthDay &&
+      !reviewHandled("month", monthKey);
     // One review nudge a day: once the monthly went out, no weekly that day,
     // even if the month is written or skipped afterwards.
     const monthlySentToday = monthDay && isLogged("monthly", monthKey);
@@ -332,6 +356,7 @@ export function planNudges(
     const weekKey = weekKeyOf(calendarDay);
     const weeklySetting = settings.nudges.weekly;
     if (
+      settings.routine.weekly &&
       weeklySetting.enabled &&
       !monthlyToday &&
       !monthlySentToday &&

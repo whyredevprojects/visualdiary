@@ -8,7 +8,7 @@
  */
 
 import { weekdayName } from "../../shared/dates";
-import { LIMITS } from "../../shared/domain";
+import { LIMITS, REFLECTION_POINTS, type ReflectionPoint } from "../../shared/domain";
 
 export const TRIM_CHARS = 500;
 export const REVIEW_TRIM_CHARS = 800;
@@ -77,6 +77,8 @@ export interface CommonContext {
   experiments: ExperimentContext[];
   themes: ThemeContext[];
   suggestions: SuggestionContext[];
+  /** The reflection points written only when the person chooses (not part of their routine). */
+  optionalReflections: ReflectionPoint[];
 }
 
 export function trimField(text: string, max = TRIM_CHARS): string {
@@ -98,6 +100,21 @@ function renderPreferences(c: CommonContext): string {
     `about_me: ${clean(c.profile) || "none"}`,
     "</preferences>",
   ].join("\n");
+}
+
+const REFLECTION_LABELS: Record<ReflectionPoint, string> = {
+  morning: "morning",
+  evening: "evening",
+  weekly: "weekly review",
+  monthly: "monthly review",
+};
+
+/** Optional points by human label, in fixed order, or "none" (§5.8). */
+export function renderOptionalReflections(points: readonly ReflectionPoint[]): string {
+  const labels = REFLECTION_POINTS.filter((p) => points.includes(p)).map(
+    (p) => REFLECTION_LABELS[p],
+  );
+  return `<optional_reflections>${labels.join(", ") || "none"}</optional_reflections>`;
 }
 
 export function renderExperiments(experiments: readonly ExperimentContext[]): string {
@@ -270,6 +287,7 @@ export function renderMorning(
   return join(
     renderToday(c),
     renderPreferences(c),
+    renderOptionalReflections(c.optionalReflections),
     renderExperiments(c.experiments),
     weeklyMemory(input.weeklyMemory),
     `<yesterday>\n${input.yesterday ? renderEntry(input.yesterday) : "none"}\n</yesterday>`,
@@ -306,6 +324,7 @@ export function renderEvening(
   return join(
     renderToday(c),
     renderPreferences(c),
+    renderOptionalReflections(c.optionalReflections),
     renderExperiments(c.experiments),
     renderThemes(c.themes),
     renderSuggestions(c.suggestions),
@@ -361,6 +380,7 @@ export function renderWeekly(
   return join(
     renderToday(c),
     renderPreferences(c),
+    renderOptionalReflections(c.optionalReflections),
     `<week>${input.weekKey}: ${input.from} to ${input.to}</week>`,
     renderExperiments(c.experiments),
     renderThemes(c.themes),
@@ -409,6 +429,7 @@ export function renderMonthly(
   return join(
     renderToday(c),
     renderPreferences(c),
+    renderOptionalReflections(c.optionalReflections),
     `<month>${input.monthKey}</month>`,
     renderExperiments(c.experiments),
     renderThemes(c.themes),

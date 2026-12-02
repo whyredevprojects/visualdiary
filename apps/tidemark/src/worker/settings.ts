@@ -8,8 +8,10 @@ import type { NudgeSettingDto, SettingsDto } from "../shared/api";
 import {
   DEFAULT_NUDGES,
   DEFAULT_QUIET_HOURS,
+  DEFAULT_ROUTINE,
   DEFAULT_WORKING_DAYS,
   type NudgeKind,
+  type Routine,
   type Weekday,
 } from "../shared/domain";
 import { timeZone as timeZoneSchema } from "../shared/schemas";
@@ -51,6 +53,10 @@ export function defaultSettingsRow(userId: string, timeZone: string, now: number
     weeklyTime: DEFAULT_NUDGES.weekly.time,
     monthlyEnabled: DEFAULT_NUDGES.monthly.enabled,
     monthlyTime: DEFAULT_NUDGES.monthly.time,
+    morningRoutine: DEFAULT_ROUTINE.morning,
+    eveningRoutine: DEFAULT_ROUTINE.evening,
+    weeklyRoutine: DEFAULT_ROUTINE.weekly,
+    monthlyRoutine: DEFAULT_ROUTINE.monthly,
     followUpEnabled: true,
     quietStart: DEFAULT_QUIET_HOURS.start,
     quietEnd: DEFAULT_QUIET_HOURS.end,
@@ -103,11 +109,22 @@ export function nudgeSettings(row: SettingsRow): Record<NudgeKind, NudgeSettingD
   };
 }
 
+/** Which reflection points are part of the routine (false: only when the person chooses). */
+export function routineOf(row: SettingsRow): Routine {
+  return {
+    morning: row.morningRoutine,
+    evening: row.eveningRoutine,
+    weekly: row.weeklyRoutine,
+    monthly: row.monthlyRoutine,
+  };
+}
+
 export function toSettingsDto(row: SettingsRow): SettingsDto {
   return {
     timeZone: row.timeZone,
     workingDays: parseWorkingDays(row.workingDays),
     nudges: nudgeSettings(row),
+    routine: routineOf(row),
     followUpEnabled: row.followUpEnabled,
     quietHours: { start: row.quietStart, end: row.quietEnd },
     pausedUntil: row.pausedUntil,

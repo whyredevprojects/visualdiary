@@ -64,6 +64,25 @@ export const DEFAULT_NUDGES: Record<NudgeKind, { enabled: boolean; time: LocalTi
   weekly: { enabled: true, time: "16:00" },
   monthly: { enabled: true, time: "16:00" },
 };
+/** The four fixed reflection points; same keys as NUDGE_KINDS. */
+export const REFLECTION_POINTS = NUDGE_KINDS;
+export type ReflectionPoint = NudgeKind;
+/**
+ * true: part of the routine (offered on Today, may be nudged).
+ * false: only when the person chooses.
+ */
+export type Routine = Record<ReflectionPoint, boolean>;
+export const DEFAULT_ROUTINE: Routine = {
+  morning: true,
+  evening: true,
+  weekly: true,
+  monthly: true,
+};
+export const POINT_OF_PERIOD: Record<PeriodType, ReflectionPoint> = {
+  week: "weekly",
+  month: "monthly",
+};
+
 export const DEFAULT_QUIET_HOURS = { start: "20:00", end: "07:00" } as const;
 /** A follow-up is sent this long after an unanswered morning/evening nudge. */
 export const FOLLOW_UP_DELAY_MINUTES = 60;

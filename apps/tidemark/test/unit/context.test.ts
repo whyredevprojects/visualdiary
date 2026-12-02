@@ -14,6 +14,7 @@ import {
   renderJotting,
   renderMonthly,
   renderMorning,
+  renderOptionalReflections,
   renderWeekly,
   TODAY_JOTTINGS_BUDGET,
   TRIM_MARK,
@@ -27,6 +28,7 @@ const common: CommonContext = {
   experiments: [],
   themes: [],
   suggestions: [],
+  optionalReflections: [],
 };
 
 const entry = (over: Partial<EntryText> = {}): EntryText => ({
@@ -227,5 +229,57 @@ describe("jotting sections", () => {
       review: null,
     });
     expect(monthly).not.toContain("jotting");
+  });
+});
+
+describe("optional reflections (§5.8, coach-v3)", () => {
+  const renderAll = (c: CommonContext) => [
+    renderMorning(c, { weeklyMemory: null, yesterday: null, entry: entry({ type: "morning" }) }),
+    renderEvening(c, {
+      weeklyMemories: [],
+      recent: [],
+      morning: null,
+      entry: entry(),
+      jottingsToday: null,
+      recentJottings: [],
+    }),
+    renderWeekly(c, {
+      weekKey: "2026-W48",
+      from: "2026-11-23",
+      to: "2026-11-29",
+      strainDays: 0,
+      monthlyMemory: null,
+      earlierWeeks: [],
+      entries: [],
+      jottings: [],
+      review: null,
+    }),
+    renderMonthly(c, {
+      monthKey: "2026-11",
+      strainWeeks: 0,
+      earlierMonths: [],
+      weeks: [],
+      review: null,
+    }),
+  ];
+
+  it("is none by default, in every touchpoint, right after the preferences", () => {
+    for (const out of renderAll(common)) {
+      expect(out).toContain(
+        "</preferences>\n\n<optional_reflections>none</optional_reflections>\n\n",
+      );
+    }
+  });
+
+  it("lists optional points by label in fixed order", () => {
+    expect(renderOptionalReflections(["monthly", "evening"])).toBe(
+      "<optional_reflections>evening, monthly review</optional_reflections>",
+    );
+    expect(renderOptionalReflections(["weekly", "morning", "monthly", "evening"])).toBe(
+      "<optional_reflections>morning, evening, weekly review, monthly review</optional_reflections>",
+    );
+    for (const out of renderAll({ ...common, optionalReflections: ["weekly"] })) {
+      expect(out).toContain("<optional_reflections>weekly review</optional_reflections>");
+    }
   });
 });

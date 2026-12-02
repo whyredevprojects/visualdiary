@@ -12,6 +12,8 @@ import {
   LIMITS,
   NUDGE_KINDS,
   type NudgeKind,
+  REFLECTION_POINTS,
+  type ReflectionPoint,
 } from "../../shared/domain";
 import type { UpdateSettingsInput } from "../../shared/schemas";
 import { PushUnavailable, usePushState } from "../components/PushControls";
@@ -42,12 +44,13 @@ import {
   useUpdateSettings,
 } from "../lib/queries";
 import { showToast } from "../lib/toast";
+import { routineOf } from "../lib/today";
 import { paths } from "../paths";
 
 /** Focus Cancel first in confirmation dialogs (wa-dialog honours autofocus). */
 const AUTOFOCUS = { autofocus: true } as Record<never, never>;
 
-type SectionId = "nudges" | "time" | "coach" | "data" | "account";
+type SectionId = "routine" | "nudges" | "time" | "coach" | "data" | "account";
 
 function Section({
   id,
@@ -92,6 +95,13 @@ const NUDGE_LABELS: Record<NudgeKind, { label: string; hint: string }> = {
   },
 };
 
+const ROUTINE_LABELS: Record<ReflectionPoint, string> = {
+  morning: "Morning reflection",
+  evening: "Evening reflection",
+  weekly: "Weekly review",
+  monthly: "Monthly review",
+};
+
 export function SettingsPage() {
   const me = useMeData();
   const location = useLocation();
@@ -132,6 +142,12 @@ export function SettingsPage() {
           </wa-button>
         </p>
       ) : null}
+      <RoutineSection
+        settings={me.settings}
+        save={(p) => save("routine", p)}
+        status={statusFor("routine")}
+      />
+      <wa-divider></wa-divider>
       <NudgesSection
         settings={me.settings}
         save={(p) => save("nudges", p)}
@@ -161,6 +177,40 @@ export function SettingsPage() {
   );
 }
 
+/* ── Your routine ─────────────────────────────────────────────────────── */
+
+function RoutineSection({
+  settings,
+  save,
+  status,
+}: {
+  settings: SettingsDto;
+  save: (patch: UpdateSettingsInput) => void;
+  status: ReactNode;
+}) {
+  const routine = routineOf(settings);
+  return (
+    <Section id="routine" title="Your routine" status={status}>
+      <p className="wa-body-s">
+        Choose which reflections are part of your routine. The others stay here for when you want
+        them. Tidemark won't suggest them or nudge you about them.
+      </p>
+      <div className="wa-stack wa-gap-l">
+        {REFLECTION_POINTS.map((point) => (
+          <wa-switch
+            key={point}
+            checked={routine[point]}
+            hint={routine[point] ? "" : "Only when you choose."}
+            onChange={(e) => save({ routine: { [point]: (e.target as WaSwitch).checked } })}
+          >
+            {ROUTINE_LABELS[point]}
+          </wa-switch>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
 /* ── Nudges ───────────────────────────────────────────────────────────── */
 
 function NudgesSection({
@@ -182,6 +232,7 @@ function NudgesSection({
   const [pauseDate, setPauseDate] = useState("");
   const todayDate = today.data?.date ?? new Date().toISOString().slice(0, 10);
   const paused = settings.pausedUntil !== null && settings.pausedUntil >= todayDate;
+  const routine = routineOf(settings);
 
   function confirmPause() {
     const until = pauseMode === "week" ? addDays(todayDate, 6) : pauseDate;
@@ -306,11 +357,17 @@ function NudgesSection({
       <div className="wa-stack wa-gap-l">
         {NUDGE_KINDS.map((kind) => {
           const n = settings.nudges[kind];
+          // An optional point is never nudged; its stored switch and time are
+          // kept for when it rejoins the routine.
+          const inRoutine = routine[kind];
           return (
             <div key={kind} className="tm-nudge-row">
               <wa-switch
-                checked={n.enabled}
-                hint={NUDGE_LABELS[kind].hint}
+                checked={inRoutine && n.enabled}
+                disabled={!inRoutine}
+                hint={
+                  inRoutine ? NUDGE_LABELS[kind].hint : "Not part of your routine, so no nudge."
+                }
                 onChange={(e) =>
                   save({ nudges: { [kind]: { ...n, enabled: (e.target as WaSwitch).checked } } })
                 }
@@ -320,7 +377,7 @@ function NudgesSection({
               <TimeSelect
                 label={`${NUDGE_LABELS[kind].label} time`}
                 value={n.time}
-                disabled={!n.enabled}
+                disabled={!inRoutine || !n.enabled}
                 onChange={(time) => save({ nudges: { [kind]: { ...n, time } } })}
               />
             </div>

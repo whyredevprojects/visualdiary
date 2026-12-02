@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
   DayDto,
@@ -7,6 +8,7 @@ import type {
   SettingsDto,
   TodayDto,
 } from "../../src/shared/api";
+import { DEFAULT_ROUTINE } from "../../src/shared/domain";
 import { resetNow, saveEntry, setNow, signUp } from "../helpers";
 
 // Monday 30 November 2026, midday UTC.
@@ -73,6 +75,98 @@ describe("settings", () => {
     expect(settings.pausedUntil).toBe("2026-12-07");
     expect(settings.nudges.weekly.enabled).toBe(false);
     expect(settings.nudges.monthly.enabled).toBe(false);
+  });
+
+  it("keeps a routine change and a nudge change made concurrently", async () => {
+    const c = await signUp();
+    await c.json<MeDto>("GET", "/api/me");
+    await Promise.all([
+      c.json<SettingsDto>("PATCH", "/api/settings", { routine: { weekly: false } }),
+      c.json<SettingsDto>("PATCH", "/api/settings", {
+        followUpEnabled: false,
+        nudges: { morning: { enabled: false, time: "09:00" } },
+      }),
+    ]);
+    const { settings } = await c.json<MeDto>("GET", "/api/me");
+    expect(settings.routine).toEqual({ ...DEFAULT_ROUTINE, weekly: false });
+    expect(settings.followUpEnabled).toBe(false);
+    expect(settings.nudges.morning).toEqual({ enabled: false, time: "09:00" });
+  });
+});
+
+describe("settings: routine", () => {
+  it("starts with every reflection point in the routine", async () => {
+    const c = await signUp();
+    const { settings } = await c.json<MeDto>("GET", "/api/me");
+    expect(settings.routine).toEqual({
+      morning: true,
+      evening: true,
+      weekly: true,
+      monthly: true,
+    });
+  });
+
+  it("defaults to the full routine for a row stored before the columns existed", async () => {
+    const c = await signUp();
+    const { user } = await c.json<MeDto>("GET", "/api/me");
+    // Re-create the row naming only the pre-0005 columns, as an old row would be.
+    await env.DB.prepare("delete from settings where user_id = ?").bind(user.id).run();
+    await env.DB.prepare(
+      `insert into settings (user_id, time_zone, working_days, morning_enabled, morning_time,
+        evening_enabled, evening_time, weekly_enabled, weekly_time, monthly_enabled, monthly_time,
+        follow_up_enabled, quiet_start, quiet_end, auto_paused, created_at, updated_at)
+       values (?, 'UTC', '[1,2,3,4,5]', 1, '08:30', 1, '17:30', 1, '16:00', 1, '16:00',
+        1, '20:00', '07:00', 0, 0, 0)`,
+    )
+      .bind(user.id)
+      .run();
+    const { settings } = await c.json<MeDto>("GET", "/api/me");
+    expect(settings.routine).toEqual(DEFAULT_ROUTINE);
+  });
+
+  it("changes only the points a PATCH names, and never the nudges", async () => {
+    const c = await signUp();
+    const before = (await c.json<MeDto>("GET", "/api/me")).settings;
+    const s = await c.json<SettingsDto>("PATCH", "/api/settings", {
+      routine: { evening: false },
+    });
+    expect(s.routine).toEqual({ morning: true, evening: false, weekly: true, monthly: true });
+    expect(s.nudges).toEqual(before.nudges);
+    const two = await c.json<SettingsDto>("PATCH", "/api/settings", {
+      routine: { morning: false, monthly: false },
+    });
+    expect(two.routine).toEqual({ morning: false, evening: false, weekly: true, monthly: false });
+    expect(two.nudges).toEqual(before.nudges);
+    // Back into the routine; the stored nudge was never touched.
+    const back = await c.json<SettingsDto>("PATCH", "/api/settings", {
+      routine: { evening: true },
+    });
+    expect(back.routine.evening).toBe(true);
+    expect(back.nudges.evening).toEqual(before.nudges.evening);
+    // Nudge changes leave the routine alone, too.
+    const nudged = await c.json<SettingsDto>("PATCH", "/api/settings", {
+      nudges: { weekly: { enabled: false, time: "15:00" } },
+    });
+    expect(nudged.routine).toEqual(back.routine);
+    expect((await c.json<MeDto>("GET", "/api/me")).settings.routine).toEqual(back.routine);
+  });
+
+  it("rejects non-boolean routine values", async () => {
+    const c = await signUp();
+    await c.error("PATCH", "/api/settings", { routine: { morning: "no" } }, 400);
+    await c.error("PATCH", "/api/settings", { routine: { evening: 0 } }, 400);
+    await c.error("PATCH", "/api/settings", { routine: { weekly: null } }, 400);
+    await c.error("PATCH", "/api/settings", { routine: false }, 400);
+    const { settings } = await c.json<MeDto>("GET", "/api/me");
+    expect(settings.routine).toEqual(DEFAULT_ROUTINE);
+  });
+
+  it("includes the routine in the export", async () => {
+    const c = await signUp();
+    await c.json("PATCH", "/api/settings", { routine: { weekly: false } });
+    const res = await c.request("GET", "/api/export?format=json");
+    const body = (await res.json()) as { settings: SettingsDto };
+    expect(body.settings.routine).toEqual({ ...DEFAULT_ROUTINE, weekly: false });
   });
 });
 

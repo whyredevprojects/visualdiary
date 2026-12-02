@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NUDGES } from "../../src/shared/domain";
+import { DEFAULT_NUDGES, DEFAULT_ROUTINE, type Routine } from "../../src/shared/domain";
 import {
   inQuietHours,
   type NudgeLogEntry,
@@ -18,6 +18,7 @@ function settings(overrides: Partial<NudgeSettings> = {}): NudgeSettings {
     timeZone: "Europe/London",
     workingDays: [1, 2, 3, 4, 5],
     nudges: structuredClone(DEFAULT_NUDGES),
+    routine: { ...DEFAULT_ROUTINE },
     followUpEnabled: true,
     quietHours: { start: "20:00", end: "07:00" },
     pausedUntil: null,
@@ -479,5 +480,91 @@ describe("planNudges: going quiet", () => {
     expect(kinds(`${MONDAY}T08:30:00Z`, settings({ ...s, quietResetAt: null }), st)).toEqual([
       `going_quiet:never:${MONDAY}`,
     ]);
+  });
+});
+
+describe("planNudges: optional reflection points", () => {
+  const FRIDAY = "2026-12-04"; // week 2026-W49
+  const optional = (...points: (keyof Routine)[]) => {
+    const routine = { ...DEFAULT_ROUTINE };
+    for (const p of points) routine[p] = false;
+    return settings({ routine });
+  };
+
+  it("sends no morning or evening nudge for an optional point, even with its nudge on", () => {
+    const s = optional("morning", "evening");
+    expect(s.nudges.morning.enabled).toBe(true);
+    expect(s.nudges.evening.enabled).toBe(true);
+    expect(kinds(`${MONDAY}T08:30:00Z`, s)).toEqual([]);
+    expect(kinds(`${MONDAY}T17:30:00Z`, s)).toEqual([]);
+    // The other point is unaffected.
+    expect(kinds(`${MONDAY}T08:30:00Z`, optional("evening"))).toEqual([`morning:${MONDAY}`]);
+    expect(kinds(`${MONDAY}T17:30:00Z`, optional("morning"))).toEqual([`evening:${MONDAY}`]);
+  });
+
+  it("sends no follow-up when the point became optional after its nudge went out", () => {
+    const st = state({ log: [log("morning", MONDAY, `${MONDAY}T08:30:00Z`)] });
+    expect(kinds(`${MONDAY}T09:30:00Z`, settings(), st)).toEqual([`follow_up:morning:${MONDAY}`]);
+    expect(kinds(`${MONDAY}T09:30:00Z`, optional("morning"), st)).toEqual([]);
+    const ev = state({ log: [log("evening", MONDAY, `${MONDAY}T17:30:00Z`)] });
+    expect(kinds(`${MONDAY}T18:30:00Z`, optional("evening"), ev)).toEqual([]);
+  });
+
+  it("sends no weekly nudge for an optional weekly review", () => {
+    expect(kinds(`${FRIDAY}T16:00:00Z`, optional("weekly"))).toEqual([]);
+    expect(kinds(`${FRIDAY}T16:00:00Z`, optional("monthly"))).toEqual(["weekly:2026-W49"]);
+  });
+
+  it("sends no monthly nudge for an optional monthly review", () => {
+    expect(kinds("2026-12-31T16:00:00Z", optional("monthly"))).toEqual([]);
+    expect(kinds("2026-12-31T16:00:00Z", optional("weekly"))).toEqual(["monthly:2026-12"]);
+  });
+
+  it("still sends the weekly on the shared day when the monthly is optional", () => {
+    // Fri 30 Oct 2026: October's and week 44's nudge day.
+    expect(kinds("2026-10-30T16:00:00Z", optional("monthly"))).toEqual(["weekly:2026-W44"]);
+    // Both optional: nothing.
+    expect(kinds("2026-10-30T16:00:00Z", optional("monthly", "weekly"))).toEqual([]);
+  });
+
+  it("folds in no repeat for a review made optional after its nudge went out", () => {
+    const week = state({ log: [log("weekly", "2026-W48", "2026-11-27T16:00:00Z")] });
+    const [n] = planNudges(t(`${MONDAY}T08:30:00Z`), optional("weekly"), week, 1);
+    expect(n?.kind).toBe("morning");
+    expect(n?.alsoLog).toEqual([]);
+    expect(n?.payload.body).not.toContain("still there to review");
+
+    const month = state({
+      log: [log("monthly", "2026-10", "2026-10-30T16:00:00Z")],
+      lastEntryDate: "2026-10-30",
+    });
+    const s = optional("monthly");
+    s.createdAt = t("2026-10-01T00:00Z");
+    const [m] = planNudges(t("2026-11-02T08:30:00Z"), s, month, 1);
+    expect(m?.alsoLog).toEqual([]);
+    expect(m?.payload.body).not.toContain("still there to review");
+  });
+
+  it("sends no review repeat at all while the morning is optional (documented limitation)", () => {
+    const st = state({ log: [log("weekly", "2026-W48", "2026-11-27T16:00:00Z")] });
+    expect(kinds(`${MONDAY}T08:30:00Z`, optional("morning"), st)).toEqual([]);
+  });
+
+  it("doesn't change the silent working-day count", () => {
+    const st = state({ lastEntryDate: "2026-11-20" });
+    const all = optional("morning", "evening", "weekly", "monthly");
+    expect(silentWorkingDays(MONDAY, all, st)).toBe(silentWorkingDays(MONDAY, settings(), st));
+    expect(silentWorkingDays(MONDAY, optional("evening"), st)).toBe(5);
+  });
+
+  it("goes quiet through the routine point's nudge, and never with both daily optional", () => {
+    const st = state({ lastEntryDate: "2026-11-13" });
+    expect(kinds(`${MONDAY}T08:30:00Z`, optional("morning"), st)).toEqual([]);
+    expect(kinds(`${MONDAY}T17:30:00Z`, optional("morning"), st)).toEqual([
+      `going_quiet:2026-11-13:${MONDAY}`,
+    ]);
+    const both = optional("morning", "evening");
+    expect(kinds(`${MONDAY}T08:30:00Z`, both, st)).toEqual([]);
+    expect(kinds(`${MONDAY}T17:30:00Z`, both, st)).toEqual([]);
   });
 });

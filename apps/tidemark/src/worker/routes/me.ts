@@ -27,6 +27,7 @@ export const settingsRoutes = new Hono<AppEnv>()
     const input = await parseBody(c, updateSettingsSchema);
     const row = await ensureSettings(db, user.id, c.req.raw);
     const n = input.nudges ?? {};
+    const r = input.routine ?? {};
     // Only the columns this request names (plus updatedAt): writing back the
     // whole row would let two quick PATCHes to different fields undo each
     // other, and would revert activity and pause state written elsewhere.
@@ -39,6 +40,10 @@ export const settingsRoutes = new Hono<AppEnv>()
       ...(n.evening ? { eveningEnabled: n.evening.enabled, eveningTime: n.evening.time } : {}),
       ...(n.weekly ? { weeklyEnabled: n.weekly.enabled, weeklyTime: n.weekly.time } : {}),
       ...(n.monthly ? { monthlyEnabled: n.monthly.enabled, monthlyTime: n.monthly.time } : {}),
+      ...(r.morning !== undefined ? { morningRoutine: r.morning } : {}),
+      ...(r.evening !== undefined ? { eveningRoutine: r.evening } : {}),
+      ...(r.weekly !== undefined ? { weeklyRoutine: r.weekly } : {}),
+      ...(r.monthly !== undefined ? { monthlyRoutine: r.monthly } : {}),
       ...(input.followUpEnabled !== undefined ? { followUpEnabled: input.followUpEnabled } : {}),
       ...(input.quietHours
         ? { quietStart: input.quietHours.start, quietEnd: input.quietHours.end }

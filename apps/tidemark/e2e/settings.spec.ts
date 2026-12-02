@@ -40,6 +40,65 @@ test("changing a nudge time saves and persists", async ({ page }) => {
   await expect(nudges.getByRole("switch", { name: "Weekly review" })).not.toBeChecked();
 });
 
+test("a reflection left out of the routine gets no nudge, and its nudge setting is kept", async ({
+  page,
+}) => {
+  await createUser(page);
+  await page.goto("/settings");
+  const routine = page.getByRole("region", { name: "Your routine" });
+  const nudges = page.getByRole("region", { name: "Nudges" });
+  await expect(
+    routine.getByText(
+      "Choose which reflections are part of your routine. The others stay here for when you want them. Tidemark won't suggest them or nudge you about them.",
+    ),
+  ).toBeVisible();
+  for (const name of [
+    "Morning reflection",
+    "Evening reflection",
+    "Weekly review",
+    "Monthly review",
+  ]) {
+    await expect(routine.getByRole("switch", { name })).toBeChecked();
+  }
+  // The routine comes before the nudges.
+  const routineBox = await routine.boundingBox();
+  const nudgesBox = await nudges.boundingBox();
+  expect(routineBox?.y ?? 0).toBeLessThan(nudgesBox?.y ?? 0);
+
+  const evening = routine.getByRole("switch", { name: "Evening reflection" });
+  await evening.click({ force: true }); // wa-switch hides its own input
+  await expect(evening).not.toBeChecked();
+  await expect(routine.getByText("Only when you choose.")).toBeVisible();
+  await expect(routine.getByText("Saved", { exact: true })).toBeVisible();
+
+  // Its nudge row is switched off and disabled, but the stored nudge is untouched.
+  const eveningNudge = nudges.getByRole("switch", { name: "Evening", exact: true });
+  await expect(eveningNudge).toBeDisabled();
+  await expect(eveningNudge).not.toBeChecked();
+  await expect(nudges.getByRole("combobox", { name: "Evening time" })).toBeDisabled();
+  await expect(nudges.getByText("Not part of your routine, so no nudge.")).toBeVisible();
+  await expect(nudges.getByRole("switch", { name: "Morning", exact: true })).toBeEnabled();
+  const me = await getMe(page.request);
+  expect(me.settings.routine).toEqual({
+    morning: true,
+    evening: false,
+    weekly: true,
+    monthly: true,
+  });
+  expect(me.settings.nudges.evening).toEqual({ enabled: true, time: "17:30" });
+
+  await page.reload();
+  await expect(routine.getByRole("switch", { name: "Evening reflection" })).not.toBeChecked();
+  await expect(nudges.getByRole("switch", { name: "Evening", exact: true })).toBeDisabled();
+
+  // Back in the routine, the nudge is as it was.
+  await routine.getByRole("switch", { name: "Evening reflection" }).click({ force: true });
+  await expect(nudges.getByRole("switch", { name: "Evening", exact: true })).toBeEnabled();
+  await expect(nudges.getByRole("switch", { name: "Evening", exact: true })).toBeChecked();
+  await expect(routine.getByText("Only when you choose.")).toHaveCount(0);
+  await expect.poll(async () => (await getMe(page.request)).settings.routine.evening).toBe(true);
+});
+
 test("export JSON contains the entry", async ({ page }) => {
   const user = await createUser(page);
   const { date } = await getToday(page.request);

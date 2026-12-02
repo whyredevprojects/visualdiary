@@ -17,7 +17,7 @@ export interface ReviewEndOption {
 }
 
 export const REVIEW_END_LABELS: Readonly<Record<ReviewEndKind, string>> = {
-  zero: "When the countdown hit zero",
+  zero: "When the full day was spent",
   scheduled_end: "At the scheduled end",
   last_seen: "When the app was last open",
 };

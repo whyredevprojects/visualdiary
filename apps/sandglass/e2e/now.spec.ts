@@ -16,15 +16,15 @@ async function today(page: import("@playwright/test").Page): Promise<WorkDayDto>
 }
 
 test.describe("now", () => {
-  test("clock in shows the countdown, and Undo takes it back", async ({ page }) => {
+  test("clock in shows the hours in hand, and Undo takes it back", async ({ page }) => {
     await createUser(page, { settings: EVERY_DAY });
     await page.goto("/now");
-    const hero = page.getByRole("region", { name: "Today's countdown" });
-    await expect(hero).toContainText("Not started");
+    const hero = page.getByRole("region", { name: "Today's hours" });
+    await expect(hero).toContainText("all yours");
     await page.getByRole("button", { name: "Clock in" }).click();
-    await expect(hero).toContainText("Working since");
+    await expect(hero).toContainText("On it since");
     await expect(hero).toHaveAttribute("data-state", "working");
-    await expect(page).toHaveTitle(/left · Sandglass$/);
+    await expect(page).toHaveTitle(/in hand · Sandglass$/);
     await expect.poll(async () => (await today(page)).segments.length).toBe(1);
 
     await page.getByRole("button", { name: "Undo" }).last().click();
@@ -42,7 +42,7 @@ test.describe("now", () => {
     const sheet = page.locator("wa-drawer[open]").filter({ hasText: "Why did you step out?" });
     await expect(sheet.getByRole("radiogroup", { name: "Reason" })).toBeVisible();
     // The clock already stopped behind the sheet.
-    await expect(page.getByRole("region", { name: "Today's countdown" })).toHaveAttribute(
+    await expect(page.getByRole("region", { name: "Today's hours" })).toHaveAttribute(
       "data-state",
       "away",
     );
@@ -58,14 +58,14 @@ test.describe("now", () => {
     await expect(page.getByRole("button", { name: "Done for today" })).toBeVisible();
     await page.getByRole("button", { name: "Done for today" }).click();
 
-    // Leaving with time left asks once, optionally, why.
+    // Leaving with hours still in hand asks once, optionally, why.
     const early = page.locator("wa-drawer[open]").filter({ hasText: "Leaving early?" });
     await expect(early.getByRole("radiogroup", { name: "Reason" })).toBeVisible();
     await early.getByRole("radio", { name: "Appointment" }).click();
     await early.getByRole("button", { name: "Save" }).click();
     await expect(page.locator("wa-drawer[open]")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Today's countdown" })).toContainText(
-      "Done for today",
+    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText(
+      "Wrapped for today",
     );
     const day = await today(page);
     expect(day.closedAt).not.toBeNull();
@@ -85,8 +85,8 @@ test.describe("now", () => {
     await expect(page.locator("wa-toast-item").getByText("Clock in now?")).toBeVisible();
     expect((await today(page)).segments).toHaveLength(0);
     await page.getByRole("button", { name: "Yes" }).click();
-    await expect(page.getByRole("region", { name: "Today's countdown" })).toContainText(
-      "Working since",
+    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText(
+      "On it since",
     );
     await expect.poll(async () => (await today(page)).segments.length).toBe(1);
     await page.reload();
@@ -100,8 +100,8 @@ test.describe("now", () => {
     await expect(page.getByRole("button", { name: "Clock in" })).toBeVisible();
     await context.setOffline(true);
     await page.getByRole("button", { name: "Clock in" }).click();
-    await expect(page.getByRole("region", { name: "Today's countdown" })).toContainText(
-      "Working since",
+    await expect(page.getByRole("region", { name: "Today's hours" })).toContainText(
+      "On it since",
     );
     await expect(page.locator(".sg-now-sync")).toContainText("will sync");
     await context.setOffline(false);

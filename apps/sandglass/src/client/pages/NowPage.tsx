@@ -142,7 +142,7 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
             if (n.kind === "review_closed") {
               const clock = formatClock(n.at, settings.timeZone, settings.display.clockFormat);
               showToast(
-                `${weekdayName(n.date)} had no clock-out, so it ends at ${clock}, when it hit zero. Confirm or change it above.`,
+                `${weekdayName(n.date)} had no clock-out, so it ends at ${clock}, when its full hours were spent. Confirm or change it above.`,
                 "circle-info",
               );
             }

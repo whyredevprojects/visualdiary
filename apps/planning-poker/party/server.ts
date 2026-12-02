@@ -1,4 +1,4 @@
-import { type Connection, type ConnectionContext, routePartykitRequest } from "partyserver";
+import type { Connection, ConnectionContext } from "partyserver";
 import { YServer } from "y-partyserver";
 import * as Y from "yjs";
 import {
@@ -16,7 +16,17 @@ import {
   type RoomMode,
   type ServerMessage,
 } from "../src/app/shared/confidence-protocol";
+import { CLOSE_CODES, teamSessionIdOf } from "../src/app/shared/team-api";
 import { CLIENT_ID_KEY, connectedPlayers } from "./connected-players";
+
+/**
+ * Request header carrying the signed-in user's id into a team room. Only the Worker sets it
+ * (party/gate.ts strips any copy a client sends), after checking the session cookie, team
+ * membership and that the session is open.
+ */
+export const USER_ID_HEADER = "x-pp-user-id";
+/** Connection state key holding the user id the Worker attached at connect (team rooms). */
+export const USER_ID_KEY = "ppUserId";
 
 interface Env {
   PlanningPoker: DurableObjectNamespace<PlanningPoker>;
@@ -69,6 +79,18 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   override onConnect(conn: Connection, ctx: ConnectionContext): void {
+    const userId = ctx.request.headers.get(USER_ID_HEADER);
+    if (!userId && teamSessionIdOf(this.name) !== null) {
+      // Defence in depth: the Worker never routes an unauthenticated upgrade to a team room.
+      conn.close(CLOSE_CODES.unauthorized, "Sign in required");
+      return;
+    }
+    if (userId) {
+      conn.setState((prev: unknown) => ({
+        ...(isRecord(prev) ? prev : {}),
+        [USER_ID_KEY]: userId,
+      }));
+    }
     super.onConnect(conn, ctx);
     // INVARIANT: send `time` synchronously here, before any `await`. The client treats a server
     // that hasn't sent `time` by the time it syncs as outdated (RoomService `serverOutdated`), and
@@ -143,6 +165,37 @@ export class PlanningPoker extends YServer<Env> {
     } catch (err) {
       console.error("alarm failed", err);
     }
+  }
+
+  // --- RPC from the Worker (party/api). Not reachable over /parties: partyserver's fetch only
+  // handles WebSocket upgrades and onRequest, never these methods. ---
+
+  /**
+   * Closes the sockets of `userId` (who was removed from or left the team), or every socket when
+   * null (the session was closed or its team deleted). Returns how many were closed.
+   */
+  disconnect(userId: string | null, code: number, reason: string): number {
+    let closed = 0;
+    for (const conn of this.getConnections()) {
+      if (userId !== null && userIdOf(conn) !== userId) continue;
+      try {
+        conn.close(code, reason);
+        closed++;
+      } catch (err) {
+        console.error("close failed", err);
+      }
+    }
+    return closed;
+  }
+
+  /** Distinct signed-in people with an open socket here (several tabs count once). */
+  participantCount(): number {
+    const users = new Set<string>();
+    for (const conn of this.getConnections()) {
+      const id = userIdOf(conn);
+      if (conn.readyState === 1 /* OPEN */ && id) users.add(id);
+    }
+    return users.size;
   }
 
   // --- Requests ---
@@ -393,8 +446,8 @@ export class PlanningPoker extends YServer<Env> {
   }
 }
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    return (await routePartykitRequest(request, env)) ?? new Response("Not Found", { status: 404 });
-  },
-} satisfies ExportedHandler<Env>;
+/** The user id the Worker attached to a connection (team rooms), if any. */
+function userIdOf(conn: { state: unknown }): string | null {
+  const value = isRecord(conn.state) ? conn.state[USER_ID_KEY] : undefined;
+  return typeof value === "string" ? value : null;
+}

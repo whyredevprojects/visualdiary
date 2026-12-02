@@ -128,14 +128,11 @@ export interface TeamDetailDto {
   openSessions: TeamSessionDto[];
   /** Most recently closed first, at most LIMITS.closedSessionsListed. */
   closedSessions: TeamSessionDto[];
-  /**
-   * Whether an invite link is active. The token itself is only returned when it is created
-   * (team creation, regenerate): only its hash is stored.
-   */
-  invite: { createdAt: number } | null;
+  /** The team's current invite link (any member may share it), or null when it is turned off. */
+  invite: InviteDto | null;
 }
 
-/** A freshly generated invite link. Share `${origin}${path}`. */
+/** A team's invite link. Share `${origin}${path}`. */
 export interface InviteDto {
   token: string;
   /** `/join/{token}` */

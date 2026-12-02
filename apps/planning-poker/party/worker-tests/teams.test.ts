@@ -97,7 +97,7 @@ describe("teams", () => {
     ]);
     expect(invite.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(invite.path).toBe(`/join/${invite.token}`);
-    expect(team.invite).toEqual({ createdAt: invite.createdAt });
+    expect(team.invite).toEqual(invite);
 
     const list = await owner.json<TeamSummaryDto[]>("GET", "/api/teams");
     expect(list).toEqual([
@@ -105,14 +105,13 @@ describe("teams", () => {
     ]);
   });
 
-  it("stores only a SHA-256 hash of the invite token", async () => {
+  it("stores the invite token, so the link can be shown again", async () => {
     const owner = await signUp();
     const { team, invite } = await createTeam(owner);
-    const row = await env.DB.prepare("SELECT token_hash FROM team_invites WHERE team_id = ?")
+    const row = await env.DB.prepare("SELECT token FROM team_invites WHERE team_id = ?")
       .bind(team.id)
-      .first<{ token_hash: string }>();
-    expect(row?.token_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(row?.token_hash).not.toContain(invite.token);
+      .first<{ token: string }>();
+    expect(row?.token).toBe(invite.token);
   });
 
   it("validates names", async () => {
@@ -268,6 +267,28 @@ describe("invite links", () => {
     await late.error("POST", "/api/invites/accept", { token: old.token }, 404);
     await late.error("POST", "/api/invites/preview", { token: old.token }, 404);
     expect((await join(late, fresh.token)).joined).toBe(true);
+    // Everyone in the team now sees the new link
+    for (const client of [owner, late]) {
+      expect((await client.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).invite).toEqual(
+        fresh,
+      );
+    }
+  });
+
+  it("every member sees the current link; only the owner can change it", async () => {
+    const { owner, member, team, invite } = await teamWithMember();
+    const seen = await member.json<TeamDetailDto>("GET", `/api/teams/${team.id}`);
+    expect(seen.role).toBe("member");
+    expect(seen.invite).toEqual(invite);
+    // The link a member shares works
+    const friend = await signUp();
+    expect((await join(friend, seen.invite?.token ?? "")).joined).toBe(true);
+
+    await member.error("POST", `/api/teams/${team.id}/invite`, {}, 403);
+    await member.error("DELETE", `/api/teams/${team.id}/invite`, undefined, 403);
+    expect((await owner.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).invite).toEqual(
+      invite,
+    );
   });
 
   it("turning the link off stops it working", async () => {
@@ -464,10 +485,6 @@ describe("team sessions", () => {
  * request would run.
  */
 describe("concurrent changes", () => {
-  const hashOf = async (token: string): Promise<string> => {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  };
   const roleOf = (teamId: string, userId: string) => store.memberRole(env.DB, teamId, userId);
 
   it("a leave that read 'member' doesn't remove someone who just became owner", async () => {
@@ -529,11 +546,12 @@ describe("concurrent changes", () => {
   it("accepting an invite whose team was just deleted adds nothing and doesn't throw", async () => {
     const owner = await signUp();
     const { team, invite } = await createTeam(owner);
-    const hash = await hashOf(invite.token);
     // The accept found the team by its invite; then the owner deleted it:
     await owner.json("DELETE", `/api/teams/${team.id}`, undefined, 204);
     const late = await signUp();
-    expect(await store.addMemberByInvite(env.DB, team.id, hash, late.id, Date.now())).toBe(false);
+    expect(await store.addMemberByInvite(env.DB, team.id, invite.token, late.id, Date.now())).toBe(
+      false,
+    );
     expect(await roleOf(team.id, late.id)).toBeNull();
     await late.error("POST", "/api/invites/accept", { token: invite.token }, 404);
   });
@@ -541,10 +559,11 @@ describe("concurrent changes", () => {
   it("accepting an invite that was just regenerated adds nothing", async () => {
     const owner = await signUp();
     const { team, invite } = await createTeam(owner);
-    const hash = await hashOf(invite.token);
     await owner.json<InviteDto>("POST", `/api/teams/${team.id}/invite`, {}, 201);
     const late = await signUp();
-    expect(await store.addMemberByInvite(env.DB, team.id, hash, late.id, Date.now())).toBe(false);
+    expect(await store.addMemberByInvite(env.DB, team.id, invite.token, late.id, Date.now())).toBe(
+      false,
+    );
     expect(await roleOf(team.id, late.id)).toBeNull();
   });
 });

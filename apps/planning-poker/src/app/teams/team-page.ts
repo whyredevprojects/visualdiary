@@ -20,7 +20,6 @@ import {
   type TeamDetailDto,
   type TeamSessionDto,
 } from "../shared/team-api";
-import { forgetInvite, readInvite, rememberInvite } from "./invite-links";
 
 /** A destructive or link-breaking action waiting for the confirm dialog. */
 export interface PendingConfirm {
@@ -34,8 +33,8 @@ export interface PendingConfirm {
 export const REFRESH_MS = 30_000;
 
 /**
- * A team: its sessions (start, join, close, reopen), its members and, for the owner, the invite
- * link and team management.
+ * A team: its sessions (start, join, close, reopen), its members and its invite link (any member
+ * can copy it; the owner can replace it), plus team management for the owner.
  */
 @Component({
   selector: "app-team-page",
@@ -170,22 +169,20 @@ export const REFRESH_MS = 30_000;
         <wa-card>
           <div class="wa-stack wa-gap-m">
             <h2>Invite link</h2>
+            @if (inviteUrl(); as url) {
+              <p class="meta">Anyone signed in who opens this link can join {{ t.name }}.</p>
+              <div class="wa-cluster wa-gap-xs grow">
+                <wa-input readonly aria-label="Invite link" [value]="url"></wa-input>
+                <wa-copy-button [value]="url" copy-label="Copy invite link"></wa-copy-button>
+              </div>
+            } @else if (isOwner()) {
+              <p class="meta">There's no invite link. Create one to let people join.</p>
+            } @else {
+              <p class="meta">
+                There's no invite link. Ask {{ owner()?.name ?? "the owner" }} to create one.
+              </p>
+            }
             @if (isOwner()) {
-              @if (inviteUrl(); as url) {
-                <p class="meta">Anyone signed in who opens this link can join {{ t.name }}.</p>
-                <div class="wa-cluster wa-gap-xs grow">
-                  <wa-input readonly aria-label="Invite link" [value]="url"></wa-input>
-                  <wa-copy-button [value]="url" copy-label="Copy invite link"></wa-copy-button>
-                </div>
-              } @else if (t.invite) {
-                <p class="meta">
-                  The invite link was created {{ formatDateTime(t.invite.createdAt) }}. For safety
-                  it can only be shown when it's created (or on the device that created it). Create
-                  a new link to copy it; the current one then stops working.
-                </p>
-              } @else {
-                <p class="meta">There's no invite link. Create one to let people join.</p>
-              }
               <div>
                 <wa-button
                   size="s"
@@ -198,10 +195,6 @@ export const REFRESH_MS = 30_000;
                   {{ t.invite ? "Create a new link" : "Create a link" }}
                 </wa-button>
               </div>
-            } @else {
-              <p class="meta">
-                Ask {{ owner()?.name ?? "the owner" }} for the team's invite link.
-              </p>
             }
           </div>
         </wa-card>
@@ -409,10 +402,9 @@ export class TeamPageComponent implements OnInit {
   readonly actionError = signal<string | null>(null);
   /** Which action is running (e.g. "close:{sessionId}"), for its button's spinner. */
   readonly busy = signal<string | null>(null);
-  /** The invite link created on this device, while it's still the team's current one. */
-  readonly invitePath = signal<string | null>(null);
+  /** The team's current invite link, shown to every member. */
   readonly inviteUrl = computed(() => {
-    const path = this.invitePath();
+    const path = this.team()?.invite?.path;
     return path ? `${location.origin}${path}` : null;
   });
 
@@ -448,7 +440,6 @@ export class TeamPageComponent implements OnInit {
       if (isNotFound(err)) {
         this.notFound.set(true);
         this.team.set(null);
-        forgetInvite(this.teamId);
       } else if (!quiet) {
         this.loadError.set(errorMessage(err));
       }
@@ -513,9 +504,7 @@ export class TeamPageComponent implements OnInit {
     const run = () =>
       this.act("invite", async () => {
         const invite = await this.api.regenerateInvite(this.teamId);
-        rememberInvite(this.teamId, invite);
-        this.invitePath.set(invite.path);
-        this.team.set({ ...t, invite: { createdAt: invite.createdAt } });
+        this.team.update((current) => (current ? { ...current, invite } : current));
       });
     if (!t.invite) {
       void run();
@@ -538,8 +527,6 @@ export class TeamPageComponent implements OnInit {
       run: () =>
         this.act(`owner:${m.userId}`, async () => {
           this.show(await this.api.makeOwner(this.teamId, m.userId));
-          forgetInvite(this.teamId);
-          this.invitePath.set(null);
         }),
     });
   }
@@ -571,7 +558,6 @@ export class TeamPageComponent implements OnInit {
       run: () =>
         this.act("leave", async () => {
           await this.api.leaveTeam(this.teamId);
-          forgetInvite(this.teamId);
           await this.router.navigateByUrl("/");
         }),
     });
@@ -587,7 +573,6 @@ export class TeamPageComponent implements OnInit {
       run: () =>
         this.act("delete", async () => {
           await this.api.deleteTeam(this.teamId);
-          forgetInvite(this.teamId);
           await this.router.navigateByUrl("/");
         }),
     });
@@ -650,8 +635,5 @@ export class TeamPageComponent implements OnInit {
     this.notFound.set(false);
     this.loadError.set(null);
     this.team.set(team);
-    this.invitePath.set(
-      team.role === "owner" ? readInvite(team.id, team.invite?.createdAt ?? null) : null,
-    );
   }
 }

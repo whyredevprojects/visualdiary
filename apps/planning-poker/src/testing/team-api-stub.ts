@@ -77,7 +77,7 @@ export const teamDetail = (over: Partial<TeamDetailDto> = {}): TeamDetailDto => 
   members: [member()],
   openSessions: [],
   closedSessions: [],
-  invite: { createdAt: 5 },
+  invite: { token: "tok", path: "/join/tok", createdAt: 5 },
   ...over,
 });
 

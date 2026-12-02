@@ -21,11 +21,12 @@ CREATE TABLE team_members (
 -- "Your teams" for a user.
 CREATE INDEX team_members_user ON team_members (user_id);
 
--- One reusable invite link per team. Only the SHA-256 (hex) of the token is
--- stored; regenerating replaces the row, so the old link stops working.
+-- One reusable invite link per team. The token is stored as is (it is a
+-- revocable capability, and every member can copy the link at any time);
+-- regenerating replaces the row, so the old link stops working.
 CREATE TABLE team_invites (
   team_id TEXT PRIMARY KEY NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,
+  token TEXT NOT NULL UNIQUE,
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );

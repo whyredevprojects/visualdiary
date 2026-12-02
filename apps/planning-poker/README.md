@@ -71,12 +71,10 @@ shows an error instead of a room that never connects.
 - **Home**: signed in, "Your teams" (and creating one) above the quick room;
   signed out, the quick room and "Sign in for teams". The account menu changes
   the account's name (what teammates see in sessions) and signs out.
-- **Team page**: sessions (start, join, close, reopen), members (owner: make
-  owner, remove), leave, and for the owner rename, delete and the invite link.
-  Only the token's hash is stored, so the link can be shown only when it's
-  created: the owner's browser keeps the latest one it created
-  (`localStorage`, `pp-invite-{teamId}`) and shows it while it's still the
-  team's current link; elsewhere the owner creates a new one.
+- **Team page**: sessions (start, join, close, reopen), the invite link (every
+  member can see and copy it; the owner can replace it with a new one, which
+  stops the old link working), members (owner: make owner, remove), leave, and
+  for the owner rename and delete.
 - **Join page** (`/join/:token`): previews the team; only **Join team** joins.
 - **Team session room**: the quick room's UI (`room/room-view.ts`) with the
   account's name, no name prompt. On close code `4410` it shows "This session
@@ -87,8 +85,9 @@ shows an error instead of a room that never connects.
 ### Data
 
 Planning Poker's own D1 database holds `teams`, `team_members` (role `owner`
-or `member`), `team_invites` (one per team; only the SHA-256 of the token is
-stored, so regenerating the link makes the old one stop working) and
+or `member`), `team_invites` (one per team; the token is stored as is, since the
+link is shown to every member, and regenerating it makes the old one stop
+working) and
 `team_sessions` (open while `closed_at` is null). Users live in the shared
 identity database (`ACCOUNTS_DB`) and are referenced by id only; member names
 are read from there.

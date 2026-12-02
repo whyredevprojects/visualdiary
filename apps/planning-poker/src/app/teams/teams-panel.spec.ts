@@ -8,7 +8,6 @@ import {
   teamDetail,
 } from "../../testing/team-api-stub";
 import { ApiError, TeamApiService } from "../services/team-api.service";
-import { readInvite } from "./invite-links";
 import { TeamsPanelComponent } from "./teams-panel";
 
 let api: TeamApiStub;
@@ -55,7 +54,7 @@ describe("TeamsPanelComponent", () => {
     expect(c.loadError()).toBeNull();
   });
 
-  it("PANEL-03: creating a team keeps its invite link and opens it", async () => {
+  it("PANEL-03: creating a team opens it", async () => {
     api.createTeam.mockResolvedValue({
       team: teamDetail(),
       invite: { token: "tok", path: "/join/tok", createdAt: 5 },
@@ -64,7 +63,6 @@ describe("TeamsPanelComponent", () => {
     c.newName.set("  Platform ");
     await c.create();
     expect(api.createTeam).toHaveBeenCalledWith("Platform");
-    expect(readInvite(TEAM_ID, 5)).toBe("/join/tok");
     expect(router.navigate).toHaveBeenCalledWith(["/team", TEAM_ID]);
   });
 

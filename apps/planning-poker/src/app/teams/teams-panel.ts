@@ -11,7 +11,6 @@ import { inputValue } from "../auth/sign-in-fields";
 import { errorMessage, TeamApiService } from "../services/team-api.service";
 import { plural } from "../shared/format";
 import { LIMITS, type TeamSummaryDto } from "../shared/team-api";
-import { rememberInvite } from "./invite-links";
 
 /** The landing page's "Your teams": every team you're in, and a form to create one. */
 @Component({
@@ -177,8 +176,7 @@ export class TeamsPanelComponent implements OnInit {
     this.creating.set(true);
     this.createError.set(null);
     try {
-      const { team, invite } = await this.api.createTeam(name);
-      rememberInvite(team.id, invite);
+      const { team } = await this.api.createTeam(name);
       await this.router.navigate(["/team", team.id]);
     } catch (err) {
       this.createError.set(errorMessage(err));

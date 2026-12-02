@@ -74,7 +74,7 @@ export async function membership(
 export async function createTeam(
   db: D1Database,
   team: TeamRow,
-  invite: { tokenHash: string; createdAt: number },
+  invite: { token: string; createdAt: number },
 ): Promise<void> {
   await db.batch([
     db
@@ -87,9 +87,9 @@ export async function createTeam(
       .bind(team.id, team.created_by, team.created_at),
     db
       .prepare(
-        "INSERT INTO team_invites (team_id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO team_invites (team_id, token, created_by, created_at) VALUES (?, ?, ?, ?)",
       )
-      .bind(team.id, invite.tokenHash, team.created_by, invite.createdAt),
+      .bind(team.id, invite.token, team.created_by, invite.createdAt),
   ]);
 }
 
@@ -157,14 +157,14 @@ export async function memberRole(
 }
 
 /**
- * Adds `userId` to the team whose current invite has `tokenHash`, in one statement: if the invite
+ * Adds `userId` to the team whose current invite has `token`, in one statement: if the invite
  * was regenerated or the team deleted meanwhile, nothing is added. True when a row was added
  * (false: already a member, or the invite no longer leads to `teamId`).
  */
 export async function addMemberByInvite(
   db: D1Database,
   teamId: string,
-  tokenHash: string,
+  token: string,
   userId: string,
   now: number,
 ): Promise<boolean> {
@@ -172,10 +172,10 @@ export async function addMemberByInvite(
   const res = await db
     .prepare(
       `INSERT INTO team_members (team_id, user_id, role, joined_at)
-       SELECT team_id, ?3, 'member', ?4 FROM team_invites WHERE team_id = ?1 AND token_hash = ?2
+       SELECT team_id, ?3, 'member', ?4 FROM team_invites WHERE team_id = ?1 AND token = ?2
        ON CONFLICT (team_id, user_id) DO NOTHING`,
     )
-    .bind(teamId, tokenHash, userId, now)
+    .bind(teamId, token, userId, now)
     .run();
   return res.meta.changes > 0;
 }
@@ -238,29 +238,29 @@ export async function transferOwnership(
 export async function inviteOf(
   db: D1Database,
   teamId: string,
-): Promise<{ created_at: number } | null> {
+): Promise<{ token: string; created_at: number } | null> {
   return db
-    .prepare("SELECT created_at FROM team_invites WHERE team_id = ?")
+    .prepare("SELECT token, created_at FROM team_invites WHERE team_id = ?")
     .bind(teamId)
-    .first<{ created_at: number }>();
+    .first<{ token: string; created_at: number }>();
 }
 
 /** Replaces the team's invite (the old token stops working). */
 export async function setInvite(
   db: D1Database,
   teamId: string,
-  tokenHash: string,
+  token: string,
   userId: string,
   now: number,
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO team_invites (team_id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)
+      `INSERT INTO team_invites (team_id, token, created_by, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT (team_id) DO UPDATE SET
-         token_hash = excluded.token_hash, created_by = excluded.created_by,
+         token = excluded.token, created_by = excluded.created_by,
          created_at = excluded.created_at`,
     )
-    .bind(teamId, tokenHash, userId, now)
+    .bind(teamId, token, userId, now)
     .run();
 }
 
@@ -268,13 +268,13 @@ export async function deleteInvite(db: D1Database, teamId: string): Promise<void
   await db.prepare("DELETE FROM team_invites WHERE team_id = ?").bind(teamId).run();
 }
 
-export async function teamByInviteHash(db: D1Database, tokenHash: string): Promise<TeamRow | null> {
+export async function teamByInvite(db: D1Database, token: string): Promise<TeamRow | null> {
   return db
     .prepare(
       `SELECT t.id, t.name, t.created_by, t.created_at
-       FROM team_invites i JOIN teams t ON t.id = i.team_id WHERE i.token_hash = ?`,
+       FROM team_invites i JOIN teams t ON t.id = i.team_id WHERE i.token = ?`,
     )
-    .bind(tokenHash)
+    .bind(token)
     .first<TeamRow>();
 }
 

@@ -50,8 +50,8 @@ during a deploy).
 
 - **Frontend**: Angular 22, standalone components, signals, zoneless change detection
 - **Real-time**: PartyServer/Durable Objects (WebSocket) + Yjs (conflict-free data sync)
-- **Persistence**: localStorage for user name (`pp-name`) and the owner's latest invite link
-  (`pp-invite-{teamId}`), Yjs snapshot in each room's Durable Object storage
+- **Persistence**: localStorage for user name (`pp-name`), Yjs snapshot in each room's Durable
+  Object storage
 - **Accounts and teams**: Hono app under `/api` (`party/api/`) with `accountsRoutes()` at
   `/api/auth/*`; teams, invites and team sessions in D1 via plain prepared statements
   (`party/api/store.ts`)
@@ -83,7 +83,7 @@ during a deploy).
 | `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`      |
 | `src/app/auth/`                        | `AuthService`, sign-in, `/auth/confirm`, account menu, Turnstile, guard                   |
 | `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)               |
-| `src/app/teams/`                       | Teams panel (landing), team page, join page, team session room, invite-link cache         |
+| `src/app/teams/`                       | Teams panel (landing), team page, join page, team session room                            |
 | `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)   |
 | `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                   |
 | `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)               |
@@ -111,7 +111,8 @@ actions are 403 for members; writes are same-origin only. Types are in
 
 - `GET /config` (public), `GET /me`, `/auth/*` (shared accounts: sign-in, `update-user`, …)
 - `GET /teams`, `POST /teams {name}` → 201 `{team, invite}`
-- `GET /teams/:id`, `PATCH /teams/:id {name}` (owner), `DELETE /teams/:id` (owner)
+- `GET /teams/:id` (includes the current invite link, `InviteDto | null`, for every member),
+  `PATCH /teams/:id {name}` (owner), `DELETE /teams/:id` (owner)
 - `POST /teams/:id/invite` (owner, regenerate) → 201 `InviteDto`; `DELETE /teams/:id/invite`
 - `POST /teams/:id/leave`; `DELETE /teams/:id/members/:userId` (owner);
   `POST /teams/:id/members/:userId/make-owner` (owner)
@@ -163,6 +164,10 @@ the server to hide them.
   `main` (the route guard is a dynamic import for that reason). Most of the initial Web
   Awesome code is `<wa-icon>` (its built-in system icon set and animation styles), which `wa-button` and
   `wa-input` import too, so it can't be moved out of the initial bundle
+- Icons are self-hosted: `scripts/copy-icons.mjs` (run by `build`, `start`, `dev`) copies every
+  `<wa-icon name="…">` used under `src/` from `@fortawesome/fontawesome-free` (solid, or regular
+  with `variant="regular"`) into `public/icons/fa/<variant>` (git-ignored), and `main.ts` calls `setIconPath("/icons/fa")`.
+  An icon must have a static `name`, and a name that isn't in Font Awesome Free fails the build
 - Web Awesome (`^3.x`) uses the short size values (`size="s"`, `"m"`, `"l"`); `small` / `medium` /
   `large` are deprecated and log a console warning
 - Web Awesome's global CSS is listed file by file in `angular.json` (`styles`): the parts of

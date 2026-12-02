@@ -92,17 +92,12 @@ async function ownerAccess(c: Ctx): Promise<store.TeamRow> {
 
 // --- Invites ---
 
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+function inviteDto(token: string, createdAt: number): InviteDto {
+  return { token, path: `/join/${token}`, createdAt };
 }
 
-async function newInvite(): Promise<{ dto: InviteDto; hash: string }> {
-  const token = randomToken(32);
-  return {
-    dto: { token, path: `/join/${token}`, createdAt: Date.now() },
-    hash: await sha256Hex(token),
-  };
+function newInvite(): InviteDto {
+  return inviteDto(randomToken(32), Date.now());
 }
 
 // --- Output ---
@@ -163,7 +158,7 @@ async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<
     members,
     openSessions: open.map((s) => sessionDto(s, names, counts.get(s.id) ?? null)),
     closedSessions: closed.map((s) => sessionDto(s, names)),
-    invite: invite ? { createdAt: invite.created_at } : null,
+    invite: invite ? inviteDto(invite.token, invite.created_at) : null,
   };
 }
 
@@ -242,15 +237,9 @@ export const teamRoutes = new Hono<AppEnv>()
       created_by: c.var.user.id,
       created_at: Date.now(),
     };
-    const invite = await newInvite();
-    await store.createTeam(c.env.DB, team, {
-      tokenHash: invite.hash,
-      createdAt: invite.dto.createdAt,
-    });
-    return c.json<CreateTeamResponse>(
-      { team: await teamDetail(c, team, "owner"), invite: invite.dto },
-      201,
-    );
+    const invite = newInvite();
+    await store.createTeam(c.env.DB, team, invite);
+    return c.json<CreateTeamResponse>({ team: await teamDetail(c, team, "owner"), invite }, 201);
   })
   .get("/:teamId", async (c) => {
     const { team, role } = await teamAccess(c);
@@ -271,12 +260,12 @@ export const teamRoutes = new Hono<AppEnv>()
     }
     return c.body(null, 204);
   })
-  // Invite link: owner only. The token is returned here and nowhere else.
+  // Invite link: every member sees it (GET /:teamId); only the owner regenerates or turns it off.
   .post("/:teamId/invite", async (c) => {
     const team = await ownerAccess(c);
-    const invite = await newInvite();
-    await store.setInvite(c.env.DB, team.id, invite.hash, c.var.user.id, invite.dto.createdAt);
-    return c.json<InviteDto>(invite.dto, 201);
+    const invite = newInvite();
+    await store.setInvite(c.env.DB, team.id, invite.token, c.var.user.id, invite.createdAt);
+    return c.json<InviteDto>(invite, 201);
   })
   .delete("/:teamId/invite", async (c) => {
     const team = await ownerAccess(c);
@@ -374,8 +363,8 @@ export const teamRoutes = new Hono<AppEnv>()
 export const inviteRoutes = new Hono<AppEnv>()
   .use(requireUser)
   .post("/preview", async (c) => {
-    const hash = await sha256Hex(tokenField(await jsonBody(c)));
-    const team = await store.teamByInviteHash(c.env.DB, hash);
+    const token = tokenField(await jsonBody(c));
+    const team = await store.teamByInvite(c.env.DB, token);
     if (!team) throw notFound("Invite");
     const [count, role] = await Promise.all([
       store.memberCount(c.env.DB, team.id),
@@ -389,12 +378,12 @@ export const inviteRoutes = new Hono<AppEnv>()
     });
   })
   .post("/accept", async (c) => {
-    const hash = await sha256Hex(tokenField(await jsonBody(c)));
-    const team = await store.teamByInviteHash(c.env.DB, hash);
+    const token = tokenField(await jsonBody(c));
+    const team = await store.teamByInvite(c.env.DB, token);
     if (!team) throw notFound("Invite");
     const userId = c.var.user.id;
     // Inserted only while the invite still leads to this team (not regenerated, team not deleted)
-    if (await store.addMemberByInvite(c.env.DB, team.id, hash, userId, Date.now())) {
+    if (await store.addMemberByInvite(c.env.DB, team.id, token, userId, Date.now())) {
       return c.json<JoinTeamResponse>({ teamId: team.id, joined: true });
     }
     if ((await store.memberRole(c.env.DB, team.id, userId)) === null) throw notFound("Invite");

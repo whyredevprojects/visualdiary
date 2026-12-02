@@ -93,6 +93,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261027.1
         version: 5.20261102.1
+      '@fortawesome/fontawesome-free':
+        specifier: 7.3.1
+        version: 7.3.1
       '@types/canvas-confetti':
         specifier: ^1.9.0
         version: 1.9.0

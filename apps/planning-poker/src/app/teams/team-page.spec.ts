@@ -13,7 +13,6 @@ import {
 } from "../../testing/team-api-stub";
 import { AUTH_CLIENT_LOADER, AuthService } from "../auth/auth.service";
 import { ApiError, TeamApiService } from "../services/team-api.service";
-import { rememberInvite } from "./invite-links";
 import { TeamPageComponent } from "./team-page";
 
 let api: TeamApiStub;
@@ -69,25 +68,23 @@ describe("loading", () => {
 });
 
 describe("invite link", () => {
-  it("TEAM-10: the owner sees the link this device created", async () => {
-    rememberInvite(TEAM_ID, { token: "tok", path: "/join/tok", createdAt: 5 });
+  it("TEAM-10: the owner sees the team's link", async () => {
     const c = await setup();
     expect(c.inviteUrl()).toBe(`${location.origin}/join/tok`);
   });
 
-  it("TEAM-11: a link created elsewhere isn't known here", async () => {
-    rememberInvite(TEAM_ID, { token: "old", path: "/join/old", createdAt: 1 });
-    const c = await setup();
-    expect(c.inviteUrl()).toBeNull();
-  });
-
-  it("TEAM-12: members never see a stored link", async () => {
-    rememberInvite(TEAM_ID, { token: "tok", path: "/join/tok", createdAt: 5 });
+  it("TEAM-11: members see it too", async () => {
     const c = await setup(teamDetail({ role: "member" }));
+    expect(c.isOwner()).toBe(false);
+    expect(c.inviteUrl()).toBe(`${location.origin}/join/tok`);
+  });
+
+  it("TEAM-12: no link when it's turned off", async () => {
+    const c = await setup(teamDetail({ invite: null }));
     expect(c.inviteUrl()).toBeNull();
   });
 
-  it("TEAM-13: regenerating asks first, then shows and keeps the new link", async () => {
+  it("TEAM-13: regenerating asks first, then shows the new link", async () => {
     api.regenerateInvite.mockResolvedValue({ token: "new", path: "/join/new", createdAt: 9 });
     const c = await setup();
     c.confirmRegenerate();
@@ -95,7 +92,7 @@ describe("invite link", () => {
     await c.runPending();
     expect(api.regenerateInvite).toHaveBeenCalledWith(TEAM_ID);
     expect(c.inviteUrl()).toBe(`${location.origin}/join/new`);
-    expect(c.team()?.invite).toEqual({ createdAt: 9 });
+    expect(c.team()?.invite).toEqual({ token: "new", path: "/join/new", createdAt: 9 });
   });
 
   it("TEAM-14: with no link yet, creating one doesn't ask", async () => {
@@ -196,7 +193,6 @@ describe("members", () => {
     await c.runPending();
     expect(api.removeMember).toHaveBeenCalledWith(TEAM_ID, BOB.userId);
 
-    rememberInvite(TEAM_ID, { token: "tok", path: "/join/tok", createdAt: 5 });
     api.makeOwner.mockResolvedValue(
       teamDetail({
         role: "member",
@@ -207,7 +203,8 @@ describe("members", () => {
     await c.runPending();
     expect(api.makeOwner).toHaveBeenCalledWith(TEAM_ID, BOB.userId);
     expect(c.isOwner()).toBe(false);
-    expect(localStorage.getItem(`pp-invite-${TEAM_ID}`)).toBeNull();
+    // A former owner still sees the link (any member can share it)
+    expect(c.inviteUrl()).toBe(`${location.origin}/join/tok`);
   });
 
   it("TEAM-34: rename and delete", async () => {

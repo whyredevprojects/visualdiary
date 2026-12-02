@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody } from "../shared/api";
 import type { AppEnv } from "./env";
-import { sameOriginOnly, withServices } from "./middleware";
+import { refreshRemindersAfterWrite, sameOriginOnly, withServices } from "./middleware";
 import { configRoutes } from "./routes/config";
 import { dayRoutes } from "./routes/days";
 import { meRoutes } from "./routes/me";
@@ -15,8 +15,7 @@ import { tagRoutes } from "./routes/tags";
 import { timesheetRoutes } from "./routes/timesheet";
 
 /*
- * Foundation-owned. Each feature slice owns its router file(s) under
- * routes/ and adds endpoints there; nobody needs to edit this file.
+ * One router file per feature under routes/.
  *
  * Each router is mounted under its own prefix on purpose: in Hono, a
  * sub-router's `.use()` middleware applies to every path under its mount
@@ -30,17 +29,15 @@ export const app = new Hono<AppEnv>()
   .route("/auth", accountsRoutes())
   .route("/config", configRoutes)
   .use(sameOriginOnly)
+  // Punches and day edits move the next reminder (cron/reminders.ts).
+  .use(refreshRemindersAfterWrite)
   .route("/me", meRoutes)
-  // now slice
   .route("/now", nowRoutes)
   .route("/punch", punchRoutes)
-  // timesheet_history slice
   .route("/days", dayRoutes)
   .route("/timesheet", timesheetRoutes)
-  // stats_tags slice
   .route("/stats", statsRoutes)
   .route("/tags", tagRoutes)
-  // settings_pwa slice
   .route("/settings", settingsRoutes)
   .route("/allowances", allowanceRoutes)
   .route("/push", pushRoutes)

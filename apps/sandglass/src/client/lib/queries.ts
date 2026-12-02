@@ -1,9 +1,8 @@
 /**
- * Server state shared by every feature (TanStack Query), foundation-owned.
+ * Server state shared by every feature (TanStack Query).
  *
  * Rules for feature slices:
- * - Every query key comes from `keys` below (all features' keys are
- *   declared here up front, so nobody edits this file). Feature hooks live
+ * - Every query key comes from `keys` below. Feature hooks live
  *   in src/client/features/<slice>/queries.ts.
  * - Components never call `api()` directly; they go through hooks.
  * - After any write that changes day data (punch, edit, override, tag
@@ -20,25 +19,33 @@ export const keys = {
   config: ["config"] as const,
   me: ["me"] as const,
   tags: ["tags"] as const,
-  /** GET /now (now slice). */
+  /** GET /tags/usage: use counts and lost time per tag (under `tags`, so it refreshes with them). */
+  tagUsage: ["tags", "usage"] as const,
+  /** GET /allowances. */
+  allowances: ["allowances"] as const,
+  /** GET /now. */
   now: ["now"] as const,
   /** GET /days?from&to. */
   days: (from: string, to: string) => ["days", from, to] as const,
   /** GET /days/:date. */
   day: (date: string) => ["day", date] as const,
-  /** GET /timesheet/:periodStart (timesheet_history slice). */
+  /** GET /timesheet/:periodStart. */
   timesheet: (periodStart: string) => ["timesheet", periodStart] as const,
-  /** GET /stats?range&key (stats_tags slice). */
+  /** GET /stats?range&key. */
   stats: (range: string, key: string) => ["stats", range, key] as const,
-  /** GET /push/subscriptions (settings_pwa slice). */
+  /** GET /push/subscriptions. */
   devices: ["push-devices"] as const,
 };
 
-/** Everything derived from punches, edits, overrides or tags. */
+/** Everything derived from punches, edits, overrides or tags (tag use counts included). */
 export function invalidateDayData(qc: QueryClient): void {
   for (const prefix of ["now", "days", "day", "timesheet", "stats"]) {
     void qc.invalidateQueries({ queryKey: [prefix] });
   }
+  // Use counts: stale, but not refetched while shown, so the step-out
+  // sheet's chips (most used first) don't jump under a finger. Tags and
+  // Stats refetch them when they mount.
+  void qc.invalidateQueries({ queryKey: keys.tagUsage, refetchType: "none" });
 }
 
 /* ── Session and settings ─────────────────────────────────────────────── */

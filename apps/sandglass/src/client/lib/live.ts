@@ -1,5 +1,5 @@
 /**
- * Live day arithmetic in the browser (foundation-owned): recomputes a
+ * Live day arithmetic in the browser: recomputes a
  * WorkDayDto with the shared domain at the current instant, so the
  * countdown ticks without asking the server.
  */

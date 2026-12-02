@@ -43,7 +43,12 @@ export interface DayContext {
 
 export type DayState = "not_started" | "working" | "lunch" | "away" | "done";
 
-export type ReviewReason = "open_at_rollover" | "over_max_session";
+/**
+ * Why a day needs review: a segment still open at rollover or past the
+ * maximum session, or one closed automatically at zero (`auto_closed`)
+ * whose end the user hasn't confirmed.
+ */
+export type ReviewReason = "open_at_rollover" | "over_max_session" | "auto_closed";
 
 export interface OpenAbsenceInfo {
   id: string;
@@ -85,7 +90,7 @@ export interface DayTotals {
   shortfallTagId: string | null;
   needsReview: boolean;
   reviewReasons: readonly ReviewReason[];
-  /** True when an open segment was cut short for review (the count is provisional). */
+  /** True when a segment's end is provisional (cut short or closed at zero for review). */
   provisional: boolean;
   /** When credited time reached the target; null if not (yet) reached or met without work. */
   zeroAt: Instant | null;
@@ -204,7 +209,8 @@ export function computeDay(day: WorkDay, ctx: DayContext): DayTotals {
   /* Open segments (normally at most one) */
   const reviewReasons = new Set<ReviewReason>();
   let openSegmentId: string | null = null;
-  let provisional = false;
+  let provisional = segments.some((s) => s.end !== null && s.needsReview === true);
+  if (provisional) reviewReasons.add("auto_closed");
   for (const s of segments) {
     if (s.end !== null) continue;
     openSegmentId = s.id;

@@ -1,6 +1,6 @@
 /**
  * Request-body building blocks shared by every feature, so the browser and
- * the Worker validate alike. Foundation-owned; feature slices put their
+ * the Worker validate alike. Each feature puts its
  * request schemas in src/shared/schemas/<feature>.ts and import these.
  */
 

@@ -14,6 +14,11 @@ export interface Segment {
   id: string;
   start: Instant;
   end: Instant | null;
+  /**
+   * Closed automatically at the moment the countdown hit zero (a forgotten
+   * clock-out, so the next day could start). The day still needs review.
+   */
+  needsReview?: boolean;
 }
 
 /**

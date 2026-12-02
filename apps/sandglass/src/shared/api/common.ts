@@ -1,7 +1,6 @@
 /**
- * The JSON API contract shared by every feature (foundation-owned: feature
- * slices add their own DTOs in src/shared/api/<feature>.ts and never edit
- * this file).
+ * The JSON API contract shared by every feature (features add their own
+ * DTOs in src/shared/api/<feature>.ts).
  *
  * Every endpoint is under /api. Bodies are JSON. Errors use ApiErrorBody
  * with an HTTP status; validation errors are 400 with `fields`. Instants
@@ -9,7 +8,7 @@
  * the user's zone with the 04:00 rollover; durations and targets in DTOs
  * are minutes unless the name ends in `Ms`.
  *
- * Endpoints (owner in brackets; see apps/sandglass/README.md "File ownership"):
+ * Endpoints (feature area in brackets; see apps/sandglass/README.md):
  *   GET    /config                    PublicConfigDto (public)        [foundation]
  *   *      /auth/*                    better-auth                     [foundation]
  *   GET    /me                        MeDto                           [foundation]
@@ -114,6 +113,8 @@ export interface SegmentDto {
   edited: boolean;
   originalStart: Instant | null;
   originalEnd: Instant | null;
+  /** Closed automatically at zero; the day needs review until confirmed. */
+  needsReview: boolean;
 }
 
 export interface AbsenceDto {

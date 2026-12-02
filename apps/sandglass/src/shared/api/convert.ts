@@ -9,7 +9,12 @@ export function toWorkDay(dto: WorkDayDto): WorkDay {
     timeZone: dto.timeZone,
     targetMinutes: dto.targetMinutes,
     allowances: dto.allowances,
-    segments: dto.segments.map((s) => ({ id: s.id, start: s.start, end: s.end })),
+    segments: dto.segments.map((s) => ({
+      id: s.id,
+      start: s.start,
+      end: s.end,
+      needsReview: s.needsReview,
+    })),
     absences: dto.absences.map((a) => ({
       id: a.id,
       start: a.start,

@@ -19,7 +19,7 @@
    The Now hero is always a dark panel (class="sg-hero wa-dark"), in both
    schemes: a glow needs a dark ground (theming.md §3.9, accepted).
 
-   Foundation-owned. Feature CSS lives in its own file and uses these tokens.
+   Feature CSS lives in its own file and uses these tokens.
    ============================================================================= */
 
 @layer wa-theme-overrides {

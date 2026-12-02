@@ -1,5 +1,5 @@
 /**
- * Reading work days (foundation-owned, used by every feature): loads a
+ * Reading work days (used by every feature): loads a
  * date range in a fixed number of queries, fills dates without punches
  * from the schedule (and any override), and maps rows onto the pure domain
  * (src/shared/domain) for the arithmetic. Writes to segments and absences
@@ -74,7 +74,12 @@ function toWorkDayDomain(
     timeZone: row.timeZone,
     targetMinutes: row.targetMinutes,
     allowances: allowanceRuleList(row.allowances),
-    segments: segs.map((s) => ({ id: s.id, start: s.startAt, end: s.endAt })),
+    segments: segs.map((s) => ({
+      id: s.id,
+      start: s.startAt,
+      end: s.endAt,
+      needsReview: s.needsReview,
+    })),
     absences: abs.map((a) => ({
       id: a.id,
       start: a.startAt,
@@ -209,6 +214,7 @@ export function toSegmentDto(row: SegmentRow): SegmentDto {
     edited: row.edited,
     originalStart: row.originalStartAt,
     originalEnd: row.originalEndAt,
+    needsReview: row.needsReview,
   };
 }
 

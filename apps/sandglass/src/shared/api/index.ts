@@ -1,7 +1,7 @@
 /**
- * Barrel for the API contract. Foundation types live in ./common; each
- * feature slice owns ./now, ./timesheet, ./stats and ./settings and
- * exports its DTOs from there (import them from their own module).
+ * Barrel for the API contract. Shared types live in ./common; each feature
+ * (./now, ./timesheet, ./stats, ./settings) exports its DTOs from its own
+ * module (import them from there).
  */
 
 export * from "./common";

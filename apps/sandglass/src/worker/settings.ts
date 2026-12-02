@@ -2,7 +2,7 @@
  * Per-user settings, created lazily on first use with the defaults from
  * concept §4 (and §8), in the zone Cloudflare detects for the request. The
  * first use also seeds the starter tags and the Lunch allowance, so every
- * user always has them. Foundation-owned: features read settings through
+ * user always has them. Features read settings through
  * `ensureSettings` / `toSettingsDto` / `settingsContext` and never parse
  * the JSON columns themselves.
  */

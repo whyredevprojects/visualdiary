@@ -175,6 +175,12 @@ export const segments = sqliteTable(
     edited: bool("edited"),
     originalStartAt: integer("original_start_at"),
     originalEndAt: integer("original_end_at"),
+    /**
+     * Closed automatically, not by the user: a forgotten clock-out ended at
+     * the moment the countdown hit zero so a new day could start. The day
+     * still needs review until the user confirms or edits the end.
+     */
+    needsReview: integer("needs_review", { mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at"),
     updatedAt: timestamp("updated_at"),
   },

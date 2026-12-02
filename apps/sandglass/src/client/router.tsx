@@ -1,5 +1,5 @@
 /**
- * Routes (foundation-owned). Feature pages are lazy so each slice's code
+ * Routes. Feature pages are lazy so each feature's code
  * splits on its own; a slice changes its page file, never this one.
  */
 

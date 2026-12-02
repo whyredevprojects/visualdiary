@@ -1,0 +1,1 @@
+ALTER TABLE `segments` ADD `needs_review` integer DEFAULT false NOT NULL;

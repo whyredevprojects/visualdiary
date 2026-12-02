@@ -251,6 +251,19 @@ describe("computeDay: forgotten clock-out (needs review)", () => {
     expect(t.zeroAt).toBe(at(MON, "18:00"));
   });
 
+  it("keeps asking about a segment closed automatically at zero", () => {
+    const closed = { ...seg(MON, "09:00", "18:00"), needsReview: true };
+    const t = compute(day(MON, { segments: [closed] }), at("2026-12-01", "10:00"));
+    expect(t.needsReview).toBe(true);
+    expect(t.reviewReasons).toEqual(["auto_closed"]);
+    expect(t.provisional).toBe(true);
+    expect(t.creditedMs).toBe(H(9));
+    const confirmed = { ...closed, needsReview: false };
+    expect(
+      compute(day(MON, { segments: [confirmed] }), at("2026-12-01", "10:00")).needsReview,
+    ).toBe(false);
+  });
+
   it("flags a segment longer than the maximum session the same day", () => {
     const d = day(MON, { segments: [seg(MON, "04:30", null)] });
     const t = compute(d, at(MON, "18:45"));

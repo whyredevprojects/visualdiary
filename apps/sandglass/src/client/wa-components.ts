@@ -1,4 +1,4 @@
-// The Web Awesome components registered at startup (foundation-owned).
+// The Web Awesome components registered at startup.
 // These are the ones the shell, sign-in and the Now screen (the eager home
 // screen) need, plus common form controls.
 //

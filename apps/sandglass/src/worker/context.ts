@@ -1,5 +1,5 @@
 /**
- * Per-request user context for feature routes (foundation-owned): the
+ * Per-request user context for feature routes: the
  * signed-in user's settings row (created on first use) and the parsed
  * SettingsContext the day arithmetic needs.
  */

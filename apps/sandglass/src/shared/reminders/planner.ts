@@ -184,7 +184,7 @@ function candidatesFor(input: ReminderPlanInput): Candidate[] {
       expiresAt: start + totals.targetMs,
       payload: {
         title: "Forgot to clock in?",
-        body: `Your day was due to start at ${clock(start)}. Clock in now, or tell Sandglass when you started.`,
+        body: `Your hours opened at ${clock(start)}. Clock in and they're yours, or tell Sandglass when you started.`,
         url: "/now",
         tag: "sg-clock-in",
         actions: [{ action: "clock_in", title: "Clock in now", url: "/now?do=clock_in" }],
@@ -240,8 +240,8 @@ function candidatesFor(input: ReminderPlanInput): Candidate[] {
         at: zero,
         expiresAt: zero + DAY_COMPLETE_STALE_MS,
         payload: {
-          title: "Day complete",
-          body: `${formatHoursMinutes(msToMinutes(totals.targetMs))} done. Anything more counts as overtime.`,
+          title: "Day well spent",
+          body: `You used all ${formatHoursMinutes(msToMinutes(totals.targetMs))}. Anything more is extra for the week.`,
           url: "/now",
           tag: "sg-day",
           actions: [{ action: "done", title: "Done for today", url: "/now?do=done" }],
@@ -268,7 +268,7 @@ function candidatesFor(input: ReminderPlanInput): Candidate[] {
         expiresAt: lateOk && late > first ? late : window.end,
         payload: {
           title: "Still clocked in?",
-          body: `You reached zero at ${clock(zero)} and the clock is still running. If you've left, clock out and set the time.`,
+          body: `You'd used your full day by ${clock(zero)} and the clock is still running. If you've left, clock out and set the time.`,
           url: "/now",
           tag: "sg-day",
           actions: stillWorkingActions,

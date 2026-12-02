@@ -1,8 +1,8 @@
 # Sandglass
 
-_Clock in, watch the day run down to zero, and have your biweekly timesheet already filled in._
+_Clock in, see how much day you have to work with, and have your biweekly timesheet already filled in._
 
-A personal attendance log: a daily countdown with the week balance under it,
+A personal attendance log: your hours in hand for the day with the week balance under it,
 a lunch allowance, tags for time away, and a pay-period timesheet in decimal
 hours ready to copy into the official log. Part of the
 [work tools monorepo](../../README.md): you sign in with the same account as

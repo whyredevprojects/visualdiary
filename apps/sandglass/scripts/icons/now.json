@@ -1,1 +1,15 @@
-{ "regular": [], "solid": [] }
+{
+  "regular": [],
+  "solid": [
+    "play",
+    "door-open",
+    "flag-checkered",
+    "rotate-left",
+    "clock-rotate-left",
+    "pause",
+    "circle-question",
+    "cloud-arrow-up",
+    "pen",
+    "tag"
+  ]
+}

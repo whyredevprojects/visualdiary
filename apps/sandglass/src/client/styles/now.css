@@ -1,0 +1,266 @@
+/* =============================================================================
+   Now screen (owned by the `now` slice). Tokens only (--wa-*, --sg-*).
+   The hero's heat and state colours come from sandglass-theme.css §4
+   (.sg-hero[data-state]); this file lays the hero out and spends the heat
+   budget: the glow lives only inside .sg-hero.
+   ============================================================================= */
+
+/* ── Hero ──────────────────────────────────────────────────────────────── */
+
+.sg-now-hero {
+  padding: var(--wa-space-l) var(--wa-space-m) var(--wa-space-xl);
+  border-radius: var(--wa-border-radius-l);
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: var(--wa-space-m);
+}
+
+.sg-now-state {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-m);
+}
+
+.sg-now-state-strong {
+  color: var(--wa-color-text-normal);
+  font-weight: var(--wa-font-weight-bold);
+}
+
+.sg-now-state-tag {
+  color: var(--sg-now-tag);
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+/* The ring and the lunch arc share one cell. */
+.sg-now-dial {
+  display: grid;
+  place-items: center;
+}
+
+.sg-now-dial > * {
+  grid-area: 1 / 1;
+}
+
+.sg-now-ring {
+  --size: var(--sg-ring-size);
+  --track-width: var(--sg-ring-width);
+  --track-color: var(--sg-ring-track);
+  --indicator-color: var(--sg-ring-color);
+  --indicator-transition-duration: var(--wa-transition-slow);
+}
+
+.sg-now-ring::part(indicator) {
+  filter: drop-shadow(var(--sg-glow));
+}
+
+.sg-now-strike .sg-now-ring::part(indicator) {
+  animation: sg-now-flash var(--sg-strike) var(--sg-ease-strike) 1;
+}
+
+.sg-hero[data-state="final"] .sg-now-ring::part(indicator) {
+  animation: sg-now-breathe var(--sg-breathe) ease-in-out infinite;
+}
+
+@keyframes sg-now-breathe {
+  50% {
+    filter: drop-shadow(0 0 var(--wa-space-xl) var(--sg-ring-color));
+  }
+}
+
+@keyframes sg-now-flash {
+  0% {
+    stroke: var(--wa-color-neutral-95);
+    filter: drop-shadow(0 0 var(--wa-space-2xl) var(--wa-color-neutral-95));
+  }
+  15% {
+    stroke: var(--wa-color-neutral-95);
+  }
+}
+
+/* Lunch: a spark arc inside the ring drains the allowance. */
+.sg-now-lunch-ring {
+  --size: calc(var(--sg-ring-size) - 3 * var(--sg-ring-width));
+  --track-width: calc(var(--sg-ring-width) / 3);
+  --track-color: transparent;
+  --indicator-color: var(--sg-lunch);
+  pointer-events: none;
+}
+
+.sg-now-readout {
+  display: grid;
+  justify-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.sg-now-digits {
+  font-size: var(--sg-digit-size);
+  font-weight: 800;
+  font-variation-settings: "wdth" var(--sg-font-display-width);
+  line-height: 1;
+  color: var(--wa-color-text-normal);
+  white-space: nowrap;
+}
+
+/* Fixed cells: a 1 becoming an 8 never moves its neighbours. */
+.sg-now-cell {
+  display: inline-block;
+  width: 0.56em;
+  text-align: center;
+}
+
+.sg-now-cell-sep {
+  width: 0.26em;
+}
+
+.sg-hero[data-state="final"] .sg-now-digits {
+  color: var(--sg-ring-color);
+}
+
+.sg-hero[data-state="over"] .sg-now-digits,
+.sg-now-over-label {
+  color: var(--sg-over);
+}
+
+.sg-hero[data-state="away"] .sg-now-digits {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-now-pause {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-l);
+}
+
+.sg-now-left-label,
+.sg-now-over-label {
+  font-size: var(--wa-font-size-s);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-now-over-label {
+  color: var(--sg-over);
+}
+
+.sg-now-lunch-timer {
+  color: var(--sg-lunch);
+  font-weight: var(--wa-font-weight-bold);
+  font-size: var(--wa-font-size-l);
+}
+
+.sg-now-finish {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-now-finish-strong {
+  color: var(--wa-color-text-normal);
+  font-weight: var(--wa-font-weight-bold);
+}
+
+/* ── Week line ─────────────────────────────────────────────────────────── */
+
+.sg-now-week {
+  text-align: center;
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-now-week strong {
+  color: var(--wa-color-text-normal);
+}
+
+/* ── Actions ───────────────────────────────────────────────────────────── */
+
+.sg-now-primary {
+  width: 100%;
+}
+
+.sg-now-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.sg-now-row > wa-button {
+  flex: 1 1 9em;
+}
+
+.sg-now-chip-icon {
+  color: var(--sg-now-tag);
+}
+
+.sg-now-save-note {
+  align-self: flex-start;
+}
+
+.sg-now-error {
+  color: var(--wa-color-warning-on-quiet);
+}
+
+.sg-now-sync wa-icon {
+  vertical-align: middle;
+}
+
+/* ── Timeline ──────────────────────────────────────────────────────────── */
+
+.sg-now-track {
+  position: relative;
+  height: var(--wa-space-xl);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-lowered);
+  overflow: hidden;
+}
+
+.sg-now-block {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--sg-now-left);
+  width: var(--sg-now-width);
+  box-sizing: border-box;
+  /* A surface-coloured hairline between neighbouring blocks. */
+  border-inline: var(--wa-border-width-s) solid var(--wa-color-surface-default);
+}
+
+.sg-now-block-work {
+  background: var(--sg-work);
+}
+
+.sg-now-block-lunch {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--sg-lunch) 0 var(--wa-space-2xs),
+    transparent var(--wa-space-2xs) var(--wa-space-xs)
+  );
+}
+
+.sg-now-block-away {
+  background: var(--sg-now-tag);
+}
+
+.sg-now-block-untagged {
+  outline: var(--wa-border-width-m) dashed var(--sg-untagged);
+  outline-offset: calc(-1 * var(--wa-border-width-m));
+}
+
+.sg-now-block-link {
+  display: block;
+  height: 100%;
+}
+
+/* ── Review ────────────────────────────────────────────────────────────── */
+
+.sg-now-review h2 {
+  color: var(--wa-color-text-normal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sg-now-strike .sg-now-ring::part(indicator) {
+    animation: none;
+  }
+  .sg-hero[data-state="final"] .sg-now-ring::part(indicator) {
+    animation: none;
+  }
+  .sg-now-ring {
+    --indicator-transition-duration: 0ms;
+  }
+}

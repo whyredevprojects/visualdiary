@@ -28,13 +28,9 @@
   "d1_databases": [
     {
       // Planning Poker's own data: teams, members, invite links, team sessions.
-      // The database does not exist yet. Before the first deploy, create it with
-      // `wrangler d1 create planning-poker` and replace this all-zero id with the one
-      // it prints (CI skips the deploy while it is the placeholder; local dev and
-      // tests work without it).
       "binding": "DB",
       "database_name": "planning-poker",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3100729a-23e1-4c60-89c1-d733a8c64013",
       "migrations_dir": "migrations"
     },
     {

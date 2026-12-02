@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { CLOSE_CODES } from "../src/app/shared/team-api";
+import { USER_ID_HEADER, USER_ID_KEY } from "./server";
 import { D, flush, T0 } from "./test/clock";
+import { FakeConnection } from "./test/fake-partyserver";
 import { FakeStorage } from "./test/fake-storage";
 import {
   CONFIDENT,
@@ -766,12 +769,181 @@ describe("persistence", () => {
   });
 });
 
-describe("default fetch", () => {
-  it("falls back to 404 when no party matches", async () => {
-    const { default: worker } = await import("./server");
-    const fetchFn = worker.fetch as (r: Request, env: unknown) => Promise<Response>;
-    const res = await fetchFn(new Request("http://x/unknown"), {});
-    expect(res.status).toBe(404);
+describe("team rooms", () => {
+  const TEAM_ROOM = "t-0b8c3f0e-6a1d-4c47-9a53-2f4d1e7c9a10";
+
+  /** What the room's D1 access check (store.roomAccess) answers. */
+  interface Access {
+    open: boolean;
+    member: boolean;
+  }
+  let access: Access | null | Error;
+  /** When set, the access check waits for this before answering. */
+  let gate: Promise<void> | null;
+  const queries: unknown[][] = [];
+
+  beforeEach(() => {
+    access = { open: true, member: true };
+    gate = null;
+    queries.length = 0;
+    const db = {
+      prepare: () => ({
+        bind: (...args: unknown[]) => ({
+          first: async () => {
+            queries.push(args);
+            if (gate) await gate;
+            if (access instanceof Error) throw access;
+            if (access === null) return null;
+            return { team_id: "team", open: access.open ? 1 : 0, member: access.member ? 1 : 0 };
+          },
+        }),
+      }),
+    };
+    (h.server as unknown as { env: unknown }).env = { DB: db };
+  });
+
+  /** Connects like the Worker does: with the user id header on team rooms. */
+  function connect(
+    userId: string | null,
+    id = `c-${Math.random()}`,
+  ): { conn: FakeConnection; done: Promise<void> } {
+    const conn = new FakeConnection(id);
+    // Like partyserver: registered in its id-keyed map before onConnect runs
+    (h.server as unknown as { connections: Map<string, FakeConnection> }).connections.set(id, conn);
+    const headers = userId ? { [USER_ID_HEADER]: userId } : undefined;
+    const done = h.server.onConnect(asConn(conn), {
+      request: new Request("http://x", { headers }),
+    } as Parameters<typeof h.server.onConnect>[1]);
+    return { conn, done };
+  }
+
+  async function connected(userId: string | null, id?: string): Promise<FakeConnection> {
+    const { conn, done } = connect(userId, id);
+    await done;
+    return conn;
+  }
+
+  const asTeamRoom = (): void => {
+    (h.server as unknown as { name: string }).name = TEAM_ROOM;
+  };
+
+  it("SRV-TEAM-01: remembers the user id the Worker attached, next to other state", async () => {
+    asTeamRoom();
+    const conn = await connected("user-1");
+    expect(conn.state).toMatchObject({ [USER_ID_KEY]: "user-1" });
+    expect(conn.custom()).toEqual([time(T0)]);
+  });
+
+  it("SRV-TEAM-02: closes a team-room connection that arrives without a user", async () => {
+    asTeamRoom();
+    const conn = await connected(null);
+    expect(conn.close).toHaveBeenCalledWith(CLOSE_CODES.unauthorized, expect.any(String));
+    expect(conn.custom()).toEqual([]);
+    expect(queries).toEqual([]);
+  });
+
+  it("SRV-TEAM-03: anonymous rooms still accept connections without a user", async () => {
+    const conn = await connected(null);
+    expect(conn.close).not.toHaveBeenCalled();
+    expect(conn.custom()).toEqual([time(T0)]);
+    expect(queries).toEqual([]);
+  });
+
+  it("SRV-TEAM-04: disconnect closes one user's sockets, or everyone's", async () => {
+    asTeamRoom();
+    const a1 = await connected("a");
+    const a2 = await connected("a");
+    const b = await connected("b");
+    expect(h.server.disconnect("a", CLOSE_CODES.removed, "bye")).toBe(2);
+    expect(a1.close).toHaveBeenCalledWith(CLOSE_CODES.removed, "bye");
+    expect(a2.close).toHaveBeenCalled();
+    expect(b.close).not.toHaveBeenCalled();
+    expect(h.server.disconnect(null, CLOSE_CODES.sessionClosed, "closed")).toBe(1);
+    expect(b.close).toHaveBeenCalledWith(CLOSE_CODES.sessionClosed, "closed");
+  });
+
+  it("SRV-TEAM-05: participantCount counts open sockets once per user", async () => {
+    asTeamRoom();
+    await connected("a");
+    await connected("a");
+    const b = await connected("b");
+    await connected(null); // refused: no user
+    expect(h.server.participantCount()).toBe(2);
+    b.readyState = 3;
+    expect(h.server.participantCount()).toBe(1);
+  });
+
+  it("SRV-TEAM-06: a hello keeps the user id", async () => {
+    asTeamRoom();
+    const conn = await connected("user-1");
+    await h.request(conn, { type: "hello", clientId: 7 });
+    expect(conn.state).toMatchObject({ [USER_ID_KEY]: "user-1", ppClientId: 7 });
+  });
+
+  // partyserver keys its connection map by the client-chosen `_pk` id; a second socket with the
+  // same id replaces the first there. Revocation must still reach both.
+  it("SRV-TEAM-07: sockets sharing a connection id are all closed and counted", async () => {
+    asTeamRoom();
+    const first = await connected("a", "same");
+    const second = await connected("a", "same");
+    const other = await connected("b", "same");
+    expect(h.server.participantCount()).toBe(2);
+    expect(h.server.disconnect("a", CLOSE_CODES.removed, "bye")).toBe(2);
+    expect(first.close).toHaveBeenCalledWith(CLOSE_CODES.removed, "bye");
+    expect(second.close).toHaveBeenCalledWith(CLOSE_CODES.removed, "bye");
+    expect(other.close).not.toHaveBeenCalled();
+    expect(h.server.disconnect(null, CLOSE_CODES.sessionClosed, "closed")).toBe(1);
+    expect(other.close).toHaveBeenCalled();
+  });
+
+  it("SRV-TEAM-08: re-checks access in D1 and refuses a closed session", async () => {
+    asTeamRoom();
+    access = { open: false, member: true };
+    const conn = await connected("a");
+    expect(queries).toEqual([["a", "0b8c3f0e-6a1d-4c47-9a53-2f4d1e7c9a10"]]);
+    expect(conn.close).toHaveBeenCalledWith(CLOSE_CODES.sessionClosed, expect.any(String));
+    expect(conn.sent).toEqual([]);
+    expect(h.server.participantCount()).toBe(0);
+  });
+
+  it("SRV-TEAM-09: refuses someone no longer in the team, or a deleted session", async () => {
+    asTeamRoom();
+    access = { open: true, member: false };
+    const removed = await connected("a");
+    expect(removed.close).toHaveBeenCalledWith(CLOSE_CODES.removed, expect.any(String));
+    access = null;
+    const gone = await connected("a");
+    expect(gone.close).toHaveBeenCalledWith(CLOSE_CODES.removed, expect.any(String));
+    expect(removed.sent).toEqual([]);
+    expect(gone.sent).toEqual([]);
+  });
+
+  it("SRV-TEAM-10: a failed access check refuses with a retryable code", async () => {
+    asTeamRoom();
+    access = new Error("D1 down");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const conn = await connected("a");
+    expect(conn.close).toHaveBeenCalledWith(1011, expect.any(String));
+    expect(conn.sent).toEqual([]);
+  });
+
+  // The Worker's gate passed, then a close/removal committed and its disconnect RPC ran while
+  // this socket was still being checked: the socket must not end up live.
+  it("SRV-TEAM-11: a disconnect during the access check closes the socket for good", async () => {
+    asTeamRoom();
+    let release = (): void => {};
+    gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { conn, done } = connect("a");
+    await flush();
+    expect(h.server.disconnect(null, CLOSE_CODES.sessionClosed, "closed")).toBe(1);
+    release();
+    await done;
+    expect(conn.close).toHaveBeenCalledTimes(1);
+    expect(conn.sent).toEqual([]);
+    expect(h.server.participantCount()).toBe(0);
+    expect(h.server.disconnect(null, CLOSE_CODES.sessionClosed, "closed")).toBe(0);
   });
 });
 

@@ -60,7 +60,8 @@ afterEach(() => {
 describe("connect / disconnect / observer", () => {
   it("SVC-CONN-01: creates the provider and sets awareness", () => {
     join();
-    expect(p.host).toBe("localhost:8787");
+    // The page's own host: `ng serve` proxies /parties to `wrangler dev`.
+    expect(p.host).toBe(location.host);
     expect(p.room).toBe("planning-poker-ABC123");
     expect(p.opts).toEqual({ party: "planning-poker" });
     expect(p.awareness.getLocalState()).toEqual({ name: "Ann", peerId: "me", observer: undefined });
@@ -760,5 +761,72 @@ describe("mid-check join tracking", () => {
     sessionStorage.setItem(KEY, '{"round":5}');
     joinMidCheck();
     expect(svc.joinedMidCheck()).toBe(false);
+  });
+});
+
+describe("team rooms and server-side ends", () => {
+  const room = "t-0b7c1f4e-2d3a-4c5b-8e9f-112233445566";
+
+  function joinTeam(): FakeProvider {
+    svc.connectTo(room, "Ann Account");
+    const provider = FakeProvider.instances.at(-1);
+    if (!provider) throw new Error("no provider created");
+    p = provider;
+    p.status("connected");
+    p.synced(true);
+    return p;
+  }
+
+  it("SVC-TEAM-01: connects to the given room name with the account name", () => {
+    joinTeam();
+    expect(p.room).toBe(room);
+    expect(p.opts).toEqual({ party: "planning-poker" });
+    expect(p.awareness.getLocalState()).toMatchObject({ name: "Ann Account", peerId: "me" });
+  });
+
+  it.each([
+    [4410, "closed"],
+    [4403, "removed"],
+    [4401, "unauthorized"],
+  ] as const)(
+    "SVC-TEAM-02: close code %i ends the room (%s) and stops reconnecting",
+    (code, end) => {
+      joinTeam();
+      p.close(code, "bye");
+      expect(svc.ended()).toBe(end);
+      expect(svc.connected()).toBe(false);
+      expect(p.disconnect).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("SVC-TEAM-03: other closes count as failed attempts until the next connection", () => {
+    joinTeam();
+    p.close(1006);
+    p.close(1006);
+    expect(svc.failedAttempts()).toBe(2);
+    expect(svc.ended()).toBeNull();
+    expect(p.disconnect).not.toHaveBeenCalled();
+    p.status("connected");
+    expect(svc.failedAttempts()).toBe(0);
+  });
+
+  it("SVC-TEAM-04: a close from a replaced provider is ignored", () => {
+    const old = joinTeam();
+    joinTeam();
+    old.close(4410);
+    expect(svc.ended()).toBeNull();
+  });
+
+  it("SVC-TEAM-05: disconnect clears the end", () => {
+    joinTeam();
+    p.close(4410);
+    svc.disconnect();
+    expect(svc.ended()).toBeNull();
+    expect(svc.failedAttempts()).toBe(0);
+  });
+
+  it("SVC-TEAM-06: quick rooms still connect by code", () => {
+    join("XYZ789");
+    expect(p.room).toBe("planning-poker-XYZ789");
   });
 });

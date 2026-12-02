@@ -6,6 +6,9 @@
 /out-tsc
 /bazel-out
 
+# Font Awesome icons copied by scripts/copy-icons.mjs
+/public/icons
+
 # Node
 /node_modules
 npm-debug.log

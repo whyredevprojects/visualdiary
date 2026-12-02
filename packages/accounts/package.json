@@ -7,7 +7,9 @@
   "exports": {
     "./server": "./src/server/index.ts",
     "./schema": "./src/server/schema.ts",
-    "./client": "./src/client/index.ts"
+    "./client": "./src/client/index.ts",
+    "./client/core": "./src/client/core.ts",
+    "./client/vanilla": "./src/client/vanilla.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",

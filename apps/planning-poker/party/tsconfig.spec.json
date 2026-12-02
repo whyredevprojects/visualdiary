@@ -4,5 +4,7 @@
     "lib": ["ES2022", "DOM"],
     "types": ["@cloudflare/workers-types", "node"]
   },
-  "include": ["**/*.ts"]
+  // Node tests of the Durable Object (partyserver faked). The Worker's API tests run in workerd
+  // instead: tsconfig.worker-tests.json.
+  "include": ["*.spec.ts", "test", "vitest.config.ts", "vitest.worker.config.ts"]
 }

@@ -15,6 +15,7 @@ export class FakeProvider implements ProviderLike {
   static instances: FakeProvider[] = [];
   readonly awareness: Awareness;
   sendMessage = vi.fn<(m: string) => void>();
+  disconnect = vi.fn<() => void>();
   destroy = vi.fn(() => this.awareness.destroy());
   private handlers = new Map<string, Handler[]>();
   private remotes = new Map<number, Awareness>();
@@ -47,6 +48,11 @@ export class FakeProvider implements ProviderLike {
 
   custom(raw: string): void {
     this.emit("custom-message", raw);
+  }
+
+  /** The WebSocket closed (the provider would reconnect unless told to stop). */
+  close(code: number, reason = ""): void {
+    this.emit("connection-close", { code, reason } as CloseEvent);
   }
 
   /** Applies a remote peer's awareness state; returns its clientID. */

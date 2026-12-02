@@ -13,6 +13,7 @@ import type { CheckOutcome } from "../shared/confidence-protocol";
 import { ActionBarComponent } from "./action-bar/action-bar";
 import { ConfidenceCheckComponent } from "./confidence-check/confidence-check";
 import { RoomComponent } from "./room";
+import { RoomViewComponent } from "./room-view";
 
 const T0 = 1_700_000_000_000;
 const ROUTE = {
@@ -39,7 +40,7 @@ beforeEach(() => {
   localStorage.setItem("pp-name", "Ann");
   localStorage.setItem("pp-peer-id", "me");
   vi.spyOn(
-    RoomComponent.prototype as unknown as { fireConfetti(): void },
+    RoomViewComponent.prototype as unknown as { fireConfetti(): void },
     "fireConfetti",
   ).mockImplementation(() => undefined);
 });
@@ -153,18 +154,18 @@ describe("with a RoomService stub", () => {
   });
 
   describe("mode switch", () => {
-    beforeEach(() => TestBed.overrideComponent(RoomComponent, { set: { imports: [] } }));
+    beforeEach(() => TestBed.overrideComponent(RoomViewComponent, { set: { imports: [] } }));
 
     it('CLICK-MODE-01: "Confidence check" asks for confidence mode', () => {
       stub.mode.set("points");
-      const el = render(RoomComponent).nativeElement as HTMLElement;
+      const el = render(RoomViewComponent).nativeElement as HTMLElement;
       button(el, "Confidence check").click();
       expect(stub.setMode).toHaveBeenCalledWith("confidence");
     });
 
     it("CLICK-MODE-02: disabled while checking or disconnected", () => {
       stub.checkPhase.set("checking");
-      const fixture = render(RoomComponent);
+      const fixture = render(RoomViewComponent);
       const el = fixture.nativeElement as HTMLElement;
       expect(button(el, "Point voting").hasAttribute("disabled")).toBe(true);
       stub.checkPhase.set("setup");
@@ -188,7 +189,7 @@ describe("with the real RoomService", () => {
     TestBed.configureTestingModule({
       providers: [{ provide: Y_PROVIDER_FACTORY, useValue: fakeProviderFactory }, ROUTE],
     });
-    TestBed.overrideComponent(RoomComponent, { set: { imports: [ActionBarComponent] } });
+    TestBed.overrideComponent(RoomViewComponent, { set: { imports: [ActionBarComponent] } });
     fixture = TestBed.createComponent(RoomComponent);
     fixture.detectChanges();
     const provider = FakeProvider.instances.at(-1);

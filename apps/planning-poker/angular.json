@@ -113,6 +113,12 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": {
+            "proxyConfig": "proxy.conf.json",
+            "prebundle": {
+              "exclude": ["@workspace/accounts"]
+            }
+          },
           "configurations": {
             "production": {
               "buildTarget": "planning-poker:build:production"

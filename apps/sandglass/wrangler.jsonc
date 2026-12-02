@@ -23,7 +23,7 @@
       // the one it prints (local dev and tests work without it).
       "binding": "DB",
       "database_name": "sandglass",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "8fd2631a-4816-414f-9d87-2d0be95321e9",
       "migrations_dir": "migrations"
     },
     {

@@ -1,1 +1,4 @@
-{ "regular": [], "solid": [] }
+{
+  "regular": ["bell", "bell-slash"],
+  "solid": ["bell", "bell-slash", "globe", "download", "trash", "plus", "pen", "right-from-bracket"]
+}

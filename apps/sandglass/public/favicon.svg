@@ -6,9 +6,9 @@
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="12" fill="#17120f"/>
-  <!-- Upper bulb: empty iron outline with one falling grain -->
+  <!-- Upper bulb: empty iron outline, one grain falling to the neck -->
   <path d="M16 12 H48 L32 32 Z" fill="none" stroke="#a09893" stroke-width="3" stroke-linejoin="round"/>
-  <circle cx="32" cy="38.5" r="1.8" fill="#f7c309"/>
+  <circle cx="32" cy="25" r="1.8" fill="#f7c309"/>
   <!-- Lower bulb: molten glass, spark at the neck to ember at the base -->
   <path d="M32 32 L48 52 H16 Z" fill="url(#melt)" stroke="#f86505" stroke-width="3" stroke-linejoin="round"/>
 </svg>

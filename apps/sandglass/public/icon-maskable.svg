@@ -9,7 +9,7 @@
   <rect width="64" height="64" fill="#17120f"/>
   <g transform="translate(32 32) scale(0.72) translate(-32 -32)">
     <path d="M16 12 H48 L32 32 Z" fill="none" stroke="#a09893" stroke-width="3" stroke-linejoin="round"/>
-    <circle cx="32" cy="38.5" r="1.8" fill="#f7c309"/>
+    <circle cx="32" cy="25" r="1.8" fill="#f7c309"/>
     <path d="M32 32 L48 52 H16 Z" fill="url(#melt)" stroke="#f86505" stroke-width="3" stroke-linejoin="round"/>
   </g>
 </svg>

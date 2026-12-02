@@ -1,0 +1,64 @@
+/* =============================================================================
+   Settings and onboarding (settings_pwa slice). "Cold" surfaces per
+   theming.md §3.4: stock Web Awesome forms on the Forge tokens. The one red
+   (slag) element is the Delete my data button. Tokens only.
+   ============================================================================= */
+
+.sg-settings-section {
+  scroll-margin-top: calc(var(--sg-topbar-height) + var(--wa-space-m));
+}
+
+.sg-settings-label {
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+  color: var(--wa-color-text-quiet);
+}
+
+/* Two controls side by side from a comfortable width, stacked on phones. */
+.sg-settings-two-up {
+  --min-column-size: 14rem;
+}
+
+/* The weekday grid: day name, target, expected start. */
+.sg-settings-schedule {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(3ch, auto) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--wa-space-xs) var(--wa-space-s);
+  align-items: center;
+}
+
+.sg-settings-schedule-row {
+  display: contents;
+}
+
+.sg-settings-day {
+  font-weight: var(--wa-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-settings-schedule-row[data-off="true"] .sg-settings-day {
+  color: var(--wa-color-text-quiet);
+}
+
+.sg-settings-time {
+  min-width: 0;
+}
+
+.sg-settings-allowance {
+  padding: var(--wa-space-s) var(--wa-space-m);
+  border: var(--wa-border-width-s) var(--wa-border-style) var(--wa-color-surface-border);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-raised);
+}
+
+.sg-settings-devices li {
+  padding-block: var(--wa-space-3xs);
+}
+
+.sg-settings-welcome {
+  padding-block: var(--wa-space-xl);
+}

@@ -1,8 +1,9 @@
 /**
- * The furnace door: the countdown, its ring, the state in words, the finish
- * line and the week line (concept §3 "Now", theming.md §1 "Hero states").
- * Always a dark panel, in both schemes. The ring fills as hours are banked;
- * the digits count down, then up with "+" in blue flame.
+ * The furnace door: the hours in hand, their ring, the state in words, the
+ * finish line and the week line (concept §3 "Now", theming.md §1 "Hero
+ * states"). Always a dark panel, in both schemes. The ring holds the hours in
+ * hand and spends down; the track behind it is what has been spent. The
+ * digits count down, then up with "+" as extra time in blue flame.
  */
 
 import type { CSSProperties } from "react";
@@ -18,13 +19,16 @@ import {
   type WeekLine,
 } from "../../../shared/domain";
 import {
+  chargeOf,
+  dayMade,
   finishLineText,
   formatMinSec,
   type HeroState,
-  heatOf,
   isStrike,
   lunchTimerOf,
   ringValueOf,
+  stockLabelOf,
+  stockWords,
   strikeText,
 } from "../../../shared/now/model";
 
@@ -66,38 +70,40 @@ function StateLine(props: HeroProps) {
   if (isStrike(t, now)) {
     return <p className="sg-now-state sg-now-state-strong">{strikeText(t.targetMs)}</p>;
   }
+  const strong = "sg-now-state sg-now-state-strong";
   switch (t.state) {
     case "not_started":
       if (t.targetMs === 0)
-        return <p className="sg-now-state">Day off · everything counts as over</p>;
+        return <p className="sg-now-state">Day off · anything you do is extra</p>;
       return (
-        <p className="sg-now-state">
-          Not started
+        <p className={props.state === "ready" ? strong : "sg-now-state"}>
+          {stockWords(t.targetMs)}, all yours
           {props.expectedStart !== null ? ` · starts ${clock(props.expectedStart)}` : ""}
         </p>
       );
     case "working":
       if (t.remainingMs === 0) {
-        return <p className="sg-now-state">over · counts toward the week</p>;
+        return <p className="sg-now-state">Extra time · banked for the week</p>;
       }
+      if (props.state === "final") return <p className={strong}>Last stretch · finish strong</p>;
       return (
-        <p className="sg-now-state">
-          Working since {props.openSegmentStart !== null ? clock(props.openSegmentStart) : "—"}
+        <p className={strong}>
+          On it since {props.openSegmentStart !== null ? clock(props.openSegmentStart) : "—"}
         </p>
       );
     case "lunch": {
       const lunch = lunchTimerOf(t, now);
-      if (!lunch?.paid) return <p className="sg-now-state">At lunch · unpaid</p>;
+      if (!lunch?.paid) return <p className="sg-now-state">At lunch · your hours are on hold</p>;
       if (lunch.leftMs > 0) {
         return (
           <p className="sg-now-state">
-            At lunch · {formatMinSec(lunch.leftMs)} of {formatMinSec(lunch.totalMs)} left
+            At lunch · {formatMinSec(lunch.leftMs)} of {formatMinSec(lunch.totalMs)} still counts
           </p>
         );
       }
       return (
         <p className="sg-now-state">
-          Lunch is over · {formatMinSec(lunch.overrunMs, false)} unpaid
+          Lunch is up · {formatMinSec(lunch.overrunMs, false)} not counted
         </p>
       );
     }
@@ -106,7 +112,7 @@ function StateLine(props: HeroProps) {
       const tag = tagId ? tags.find((x) => x.id === tagId) : undefined;
       return (
         <p className="sg-now-state">
-          <wa-icon name="pause" label="Paused"></wa-icon> Stepped out
+          <wa-icon name="pause" label="Paused"></wa-icon> On hold
           {tag ? (
             <span
               className="sg-now-state-tag"
@@ -121,7 +127,7 @@ function StateLine(props: HeroProps) {
       );
     }
     case "done":
-      return <p className="sg-now-state">Done for today</p>;
+      return <p className="sg-now-state">{dayMade(t) ? "Day well spent" : "Wrapped for today"}</p>;
   }
 }
 
@@ -129,14 +135,14 @@ function FinishLine(props: HeroProps) {
   const { totals: t, timeZone, settings } = props;
   const clock = (at: Instant) => formatClock(at, timeZone, settings.display.clockFormat);
   if (t.state === "done") {
-    const parts = [`${formatDurationHm(t.creditedMs)} credited`];
-    if (t.overtimeMs > 0) parts.push(`+${formatDurationHm(t.overtimeMs)} over`);
-    else if (t.shortfallMs > 0) parts.push(`${formatDurationHm(t.shortfallMs)} short`);
-    if (t.zeroAt !== null) parts.push(`hit zero at ${clock(t.zeroAt)}`);
+    const parts = [`${formatDurationHm(t.creditedMs)} put in`];
+    if (t.overtimeMs > 0) parts.push(`+${formatDurationHm(t.overtimeMs)} extra`);
+    else if (t.shortfallMs > 0) parts.push(`${formatDurationHm(t.shortfallMs)} not used`);
+    if (t.zeroAt !== null) parts.push(`full day by ${clock(t.zeroAt)}`);
     return <p className="sg-now-finish">{parts.join(" · ")}</p>;
   }
   if (t.state === "not_started") {
-    return <p className="sg-now-finish">Clock in to start the countdown</p>;
+    return <p className="sg-now-finish">Clock in and they're yours</p>;
   }
   const text = finishLineText(
     props.finishAt === null ? null : clock(props.finishAt),
@@ -164,14 +170,19 @@ export function Hero(props: HeroProps) {
   const lunch = lunchTimerOf(t, now);
   const ringLabel =
     t.targetMs > 0
-      ? `${spokenDuration(Math.min(t.creditedMs, t.targetMs))} of ${spokenDuration(t.targetMs)}`
+      ? t.remainingMs > 0
+        ? `${spokenDuration(t.remainingMs)} of ${spokenDuration(t.targetMs)} in hand`
+        : `${spokenDuration(t.targetMs)} spent`
       : `${spokenDuration(t.creditedMs)} worked on a day off`;
   const spoken =
     t.remainingMs > 0
-      ? `${spokenDuration(t.remainingMs)} left`
+      ? `${spokenDuration(t.remainingMs)} in hand`
       : t.overtimeMs > 0
-        ? `${spokenDuration(t.overtimeMs)} over`
-        : "Target reached";
+        ? `${spokenDuration(t.overtimeMs)} extra`
+        : "Full day spent";
+  const spending =
+    t.remainingMs > 0 &&
+    (t.state === "working" || (t.state === "lunch" && lunch?.paid === true && lunch.leftMs > 0));
   const strike = isStrike(t, now) && settings.display.celebrations;
 
   return (
@@ -180,8 +191,8 @@ export function Hero(props: HeroProps) {
         strike ? "sg-hero wa-dark sg-now-hero sg-now-strike" : "sg-hero wa-dark sg-now-hero"
       }
       data-state={state}
-      style={{ "--sg-heat": heatOf(t) } as CSSProperties}
-      aria-label="Today's countdown"
+      style={{ "--sg-charge": chargeOf(t) } as CSSProperties}
+      aria-label="Today's hours"
     >
       <StateLine {...props} />
       <div className="sg-now-dial">
@@ -194,14 +205,10 @@ export function Hero(props: HeroProps) {
               <wa-icon name="pause" className="sg-now-pause" label="Paused"></wa-icon>
             ) : null}
             <Digits text={digits} />
-            {t.remainingMs === 0 && t.overtimeMs > 0 ? (
-              <span className="sg-now-over-label">over</span>
-            ) : lunch?.paid && lunch.leftMs > 0 ? (
+            {lunch?.paid && lunch.leftMs > 0 && !(t.remainingMs === 0 && t.overtimeMs > 0) ? (
               <span className="sg-now-lunch-timer">{formatMinSec(lunch.leftMs)}</span>
             ) : (
-              <span className="sg-now-left-label">
-                {t.state === "not_started" ? "to go" : "left"}
-              </span>
+              <span className="sg-now-stock-label">{stockLabelOf(t, lunch?.paid === true)}</span>
             )}
           </span>
         </wa-progress-ring>
@@ -209,8 +216,13 @@ export function Hero(props: HeroProps) {
           <wa-progress-ring
             className="sg-now-lunch-ring"
             value={lunch.value}
-            label={`Lunch: ${spokenDuration(lunch.leftMs)} left`}
+            label={`Lunch: ${spokenDuration(lunch.leftMs)} still counts`}
           ></wa-progress-ring>
+        ) : null}
+        {spending ? (
+          <span className="sg-now-edge" aria-hidden="true">
+            <span className="sg-now-edge-dot" />
+          </span>
         ) : null}
       </div>
       <FinishLine {...props} />

@@ -4,6 +4,7 @@ import { formatClock } from "../../src/shared/domain";
 import { earlierOptions } from "../../src/shared/now/earlier";
 import {
   actionsFor,
+  chargeOf,
   deepLinkConfirmText,
   deepLinkProblem,
   deepLinkRunsAtOnce,
@@ -18,6 +19,8 @@ import {
   punchForDeepLink,
   punchToastText,
   ringValueOf,
+  stockLabelOf,
+  stockWords,
   strikeText,
   titleOf,
 } from "../../src/shared/now/model";
@@ -43,13 +46,27 @@ const M = 60_000;
 describe("hero state and heat", () => {
   it("is cold before clocking in and fills with credit", () => {
     const empty = compute(day(TUE), at(TUE, "08:00"));
-    expect(heroStateOf(empty)).toBe("away");
+    expect(heroStateOf(empty)).toBe("ready");
     expect(heatOf(empty)).toBe(0);
+    expect(chargeOf(empty)).toBe(1);
+    expect(ringValueOf(empty)).toBe(100);
 
     const working = compute(day(TUE, { segments: [seg(TUE, "09:00", null)] }), at(TUE, "13:30"));
     expect(heroStateOf(working)).toBe("working");
     expect(heatOf(working)).toBe(0.5);
     expect(ringValueOf(working)).toBe(50);
+    expect(chargeOf(working)).toBe(0.5);
+  });
+
+  it("closes the ring whole at zero and leaves an empty day off empty", () => {
+    const d = day(TUE, { segments: [seg(TUE, "09:00", null)] });
+    expect(ringValueOf(compute(d, at(TUE, "18:00")))).toBe(100);
+    expect(chargeOf(compute(d, at(TUE, "18:12")))).toBe(0);
+    const off = compute(day(SAT), at(SAT, "10:00"));
+    expect(off.targetMs).toBe(0);
+    expect(ringValueOf(off)).toBe(0);
+    expect(chargeOf(off)).toBe(0);
+    expect(heroStateOf(off)).toBe("away");
   });
 
   it("enters the last stretch, then overtime", () => {
@@ -105,26 +122,80 @@ describe("hero state and heat", () => {
 describe("titles and words", () => {
   it("puts the countdown in the tab title", () => {
     const d = day(TUE, { segments: [seg(TUE, "09:00", null)] });
-    expect(titleOf(compute(d, at(TUE, "14:48")))).toBe("3:12 left");
-    expect(titleOf(compute(d, at(TUE, "18:12")))).toBe("+0:12 over");
+    expect(titleOf(compute(d, at(TUE, "14:48")))).toBe("3:12 in hand");
+    expect(titleOf(compute(d, at(TUE, "18:12")))).toBe("+0:12 extra");
     expect(titleOf(compute(day(TUE), at(TUE, "08:00")))).toBeNull();
     const done = compute(
       day(TUE, { segments: [seg(TUE, "09:00", "17:00")] }, { closedAt: at(TUE, "17:00") }),
       at(TUE, "17:01"),
     );
-    expect(titleOf(done)).toBe("Done");
+    expect(titleOf(done)).toBe("Wrapped");
+    const made = compute(
+      day(TUE, { segments: [seg(TUE, "09:00", "18:00")] }, { closedAt: at(TUE, "18:00") }),
+      at(TUE, "18:01"),
+    );
+    expect(titleOf(made)).toBe("Day well spent");
     const atLunch = compute(
       day(TUE, { segments: [seg(TUE, "09:00", "12:00")], absences: [lunch(TUE, "12:00", null)] }),
       at(TUE, "12:10"),
     );
-    expect(titleOf(atLunch)).toBe("5:50 left · lunch");
+    expect(titleOf(atLunch)).toBe("5:50 in hand · lunch");
+    const away = compute(
+      day(TUE, {
+        segments: [seg(TUE, "09:00", "12:00")],
+        absences: [absence(TUE, "12:00", null)],
+      }),
+      at(TUE, "12:10"),
+    );
+    expect(titleOf(away)).toBe("6:00 on hold");
   });
 
   it("names the strike after the target", () => {
-    expect(strikeText(9 * H(1))).toBe("Nine hours. Done.");
-    expect(strikeText(4 * H(1))).toBe("Four hours. Done.");
-    expect(strikeText(H(1))).toBe("One hour. Done.");
-    expect(strikeText(H(7, 30))).toBe("Target reached. Done.");
+    expect(strikeText(9 * H(1))).toBe("Nine hours. Well spent.");
+    expect(strikeText(4 * H(1))).toBe("Four hours. Well spent.");
+    expect(strikeText(H(1))).toBe("One hour. Well spent.");
+    expect(strikeText(H(7, 30))).toBe("Full day. Well spent.");
+  });
+
+  it("words the stock", () => {
+    expect(stockWords(9 * H(1))).toBe("Nine hours");
+    expect(stockWords(H(1))).toBe("One hour");
+    expect(stockWords(12 * H(1))).toBe("Twelve hours");
+    expect(stockWords(H(7, 30))).toBe("7:30");
+    expect(stockWords(13 * H(1))).toBe("13:00");
+    expect(stockWords(0)).toBe("0:00");
+  });
+
+  it("labels the digits", () => {
+    const run = day(TUE, { segments: [seg(TUE, "09:00", null)] });
+    expect(stockLabelOf(compute(day(TUE), at(TUE, "08:00")), false)).toBe("ready");
+    expect(stockLabelOf(compute(run, at(TUE, "10:00")), false)).toBe("in hand");
+    expect(stockLabelOf(compute(run, at(TUE, "18:12")), false)).toBe("extra");
+    const lunchDay = day(TUE, {
+      segments: [seg(TUE, "09:00", "12:00")],
+      absences: [lunch(TUE, "12:00", null)],
+    });
+    const atLunch = compute(lunchDay, at(TUE, "12:10"));
+    expect(stockLabelOf(atLunch, true)).toBe("in hand");
+    expect(stockLabelOf(atLunch, false)).toBe("on hold");
+    const away = compute(
+      day(TUE, {
+        segments: [seg(TUE, "09:00", "12:00")],
+        absences: [absence(TUE, "12:00", null)],
+      }),
+      at(TUE, "12:10"),
+    );
+    expect(stockLabelOf(away, false)).toBe("on hold");
+    const short = compute(
+      day(TUE, { segments: [seg(TUE, "09:00", "15:00")] }, { closedAt: at(TUE, "15:00") }),
+      at(TUE, "16:00"),
+    );
+    expect(stockLabelOf(short, false)).toBe("not used");
+    const made = compute(
+      day(TUE, { segments: [seg(TUE, "09:00", "18:00")] }, { closedAt: at(TUE, "18:00") }),
+      at(TUE, "18:01"),
+    );
+    expect(stockLabelOf(made, false)).toBe("spent");
   });
 
   it("strikes for one minute after zero while working", () => {
@@ -302,13 +373,13 @@ describe("timeline", () => {
 describe("finishLineText", () => {
   it("keeps the week's even time after today hits zero", () => {
     expect(finishLineText(null, "18:00", "18:20")).toBe(
-      "Hit zero at 18:00 · even for the week at 18:20",
+      "Full day by 18:00 · even for the week at 18:20",
     );
     expect(finishLineText("18:05", null, "18:25")).toBe(
-      "Done at 18:05 · even for the week at 18:25",
+      "Yours until 18:05 · even for the week at 18:25",
     );
-    expect(finishLineText("18:05", null, null)).toBe("Done at 18:05");
-    expect(finishLineText(null, "18:00", null)).toBe("Hit zero at 18:00");
+    expect(finishLineText("18:05", null, null)).toBe("Yours until 18:05");
+    expect(finishLineText(null, "18:00", null)).toBe("Full day by 18:00");
     expect(finishLineText(null, null, "18:20")).toBeNull();
   });
 });

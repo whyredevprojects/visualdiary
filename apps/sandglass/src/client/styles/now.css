@@ -26,6 +26,8 @@
 .sg-now-state-strong {
   color: var(--wa-color-text-normal);
   font-weight: var(--wa-font-weight-bold);
+  font-variation-settings: "wdth" var(--sg-font-heading-width);
+  font-size: var(--wa-font-size-l);
 }
 
 .sg-now-state-tag {
@@ -51,16 +53,26 @@
   --indicator-transition-duration: var(--wa-transition-slow);
 }
 
-.sg-now-ring::part(indicator) {
+/* The glow sits on the host, not the SVG indicator: a drop-shadow on an SVG
+   child is clipped to the SVG's own filter region (a square at full charge). */
+.sg-now-ring {
   filter: drop-shadow(var(--sg-glow));
+}
+
+.sg-hero[data-state="working"] .sg-now-ring {
+  animation: sg-now-ignite var(--sg-ignite) var(--wa-transition-easing) 1;
+}
+
+.sg-hero[data-state="final"] .sg-now-ring {
+  animation: sg-now-breathe var(--sg-breathe) ease-in-out infinite;
+}
+
+.sg-hero.sg-now-strike .sg-now-ring {
+  animation: sg-now-flash-glow var(--sg-strike) var(--sg-ease-strike) 1;
 }
 
 .sg-now-strike .sg-now-ring::part(indicator) {
   animation: sg-now-flash var(--sg-strike) var(--sg-ease-strike) 1;
-}
-
-.sg-hero[data-state="final"] .sg-now-ring::part(indicator) {
-  animation: sg-now-breathe var(--sg-breathe) ease-in-out infinite;
 }
 
 @keyframes sg-now-breathe {
@@ -69,10 +81,55 @@
   }
 }
 
+@keyframes sg-now-ignite {
+  from {
+    filter: drop-shadow(0 0 var(--wa-space-2xl) var(--sg-ring-color));
+  }
+}
+
+@keyframes sg-now-pulse {
+  50% {
+    scale: 1.35;
+    box-shadow: 0 0 var(--wa-space-l) var(--sg-ring-color);
+  }
+}
+
+/* The leading edge: a dot on the end of the ring, where the present is spent. */
+.sg-now-edge {
+  position: relative;
+  width: var(--sg-ring-size);
+  height: var(--sg-ring-size);
+  rotate: calc(var(--sg-charge) * 360deg);
+  transition: rotate var(--wa-transition-slow) linear;
+  pointer-events: none;
+}
+
+.sg-now-edge-dot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  width: var(--sg-ring-width);
+  height: var(--sg-ring-width);
+  translate: -50% 0;
+  border-radius: var(--wa-border-radius-circle);
+  background: var(--sg-ring-edge);
+  box-shadow: 0 0 var(--wa-space-s) var(--sg-ring-color);
+  animation: sg-now-pulse var(--sg-pulse) ease-in-out infinite;
+}
+
+.sg-hero[data-state="lunch"] .sg-now-edge-dot {
+  animation: none;
+}
+
+@keyframes sg-now-flash-glow {
+  0% {
+    filter: drop-shadow(0 0 var(--wa-space-2xl) var(--wa-color-neutral-95));
+  }
+}
+
 @keyframes sg-now-flash {
   0% {
     stroke: var(--wa-color-neutral-95);
-    filter: drop-shadow(0 0 var(--wa-space-2xl) var(--wa-color-neutral-95));
   }
   15% {
     stroke: var(--wa-color-neutral-95);
@@ -118,8 +175,16 @@
   color: var(--sg-ring-color);
 }
 
-.sg-hero[data-state="over"] .sg-now-digits,
-.sg-now-over-label {
+.sg-hero[data-state="working"] .sg-now-digits,
+.sg-hero[data-state="final"] .sg-now-digits {
+  text-shadow: 0 0 var(--wa-space-l) color-mix(in oklab, var(--sg-ring-color) 35%, transparent);
+}
+
+.sg-hero[data-state="ready"] .sg-now-digits {
+  color: var(--wa-color-text-normal);
+}
+
+.sg-hero[data-state="over"] .sg-now-digits {
   color: var(--sg-over);
 }
 
@@ -132,15 +197,24 @@
   font-size: var(--wa-font-size-l);
 }
 
-.sg-now-left-label,
-.sg-now-over-label {
+.sg-now-stock-label {
   font-size: var(--wa-font-size-s);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--wa-color-text-quiet);
 }
 
-.sg-now-over-label {
+.sg-hero[data-state="working"] .sg-now-stock-label,
+.sg-hero[data-state="lunch"] .sg-now-stock-label {
+  color: var(--wa-color-brand-70);
+  font-weight: var(--wa-font-weight-bold);
+}
+
+.sg-hero[data-state="final"] .sg-now-stock-label {
+  color: var(--sg-ring-color);
+}
+
+.sg-hero[data-state="over"] .sg-now-stock-label {
   color: var(--sg-over);
 }
 
@@ -254,13 +328,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sg-now-ring {
+    --indicator-transition-duration: 0ms;
+  }
+  .sg-hero.sg-now-strike .sg-now-ring,
   .sg-now-strike .sg-now-ring::part(indicator) {
     animation: none;
   }
-  .sg-hero[data-state="final"] .sg-now-ring::part(indicator) {
+  .sg-hero[data-state="final"] .sg-now-ring {
     animation: none;
   }
-  .sg-now-ring {
-    --indicator-transition-duration: 0ms;
+  .sg-hero[data-state="working"] .sg-now-ring,
+  .sg-now-edge-dot {
+    animation: none;
   }
 }

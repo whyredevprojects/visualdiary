@@ -42,9 +42,7 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
 
   /* Sign up from the landing page; the sixth digit of the code signs in. */
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Clock in. Watch the day run down to zero." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Clock in. The hours are yours." })).toBeVisible();
   await page.getByRole("link", { name: "Start the clock" }).click();
   await expect(page).toHaveURL(/\/sign-up/);
   await page.getByLabel("Your name").fill(user.name);
@@ -78,12 +76,12 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
   await page.reload();
 
   /* Clock in, started 30 minutes ago. */
-  const hero = page.getByRole("region", { name: "Today's countdown" });
-  await expect(hero).toContainText("Not started");
+  const hero = page.getByRole("region", { name: "Today's hours" });
+  await expect(hero).toContainText("all yours");
   await page.getByRole("button", { name: "Started earlier" }).click();
   await page.getByRole("button", { name: /^30 minutes ago/ }).click();
   await expect(hero).toHaveAttribute("data-state", "working");
-  await expect(hero).toContainText("Working since");
+  await expect(hero).toContainText("On it since");
   await expect.poll(async () => (await today(page)).segments.length).toBe(1);
 
   /* Lunch, then back. */
@@ -119,7 +117,7 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
   const early = page.locator("wa-drawer[open]").filter({ hasText: "Leaving early?" });
   await expect(early.getByRole("radiogroup", { name: "Reason" })).toBeVisible();
   await early.getByRole("button", { name: "Skip" }).click();
-  await expect(hero).toContainText("Done for today");
+  await expect(hero).toContainText("Wrapped for today");
   const day = await today(page);
   expect(day.closedAt).not.toBeNull();
   expect(day.segments).toHaveLength(3);

@@ -61,7 +61,7 @@ function ReviewItem({
           </h2>
           <p className="wa-caption-m">
             You clocked in at {clock(review.segmentStart)} and never clocked out. Until you say, the
-            day counts up to when it hit zero.
+            day counts up to when its full hours were spent.
           </p>
         </div>
         <div className="wa-cluster wa-gap-xs">

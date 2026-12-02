@@ -13,6 +13,7 @@ import {
   availableAllowance,
   type DayTotals,
   formatCountdown,
+  formatDurationHm,
   type Instant,
   type LocalDate,
   lunchAllowanceOf,
@@ -24,11 +25,11 @@ import type { NowAction } from "./actions";
 export type DeepLinkAction = NowAction;
 
 /** The hero's data-state (theming.md §1 "Hero states"). */
-export type HeroState = "working" | "lunch" | "away" | "final" | "over";
+export type HeroState = "ready" | "working" | "lunch" | "away" | "final" | "over";
 
 /** The last stretch: the ring turns spark and the glow breathes. */
 export const FINAL_MS = 30 * MINUTE;
-/** How long "Nine hours. Done." stays after the countdown hits zero. */
+/** How long "Nine hours. Well spent." stays after the stock hits zero. */
 export const STRIKE_MS = MINUTE;
 
 export function heroStateOf(t: DayTotals): HeroState {
@@ -41,7 +42,8 @@ export function heroStateOf(t: DayTotals): HeroState {
       if (t.remainingMs === 0) return "over";
       return t.remainingMs <= FINAL_MS ? "final" : "working";
     default:
-      // Not started, or done: cooled metal, unless the target was met.
+      // Not started, or done: a full day waiting, or cooled metal unless the target was met.
+      if (t.state === "not_started" && t.targetMs > 0 && t.creditedMs === 0) return "ready";
       if (t.overtimeMs > 0) return "over";
       return t.remainingMs === 0 && t.creditedMs > 0 ? "working" : "away";
   }
@@ -53,18 +55,45 @@ export function heatOf(t: DayTotals): number {
   return Math.min(1, Math.max(0, t.creditedMs / t.targetMs));
 }
 
-/** The ring's value, 0..100: it fills as hours are banked. */
-export const ringValueOf = (t: DayTotals): number => Math.round(heatOf(t) * 1000) / 10;
+/** The stock of hours in hand: remaining ÷ target, 1 at clock-in and 0 at target. */
+export function chargeOf(t: DayTotals): number {
+  return t.targetMs > 0 ? Math.min(1, Math.max(0, t.remainingMs / t.targetMs)) : 0;
+}
 
-/** The tab title: "3:12 left", "+0:12 over", "Done". */
+/** The ring's value, 0..100: it drains while there is stock, then closes whole. */
+export const ringValueOf = (t: DayTotals): number =>
+  t.remainingMs > 0 ? Math.round(chargeOf(t) * 1000) / 10 : t.creditedMs > 0 ? 100 : 0;
+
+/** The day is made: the full target is spent and something was worked. */
+export const dayMade = (t: DayTotals): boolean => t.remainingMs === 0 && t.creditedMs > 0;
+
+/** The tab title: "3:12 in hand", "+0:12 extra", "Day well spent", "Wrapped". */
 export function titleOf(t: DayTotals): string | null {
   if (t.state === "not_started") return null;
-  if (t.state === "done") return "Done";
-  if (t.remainingMs === 0) return `${formatCountdown(0, t.overtimeMs, false)} over`;
-  const left = `${formatCountdown(t.remainingMs, 0, false)} left`;
-  if (t.state === "lunch") return `${left} · lunch`;
-  if (t.state === "away") return `${left} · out`;
-  return left;
+  if (t.state === "done") return dayMade(t) ? "Day well spent" : "Wrapped";
+  if (t.remainingMs === 0) return `${formatCountdown(0, t.overtimeMs, false)} extra`;
+  const left = formatCountdown(t.remainingMs, 0, false);
+  if (t.state === "lunch") return `${left} in hand · lunch`;
+  if (t.state === "away") return `${left} on hold`;
+  return `${left} in hand`;
+}
+
+/** The digits label under the readout: ready, in hand, on hold, not used, extra. */
+export type StockLabel = "ready" | "in hand" | "on hold" | "not used" | "extra" | "spent";
+
+export function stockLabelOf(t: DayTotals, lunchPaid: boolean): StockLabel {
+  if (t.state === "not_started") return "ready";
+  if (t.overtimeMs > 0 || (t.state === "working" && t.remainingMs === 0)) return "extra";
+  switch (t.state) {
+    case "working":
+      return "in hand";
+    case "lunch":
+      return lunchPaid ? "in hand" : "on hold";
+    case "away":
+      return "on hold";
+    case "done":
+      return dayMade(t) ? "spent" : "not used";
+  }
 }
 
 const NUMBER_WORDS = [
@@ -83,12 +112,19 @@ const NUMBER_WORDS = [
   "Twelve",
 ];
 
-/** "Nine hours. Done." for a whole-hour target; "Target reached." otherwise. */
+/** "Nine hours" / "One hour" for whole hours 1-12, otherwise "7:30". */
+export function stockWords(targetMs: number): string {
+  const hours = targetMs / (60 * MINUTE);
+  const word = Number.isInteger(hours) && hours >= 1 ? NUMBER_WORDS[hours] : undefined;
+  if (!word) return formatDurationHm(targetMs);
+  return `${word} ${hours === 1 ? "hour" : "hours"}`;
+}
+
+/** "Nine hours. Well spent." for a whole-hour target; "Full day. Well spent." otherwise. */
 export function strikeText(targetMs: number): string {
   const hours = targetMs / (60 * MINUTE);
-  const word = Number.isInteger(hours) ? NUMBER_WORDS[hours] : undefined;
-  if (!word || hours === 0) return "Target reached. Done.";
-  return `${word} ${hours === 1 ? "hour" : "hours"}. Done.`;
+  if (!Number.isInteger(hours) || hours < 1 || hours > 12) return "Full day. Well spent.";
+  return `${stockWords(targetMs)}. Well spent.`;
 }
 
 /** True during the first minute after the countdown hit zero while working. */
@@ -235,17 +271,18 @@ export function punchToastText(action: PunchAction, clock: string, unpaidLunch: 
 }
 
 /**
- * The hero's finish line while the day runs: "Done at 18:05", or "Hit zero
- * at 18:00" once today is covered. The week's even time is appended in
+ * The hero's finish line while the day runs: "Yours until 18:05", or "Full
+ * day by 18:00" once today is covered. The week's even time is appended in
  * both cases (pass null to leave it out), since paying back an earlier
- * short day matters most after today's countdown has reached zero.
+ * short day matters most after today's hours are spent.
  */
 export function finishLineText(
   finish: string | null,
   zero: string | null,
   even: string | null,
 ): string | null {
-  const head = finish !== null ? `Done at ${finish}` : zero !== null ? `Hit zero at ${zero}` : null;
+  const head =
+    finish !== null ? `Yours until ${finish}` : zero !== null ? `Full day by ${zero}` : null;
   if (head === null) return null;
   return even !== null ? `${head} · even for the week at ${even}` : head;
 }

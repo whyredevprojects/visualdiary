@@ -3,9 +3,9 @@
 ## 1. Name
 
 **Sandglass** — `sandglass.yehudardevelopment.com`
-Pitch: _Clock in, watch the day run down to zero, and have your biweekly timesheet already filled in._
+Pitch: _Clock in, see how much day you have to work with, and have your biweekly timesheet already filled in._
 
-Why: a ship's watch was timed by a sandglass, which is a countdown you can see. It sits naturally next to Tidemark, and the logo and the home screen are the same picture.
+Why: a ship's watch was timed by a sandglass, which is a stock of time you can see draining. It sits naturally next to Tidemark, and the logo and the home screen are the same picture.
 
 Alternates: **Eight Bells** (the bell that ends a watch), **Dogwatch** (the half-length watch, which is what Friday is).
 
@@ -28,20 +28,20 @@ It is a personal attendance log. It is not a project or task tracker: there are 
 
 ### Time arithmetic
 
-- **Credited time** = segment time + allowance-covered absence time. This is what the countdown subtracts and what the timesheet reports.
-- **Remaining** = day target − credited time. The countdown shows this.
-- **Overtime** = credited time beyond the target (remaining below zero).
+- **Credited time** = segment time + allowance-covered absence time. This is what the hours in hand subtract and what the timesheet reports.
+- **Remaining** = day target − credited time. The hero shows this as the hours **in hand**.
+- **Overtime** = credited time beyond the target (remaining below zero). The app calls it **extra**.
 - **Lost time** = absence minutes not covered by an allowance. Always attributed to a tag ("Untagged" if none).
 - **Shortfall** = what is still remaining when the day is closed. Lost time explains shortfall only if you didn't stay late to make it up, so the two are reported separately.
 - **Balance** = sum of (credited − target) over a range. Shown for the week, the pay period and all time.
 
 ### Daily or weekly targets: both, with the day in front
 
-The countdown is **daily**. That is the goal the user described, and "3:12 left today" is something you can act on. A weekly-only countdown ("27 hours left") tells you nothing at 16:00 on a Tuesday.
+The hours in hand are **daily**. That is the goal the user described, and "3:12 in hand today" is something you can act on. A weekly-only stock ("27 hours in hand") tells you nothing at 16:00 on a Tuesday.
 
 The **week balance** sits directly under it as one line: `Week 22:15 of 40:00 · 0:20 ahead`. Friday is not special-cased: its target is 4:00 and the four 9-hour days already carry the difference, so a normal week sums to 40:00 with a balance of zero.
 
-One addition makes the two work together: a **"leave even" time**. When the week balance is not zero, the home screen shows a second finish time: `Done at 18:05 · even for the week at 18:25`. The daily target never moves (a moving target is demoralising and hard to reason about), but the user can see what it takes to pay back Monday's short day. The pay-period balance appears on the timesheet, where it matters.
+One addition makes the two work together: a **"leave even" time**. When the week balance is not zero, the home screen shows a second finish time: `Yours until 18:05 · even for the week at 18:25`. The daily target never moves (a moving target is demoralising and hard to reason about), but the user can see what it takes to pay back Monday's short day. The pay-period balance appears on the timesheet, where it matters.
 
 ### Rules for the tricky cases
 
@@ -54,7 +54,7 @@ One addition makes the two work together: a **"leave even" time**. When the week
 | **Done for the day vs stepping out** | Two different buttons while working. If you clock in again after "Done" on the same work day, the gap becomes an absence and you are asked to tag it.                                                                                                                                                                                                                                                                                                                             |
 | **Leaving with time remaining**      | "Done for today" with time left asks once, optionally, for a tag ("Left early: appointment"). The shortfall is then attributed to that tag in stats.                                                                                                                                                                                                                                                                                                                              |
 | **Stepped out and never came back**  | An absence still open when the day rolls over is deleted; the day ends at the step-out time and the tag moves to the shortfall.                                                                                                                                                                                                                                                                                                                                                   |
-| **Overtime**                         | At zero the countdown flips to a count-up prefixed `+` in a different (not red) colour, labelled "over". Overtime is added to the week balance. One optional notification at zero. No cap.                                                                                                                                                                                                                                                                                        |
+| **Overtime**                         | At zero the countdown flips to a count-up prefixed `+` in a different (not red) colour, labelled "extra". Overtime is added to the week balance. One optional notification at zero. No cap.                                                                                                                                                                                                                                                                                       |
 | **Forgotten clock-out**              | Never invent an end time silently. A segment still open at day rollover, or longer than the maximum session (14 h), marks the day **needs review**. Next time the app opens it asks "When did you leave on Tuesday?" with one-tap answers: when the countdown hit zero, the scheduled end, the last time the app was open, or a custom time. Until resolved, the day is provisionally counted up to the moment it hit zero (no phantom overtime) and is flagged on the timesheet. |
 | **Forgotten clock-in**               | The clock-in button has a "started earlier" option: at the scheduled start, 15 or 30 minutes ago, or a custom time. Backdated punches are marked as edited.                                                                                                                                                                                                                                                                                                                       |
 | **Edits and corrections**            | Every segment and absence is editable (times, tag, note), and a missed day can be added by hand. Overlaps, end-before-start and future times are refused. Edited or hand-entered rows carry a small "edited" mark and keep their original values, because the timesheet feeds an official record. No edit window; a submitted pay period warns before changing.                                                                                                                   |
@@ -72,10 +72,10 @@ Mobile-first, single column, bottom tab bar: **Now · Timesheet · History · St
 
 ### Now (home)
 
-Purpose: clock in and out in one tap and see how much is left.
+Purpose: clock in and out in one tap and see how many hours you have in hand.
 
-- **The countdown**, very large, `H:MM:SS`, with a ring that fills as hours are banked (decided; see theming.md). Above it the state in words: "Working since 09:02", "At lunch", "Stepped out · Errand", "Done for today".
-- **Finish line** under it: `Done at 18:05` (now + remaining, live), plus `even for the week at 18:25` when the balance isn't zero.
+- **The hours in hand**, very large, `H:MM:SS`, with a ring that starts the day full and drains as the hours are spent (reversed from "fills" on 2 Dec 2026; see theming.md 3.9). The spent part stays as a deep-ember track, and a white-hot dot on the leading edge marks the present. Above it the state in words: "On it since 09:02", "At lunch", "On hold · Errand", "Day well spent" (target met) or "Wrapped for today" (target missed). Vocabulary: time left is **in hand**, time past target is **extra**, paused time is **on hold**.
+- **Finish line** under it: `Yours until 18:05` (now + remaining, live), plus `even for the week at 18:25` when the balance isn't zero.
 - **Week line**: `Week 22:15 of 40:00 · 0:20 ahead`.
 - **Action buttons**, thumb-height, changing with state:
   - Not started: **Clock in** (with "started earlier" beneath it).
@@ -84,7 +84,7 @@ Purpose: clock in and out in one tap and see how much is left.
   - Done: the day's summary and a quiet **Back to work**.
 - **Today's timeline**: a horizontal bar from first clock-in to now, work in the brand colour, lunch hatched, absences coloured by tag. Tap a block to edit it.
 - **Needs-review banner** when an earlier day has an open punch.
-- The browser tab title shows the countdown (`3:12 left · Sandglass`) for desktop use.
+- The browser tab title shows the hours in hand (`3:12 in hand · Sandglass`) for desktop use.
 - Every action shows an **Undo** toast for 10 seconds; no confirmation dialogs.
 
 ### Step-out sheet

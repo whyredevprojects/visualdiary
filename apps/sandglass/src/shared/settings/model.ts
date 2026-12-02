@@ -72,10 +72,10 @@ export const REMINDER_COPY: Record<ReminderKind, { label: string; hint: string }
     hint: "When the lunch allowance runs out and you're still out.",
   },
   still_out: { label: "Still out?", hint: "When you've been stepped out for an hour." },
-  day_complete: { label: "Day complete", hint: "When the countdown reaches zero." },
+  day_complete: { label: "Day well spent", hint: "When you've used the day's full hours." },
   still_clocked_in: {
     label: "Still clocked in?",
-    hint: "An hour past zero, then once more at 21:00.",
+    hint: "An hour after the full day, then once more at 21:00.",
   },
   timesheet_due: {
     label: "Timesheet due",

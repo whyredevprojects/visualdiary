@@ -665,7 +665,7 @@ function DisplaySection({
           checked={d.countdownSeconds}
           onChange={(e) => save({ display: { countdownSeconds: (e.target as WaSwitch).checked } })}
         >
-          Show seconds on the countdown
+          Show seconds on the clock
         </wa-switch>
         <wa-switch
           checked={d.showEvenTime}

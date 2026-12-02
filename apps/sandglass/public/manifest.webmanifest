@@ -1,7 +1,7 @@
 {
   "name": "Sandglass",
   "short_name": "Sandglass",
-  "description": "Clock in, watch the day run down to zero, and have your timesheet filled in.",
+  "description": "Clock in, see how much day you have to work with, and have your timesheet filled in.",
   "start_url": "/now",
   "scope": "/",
   "display": "standalone",
@@ -42,7 +42,7 @@
   "shortcuts": [
     {
       "name": "Clock in",
-      "description": "Start the countdown now",
+      "description": "Open today's hours now",
       "url": "/now?do=clock_in",
       "icons": [
         {
@@ -59,7 +59,7 @@
     },
     {
       "name": "Lunch",
-      "description": "Start lunch; the allowance keeps the countdown running",
+      "description": "Start lunch; the allowance keeps your hours counting",
       "url": "/now?do=lunch",
       "icons": [
         {

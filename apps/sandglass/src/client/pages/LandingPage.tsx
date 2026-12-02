@@ -18,10 +18,10 @@ export function LandingPage() {
       </header>
       <main id="main" className="sg-landing-main wa-stack wa-gap-2xl">
         <section className="sg-landing-hero wa-dark wa-stack wa-gap-l">
-          <h1 className="sg-landing-title">Clock in. Watch the day run down to zero.</h1>
+          <h1 className="sg-landing-title">Clock in. The hours are yours.</h1>
           <p className="wa-body-l">
-            Sandglass counts down your working day, keeps the week even, and has your timesheet
-            filled in before payday.
+            Sandglass shows how much of the day you still have to work with, keeps the week even,
+            and has your timesheet filled in before payday.
           </p>
           <div className="wa-cluster wa-gap-s">
             <wa-button variant="brand" size="l" href={paths.signUp()}>

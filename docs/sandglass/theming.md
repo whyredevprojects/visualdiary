@@ -14,7 +14,7 @@ Companion to [concept.md](concept.md). This is a proposal, not a spec: three dir
 - The default theme sets `--wa-color-brand-fill-loud: var(--wa-color-brand-50)` with white text. A bright orange at tint 50 is a brown. All three directions therefore lift loud fills to tint 60 and put dark text on them, which is the pattern the Awesome theme (tint 70 + dark text) and Tidemark's dark scheme already use.
 - Scale knobs that do most of the work: `--wa-border-radius-scale`, `--wa-border-width-scale`, `--wa-space-scale`, `--wa-font-size-scale`, `--wa-shadow-{offset-x,offset-y,blur,spread}-scale`, `--wa-transition-{fast,normal,slow}`, `--wa-transition-easing`, `--wa-button-transform-active`.
 - Components that matter here: `wa-page` (shell), `wa-progress-ring` (`--size`, `--track-width`, `--indicator-width`, `--track-color`, `--indicator-color`, `--indicator-transition-duration`; parts `track`, `indicator`, `label`), `wa-button`, `wa-tag`, `wa-badge`, `wa-toast`, `wa-drawer` (step-out sheet), `wa-copy-button`, `wa-number-ticker` (stat tiles), `wa-animation`.
-- `wa-counter` (experimental, new in 3.15) is **not** suitable for the hero: it counts to a date, while Sandglass's remaining time comes from segments, allowances and pauses, must also drive the tab title, and needs fixed digit cells. The countdown is an app component. `wa-counter` is fine nowhere in v1.
+- `wa-counter` (experimental, new in 3.15) is **not** suitable for the hero: it counts to a date, while Sandglass's remaining time comes from segments, allowances and pauses, must also drive the tab title, and needs fixed digit cells. The hero clock is an app component. `wa-counter` is fine nowhere in v1.
 
 **Repo conventions to keep (from Tidemark).**
 
@@ -51,9 +51,9 @@ Whatever font is chosen, the hero renders each digit in its own fixed-width cell
 
 ### A. Forge
 
-**Mood:** a furnace door. Coal-dark iron, one molten orange, and the heat rises as the day gets done.
+**Mood:** a furnace door. Coal-dark iron, one molten orange, and the day is a stock of hours in hand that you spend.
 
-Sand and fire make glass, so the name already contains this theme. The idea that organises everything: **heat is a number.** `heat = credited ÷ target`, from 0 to 1. Cold iron in the morning, glowing by mid-afternoon, white-hot in the last half hour, quenched at zero.
+Sand and fire make glass, so the name already contains this theme. The idea that organises everything: **charge is a number.** `charge = remaining ÷ target`, from 1 down to 0 (`--sg-charge`, which replaces `--sg-heat`). The ring starts the day full and bright and spends down; the part already spent stays behind as a deep-ember forged track (`--sg-ring-spent`), because spent time became work. A white-hot dot (`--sg-ring-edge`) rides the leading edge, the point where the present is being spent. The glow is at full strength whenever you are working, white-hot in the last half hour, and the ring closes whole at zero.
 
 **Palette**
 
@@ -72,20 +72,20 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Shape.** `--wa-border-radius-scale: 0.75` (s 2px, m 4.5px, l 9px): machined, not pebbly. 1px borders. Shadows short and hard (`--wa-shadow-blur-scale: 0.5`, `--wa-shadow-spread-scale: 0`). The only soft light on screen is the ring's glow.
 
-**Motion.** Fast and decisive: 80 / 140 / 220 ms, an ease-out with no overshoot for the system, and a pressed button that visibly gives (`--wa-button-transform-active: scale(0.96)`). The ring fills continuously. One slow "breathing" glow exists and only in the last 30 minutes.
+**Motion.** Fast and decisive: 80 / 140 / 220 ms, an ease-out with no overshoot for the system, and a pressed button that visibly gives (`--wa-button-transform-active: scale(0.96)`). The ring drains continuously, and the leading-edge dot pulses on `--sg-pulse` (1800 ms), the only infinite animation outside the last 30 minutes. Entering working swells the glow once over `--sg-ignite` (600 ms). One slow "breathing" glow exists and only in the last 30 minutes.
 
 **Hero states**
 
-| State       | Ring                                                                                                          | Digits                                         | Words                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| Working     | Fills clockwise in ember; colour warms with heat from `#cb4901` to `#f86505`; faint steady glow               | `3:12:40`, near-white `#f7f1ee`, colons steady | "Working since 09:02"                                  |
-| Lunch       | Main ring keeps filling (lunch is credited); a hatched spark-yellow inner arc drains the 30 minutes; glow off | unchanged; lunch sub-timer `18:22` in spark    | "At lunch · 18:22 of 30:00 left"                       |
-| Stepped out | Ring goes iron grey `#a09893` and stops; no glow                                                              | frozen, dimmed to `#b8afaa`, pause icon        | "Stepped out · Errand" with the tag chip in its colour |
-| Last 30 min | Ember shifts to spark yellow; glow breathes on a 2.4 s cycle                                                  | digits take the ring colour                    | "0:27:10 · done at 18:05" in bold                      |
-| Hit zero    | One 160 ms white-hot flash, ring closes, 16 sparks fall for under a second                                    | `0:00:00` stamps down, then starts counting up | "Nine hours. Done."                                    |
-| Overtime    | Full ring turns blue flame, steady, no pulse                                                                  | `+0:12:40` in `#89d7f9`                        | "over · counts toward the week"                        |
+| State       | Ring                                                                                                           | Digits                                         | Words                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- |
+| Working     | Drains in ember over a forged track; white-hot dot pulses on the leading edge; steady glow                     | `3:12:40`, near-white `#f7f1ee`, colons steady | "On it since 09:02"                                         |
+| Lunch       | Main ring keeps draining (lunch is credited); a hatched spark-yellow inner arc drains the 30 minutes; glow off | unchanged; lunch sub-timer `18:22` in spark    | "At lunch · 18:22 of 30:00 still counts"                    |
+| Stepped out | Ring goes iron grey `#a09893` and stops, no dot, no glow: the stock is on hold, cool iron                      | frozen, dimmed to `#b8afaa`, pause icon        | "On hold · Errand" with the tag chip in its colour          |
+| Last 30 min | Ember shifts to spark yellow; glow breathes on a 2.4 s cycle                                                   | digits take the ring colour                    | "Last stretch · finish strong", "Yours until 18:05" in bold |
+| Spent       | One 160 ms white-hot flash, ring snaps closed into one whole forged ring, 16 sparks fall for under a second    | `0:00:00` stamps down, then starts counting up | "Nine hours. Well spent." ("Day well spent" when done)      |
+| Overtime    | Full ring turns blue flame, steady, no pulse                                                                   | `+0:12:40` in `#89d7f9`                        | "Extra time · banked for the week"                          |
 
-**What not to do.** No flame illustrations, flame icons or flickering backgrounds. No orange text on the timesheet. No red anywhere in the countdown. No glow outside the hero. Do not make the stepped-out state look like a warning: it is cooled metal, not an error.
+**What not to do.** No flame illustrations, flame icons or flickering backgrounds. No orange text on the timesheet. No red anywhere in the hero. No glow outside the hero. Do not make the stepped-out state look like a warning: it is cooled metal, not an error.
 
 ---
 
@@ -164,7 +164,7 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 ## 2. Recommendation: Forge
 
-1. **It has a variable, not just a volume.** Heat maps to progress. That gives a rule for where energy goes and how much, and it scales down to nothing without looking broken: at 08:55 the app is cold iron and correct. Game Clock and Overdrive are loud all the time or not at all.
+1. **It has a variable, not just a volume.** Charge maps to the hours in hand. That gives a rule for where energy goes and how much, and it scales down to nothing without looking broken: at 08:55 the app is cold iron and correct. Game Clock and Overdrive are loud all the time or not at all.
 2. **It is the true opposite of Tidemark, not just a louder sibling.** Fire against water, coal against paper, hard edges against pebbles, 140 ms against 220 ms, one condensed grotesque against a serif. The two apps still share the shell, the tab bar and the WA default theme, so they read as one family.
 3. **Orange is not red.** The brief says overtime is not bad, and the concept says the overtime colour must not be red. Ember orange for progress and blue flame for overtime are also the safest pair there is for colour-blind users. Game Clock puts red on the clock; Overdrive's magenta and cyan are fine but its light mode is not.
 4. **The timesheet survives.** Forge's light scheme is bone, black and one orange accent, and Archivo's digits are tabular by default. Nothing about the theme has to be switched off to make the table copy-friendly.
@@ -274,7 +274,7 @@ A sketch of `sandglass-theme.css`. Ramp declarations are abbreviated; the table 
     --wa-form-control-border-color: var(--wa-color-neutral-50); /* >= 3:1 on both surfaces */
 
     /* ---- App-level tokens (extensions; Web Awesome has no word for these) ---- */
-    --sg-heat: 0; /* 0..1, set inline by the countdown from credited / target */
+    --sg-charge: 1; /* 0..1, hours in hand / target, set inline by the hero */
     --sg-font-display-width: 66; /* font-variation-settings "wdth" for hero digits */
     --sg-font-heading-width: 85;
     --sg-digit-size: clamp(3.5rem, 19vw, 6.5rem);
@@ -285,6 +285,8 @@ A sketch of `sandglass-theme.css`. Ramp declarations are abbreviated; the table 
     --sg-ease-strike: cubic-bezier(0.3, 1.6, 0.5, 1); /* overshoot: zero moment only */
     --sg-strike: 1200ms; /* total length of the zero celebration */
     --sg-breathe: 2400ms; /* last-30-minutes glow cycle */
+    --sg-pulse: 1800ms; /* leading-edge pulse */
+    --sg-ignite: 600ms; /* glow swell on entering working */
   }
 
   /* 2. Light scheme: daylight workshop */
@@ -308,6 +310,7 @@ A sketch of `sandglass-theme.css`. Ramp declarations are abbreviated; the table 
     /* Same rule for success, warning and danger: fill-loud at 60, on-loud at 05.
        White on temper-50 is only 4.1:1. */
 
+    --sg-ring-spent: var(--wa-color-brand-90); /* spent track */
     --sg-over: var(--wa-color-blue-40); /* overtime text and bars */
     --sg-over-fill: var(--wa-color-blue-50);
     --sg-work: var(--wa-color-brand-50); /* timeline and chart fill for credited time */
@@ -335,28 +338,34 @@ A sketch of `sandglass-theme.css`. Ramp declarations are abbreviated; the table 
     --wa-color-neutral-on-quiet: var(--wa-color-neutral-70);
     /* success / warning / danger: lift loud fills to 70 with 05 text, as Tidemark does */
 
+    --sg-ring-spent: var(--wa-color-brand-20); /* the hero is always dark, so this shows */
     --sg-over: var(--wa-color-blue-80);
     --sg-over-fill: var(--wa-color-blue-70);
     --sg-work: var(--wa-color-brand-60);
     --sg-theme-color: #17120f;
   }
 
-  /* 4. Heat: the hero is always dark, in both schemes (class="sg-hero wa-dark") */
+  /* 4. Charge: the hero is always dark, in both schemes (class="sg-hero wa-dark") */
   .sg-hero {
-    --sg-ring-color: color-mix(
-      in oklch,
-      var(--wa-color-brand-50),
-      var(--wa-color-brand-60) calc(var(--sg-heat) * 100%)
-    );
-    --sg-ring-track: var(--wa-color-neutral-20);
-    --sg-glow: 0 0 calc(var(--sg-heat) * var(--wa-space-l))
-      color-mix(in oklab, var(--sg-ring-color) 55%, transparent);
+    --sg-ring-color: var(--wa-color-brand-60);
+    --sg-ring-track: var(--sg-ring-spent);
+    --sg-ring-edge: var(--wa-color-yellow-90); /* the leading-edge dot */
+    --sg-glow: 0 0 var(--wa-space-m) color-mix(in oklab, var(--sg-ring-color) 55%, transparent);
+  }
+  .sg-hero[data-state="ready"] {
+    --sg-ring-color: var(--wa-color-brand-50);
+    --sg-glow: none;
   }
   .sg-hero[data-state="final"] {
     --sg-ring-color: var(--wa-color-yellow-80);
+    --sg-ring-edge: var(--wa-color-neutral-95);
   }
   .sg-hero[data-state="away"] {
     --sg-ring-color: var(--wa-color-neutral-60);
+    --sg-ring-track: var(--wa-color-neutral-20);
+    --sg-glow: none;
+  }
+  .sg-hero[data-state="lunch"] {
     --sg-glow: none;
   }
   .sg-hero[data-state="over"] {
@@ -374,26 +383,28 @@ A sketch of `sandglass-theme.css`. Ramp declarations are abbreviated; the table 
       --wa-button-transform-active: none;
       --sg-strike: 0ms;
       --sg-breathe: 0ms;
+      --sg-pulse: 0ms;
+      --sg-ignite: 0ms;
     }
   }
 }
 ```
 
-The ring is a `wa-progress-ring` fed through its documented properties: `--size: var(--sg-ring-size)`, `--track-width` and `--indicator-width: var(--sg-ring-width)`, `--track-color: var(--sg-ring-track)`, `--indicator-color: var(--sg-ring-color)`, `--indicator-transition-duration: var(--wa-transition-slow)`. The glow goes on `::part(indicator)` as a `drop-shadow` filter. The ring takes one stroke colour, not a gradient, which is why heat is a single mixed colour.
+The ring is a `wa-progress-ring` fed through its documented properties: `--size: var(--sg-ring-size)`, `--track-width` and `--indicator-width: var(--sg-ring-width)`, `--track-color: var(--sg-ring-track)`, `--indicator-color: var(--sg-ring-color)`, `--indicator-transition-duration: var(--wa-transition-slow)`. The glow goes on `::part(indicator)` as a `drop-shadow` filter. The ring takes one stroke colour, not a gradient, which is why each state is a single colour. The leading edge is a separate dot (`.sg-now-edge`) rotated by `--sg-charge`.
 
-**The ring fills; the number counts down.** The concept allows "a ring or sand-level that drains". For this theme the ring should fill, because a filling ring shows hours banked and a draining one shows time being lost. The digits still show what is left.
+**The ring drains; so does the number.** The concept allows "a ring or sand-level that drains", and the ring is the stock of hours in hand: full at clock-in, spent down to nothing. The spent part is not dark: it stays as the deep-ember `--sg-ring-spent` track, so time spent reads as work made. (This reverses the earlier "ring fills" decision, 2 Dec 2026.)
 
 ### 3.4 Where the heat goes
 
-The rule for implementers is a **heat budget**:
+The rule for implementers is a **heat budget** (the glow is constant while working, no longer scaled by progress):
 
 - One loud brand fill per screen. On Now it is the primary action button; the ring does not count because it is a stroke.
-- Glow, colour mixing by heat, and any animation longer than `--wa-transition-slow` exist only inside `.sg-hero`.
+- Glow, the leading-edge pulse, and any animation longer than `--wa-transition-slow` exist only inside `.sg-hero`.
 - Everywhere else, ember appears as a 2–3px accent or as chart fill, never as a background.
 
 | Area                                            | Temperature | Treatment                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Now: hero                                       | hot         | Dark panel, ring, 66-width weight-800 digits, glow scaled by heat                                                                                                                                                                                                                                      |
+| Now: hero                                       | hot         | Dark panel, ring, 66-width weight-800 digits, steady glow, pulsing leading-edge dot                                                                                                                                                                                                                    |
 | Now: action buttons                             | warm        | Large `wa-button`s. Clock in and Back to work are `variant="brand"`; Lunch and Step out are `appearance="outlined"` neutral; Done for today is neutral `appearance="filled"`. Dark text on ember                                                                                                       |
 | Now: finish line, week line                     | cool        | Plain text, `--wa-color-text-normal` and `-quiet`; the "ahead / behind" figure is the only bold part                                                                                                                                                                                                   |
 | Now: timeline                                   | warm        | Work in `--sg-work`, lunch hatched spark, absences in tag colours                                                                                                                                                                                                                                      |
@@ -404,27 +415,27 @@ The rule for implementers is a **heat budget**:
 | Tags, Settings, onboarding                      | cold        | Stock WA forms. `--wa-form-control-activated-color` already follows brand, so switches and radios are ember without extra work                                                                                                                                                                         |
 | Sign-in                                         | warm        | The icon, the name, one brand button                                                                                                                                                                                                                                                                   |
 
-Copy follows the same split. The hero may be terse and physical ("Clock in", "3:12 to go", "Nine hours. Done."). The timesheet and settings are written like Tidemark's: plain sentences, no exclamation marks.
+Copy follows the same split. The hero may be terse and physical ("Clock in", "3:12 in hand", "Nine hours. Well spent."). The timesheet and settings are written like Tidemark's: plain sentences, no exclamation marks.
 
 ### 3.5 Celebration moments
 
 Three, in ascending size. All are sparks from the same particle system (small ember-to-spark dots that fall under gravity and fade); there is no confetti, no mascot and no sound by default.
 
-| Moment              | Trigger                                                                    | What happens                                                                                                                                                               | Length                          |
-| ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| **The strike**      | Remaining reaches zero while the app is open and the user is working       | 160 ms white-hot flash of the ring only, ring closes, 16 sparks, digits stamp with `--sg-ease-strike`, one short vibration where supported, line reads "Nine hours. Done." | 1.2 s                           |
-| **Week even**       | Week balance first reaches zero or better with the week's target met       | The strike, then the week line is underlined by a spark-gold bar that sweeps left to right and stays as a `wa-badge` "Week even"                                           | 1.8 s                           |
-| **Period complete** | Pay-period credited reaches target; shown on the Timesheet tab, not on Now | The period header gets a stamped hallmark ("80:00 · complete") that presses in once; "Mark as submitted" becomes the brand button                                          | 0.8 s, on first view of the tab |
+| Moment              | Trigger                                                                    | What happens                                                                                                                                                                                 | Length                          |
+| ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| **The strike**      | Remaining reaches zero while the app is open and the user is working       | 160 ms white-hot flash of the ring only, ring snaps closed whole, 16 sparks, digits stamp with `--sg-ease-strike`, one short vibration where supported, line reads "Nine hours. Well spent." | 1.2 s                           |
+| **Week even**       | Week balance first reaches zero or better with the week's target met       | The strike, then the week line is underlined by a spark-gold bar that sweeps left to right and stays as a `wa-badge` "Week even"                                                             | 1.8 s                           |
+| **Period complete** | Pay-period credited reaches target; shown on the Timesheet tab, not on Now | The period header gets a stamped hallmark ("80:00 · complete") that presses in once; "Mark as submitted" becomes the brand button                                                            | 0.8 s, on first view of the tab |
 
 Restraint rules:
 
 1. Each fires **once per day, week or period**, recorded on the server so a second device or a reload does not replay it.
-2. If the app was closed at the moment, nothing replays later. The state is simply shown as done, with "Hit zero at 18:05".
+2. If the app was closed at the moment, nothing replays later. The state is simply shown as done, with "Full day by 18:00".
 3. Never over a sheet, dialog or toast; if one is open, skip the animation and keep the end state.
 4. Nothing celebrates overtime, and there are no overtime milestones. The blue ring is calm on purpose: the app should not egg anyone on past their hours.
-5. Nothing negative is animated. A short day shows an unfilled ring and a number. No streaks, as the concept already says.
+5. Nothing negative is animated. A short day shows a part-spent ring and a number, with "not used" for the hours that were left. No streaks, as the concept already says.
 6. A "Celebrations" switch in Settings → Display turns all three into their static end states. Reduced motion does the same automatically.
-7. Clock-in gets a small acknowledgement, not a celebration: the ring track lights from cold to its first sliver of ember in 220 ms.
+7. Clock-in gets a small acknowledgement, not a celebration: the glow swells once over `--sg-ignite` (600 ms) as the leading-edge dot lights.
 
 ### 3.6 Chart and tag colours
 
@@ -483,11 +494,11 @@ These are app tokens (`--sg-tag-1` … `--sg-tag-6`), defined per scheme. Checke
 | Form control border iron-50 on bone / on coal                   | 4.1 / 4.3                                                  |
 | Surface border iron-20 on coal                                  | 1.5, decorative only; never the sole boundary of a control |
 
-**Not relying on red, or on colour.** Red (slag) appears on exactly one flow, deleting data. Overtime is blue, prefixed `+` and labelled "over". Stepped out is grey, has a pause icon and says so in words. Each hero state is announced by the text line above the digits, so the ring colour is always redundant.
+**Not relying on red, or on colour.** Red (slag) appears on exactly one flow, deleting data. Overtime is blue, prefixed `+` and labelled "extra". Stepped out is grey, has a pause icon and says so in words. Each hero state is announced by the text line above the digits, so the ring colour is always redundant.
 
-**Motion.** With `prefers-reduced-motion: reduce`: WA transitions go to 0 ms, the button press scale is removed, the breathing glow is a steady glow, sparks and the flash are not rendered, and the ring jumps instead of sweeping (`--indicator-transition-duration: 0ms`). The digits still tick, because that is information; the existing "Countdown shows seconds" setting lets a user stop even that. The flash is a single 160 ms event, well under any flashing threshold, and is confined to the ring.
+**Motion.** With `prefers-reduced-motion: reduce`: WA transitions go to 0 ms, the button press scale is removed, the breathing glow is a steady glow, sparks and the flash are not rendered, and the ring jumps instead of sweeping (`--indicator-transition-duration: 0ms`), and the leading-edge dot stays but stops pulsing (`--sg-pulse: 0ms`, no ignite). The digits still tick, because that is information; the existing "Show seconds on the clock" setting lets a user stop even that. The flash is a single 160 ms event, well under any flashing threshold, and is confined to the ring.
 
-**Screen readers.** The countdown is `role="timer"` and is not a live region. A separate polite live region speaks state changes only: clocked in, at lunch, 30 minutes left, target reached, overtime started. The ring gets a `label` ("6 hours 12 minutes of 9 hours").
+**Screen readers.** The hero digits are `role="timer"` and not a live region, and the region is labelled "Today's hours". A separate polite live region speaks state changes only: clocked in, at lunch, last 30 minutes in hand, full day spent, extra time started. The ring gets a `label` ("6 hours 12 minutes of 9 hours in hand").
 
 **Touch and focus.** Action buttons are `size="l"` (`xl` for Clock in) and at least 44px tall with the tab bar clear of the home indicator (`env(safe-area-inset-bottom)`). The focus ring is blue so it stays visible on ember fills and on the dark hero.
 
@@ -504,6 +515,6 @@ These are app tokens (`--sg-tag-1` … `--sg-tag-6`), defined per scheme. Checke
 ### 3.9 Open points
 
 1. **Hero always dark in light mode.** Accepted (2 Dec 2026); the alternative is a bone hero with no glow, which loses most of the effect. Worth one look on a real phone in daylight before committing.
-2. **Ring fills versus drains.** Decided: fills (approved 2 Dec 2026).
+2. **Ring fills versus drains.** Reversed 2 Dec 2026 at the user's request: the ring drains. It is the hours in hand, and the spent part stays as a forged track. (Previously: fills, approved 2 Dec 2026.)
 3. **Vibration at zero.** Works on Android only and is off by default if the "Day complete" notification is already on, to avoid a double buzz.
 4. **More than six tag colours.** Needs the colour-blind check extended, or a decision that extra tags reuse colours and rely on icons.

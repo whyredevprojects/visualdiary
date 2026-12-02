@@ -23,7 +23,7 @@ import { skippedThrough } from "../journal";
 import { newId } from "../lib/ids";
 import { type PushContext, sendToDevices, userSubscriptions } from "../push/send";
 import { loadVapidKeys, vapidSubject } from "../push/vapid";
-import { nudgeSettings, parseWorkingDays } from "../settings";
+import { nudgeSettings, parseWorkingDays, routineOf } from "../settings";
 import { type NudgeLogKind, type NudgeSettings, type NudgeState, planNudges } from "./plan";
 
 /** Users processed in parallel per run. */
@@ -36,6 +36,7 @@ export function toNudgeSettings(row: SettingsRow): NudgeSettings {
     timeZone: row.timeZone,
     workingDays: parseWorkingDays(row.workingDays),
     nudges: nudgeSettings(row),
+    routine: routineOf(row),
     followUpEnabled: row.followUpEnabled,
     quietHours: { start: row.quietStart, end: row.quietEnd },
     pausedUntil: row.pausedUntil,

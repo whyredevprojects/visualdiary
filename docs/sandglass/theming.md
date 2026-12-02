@@ -18,30 +18,30 @@ Companion to [concept.md](concept.md). This is a proposal, not a spec: three dir
 
 **Repo conventions to keep (from Tidemark).**
 
-| Thing | Tidemark | Sandglass |
-| --- | --- | --- |
-| Theme file | `apps/tidemark/src/client/styles/tidemark-theme.css` | `apps/sandglass/src/client/styles/sandglass-theme.css` |
-| Cascade layer | `@layer wa-theme-overrides` | same |
-| Scheme selectors | light `:where(:root), .wa-light, .wa-dark .wa-invert`; dark `.wa-dark, .wa-invert` | same |
-| `<html>` classes | `wa-theme-default wa-light wa-cloak`, no palette/brand class | same |
-| App-level tokens | `--tm-*` | `--sg-*` |
-| Scheme switch | `public/theme-init.js`, key `tm-scheme` | same script, key `sg-scheme` |
-| Fonts | `@fontsource-variable/*`, bundled by Vite | same |
-| Icons | self-hosted Font Awesome Free via `setIconPath("/icons/fa")` | same |
-| Written design system | `docs/tidemark/design-system.md` | `docs/sandglass/design-system.md`, once a direction is chosen |
+| Thing                 | Tidemark                                                                           | Sandglass                                                     |
+| --------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Theme file            | `apps/tidemark/src/client/styles/tidemark-theme.css`                               | `apps/sandglass/src/client/styles/sandglass-theme.css`        |
+| Cascade layer         | `@layer wa-theme-overrides`                                                        | same                                                          |
+| Scheme selectors      | light `:where(:root), .wa-light, .wa-dark .wa-invert`; dark `.wa-dark, .wa-invert` | same                                                          |
+| `<html>` classes      | `wa-theme-default wa-light wa-cloak`, no palette/brand class                       | same                                                          |
+| App-level tokens      | `--tm-*`                                                                           | `--sg-*`                                                      |
+| Scheme switch         | `public/theme-init.js`, key `tm-scheme`                                            | same script, key `sg-scheme`                                  |
+| Fonts                 | `@fontsource-variable/*`, bundled by Vite                                          | same                                                          |
+| Icons                 | self-hosted Font Awesome Free via `setIconPath("/icons/fa")`                       | same                                                          |
+| Written design system | `docs/tidemark/design-system.md`                                                   | `docs/sandglass/design-system.md`, once a direction is chosen |
 
 **Fonts: what was checked.** The latin files of each candidate were downloaded from npm and inspected for an OpenType `tnum` feature and for digit advance widths.
 
-| Package | Axes | Tabular digits |
-| --- | --- | --- |
-| `@fontsource-variable/archivo` | wght 100–900, wdth 62–125 | yes, by default (digits are equal width without any feature) |
-| `@fontsource-variable/saira` | wght 100–900, wdth 50–125 | yes, via `font-variant-numeric: tabular-nums` |
-| `@fontsource-variable/inter` | wght 100–900, opsz | yes, via `tabular-nums` |
-| `@fontsource-variable/space-grotesk` | wght 300–700 | yes, via `tabular-nums` |
-| `@fontsource-variable/hanken-grotesk` | wght 100–900 | yes, by default |
-| `@fontsource/barlow-condensed` | static weights | yes, via `tabular-nums` |
-| `@fontsource-variable/martian-mono` | wght 100–800, wdth 75–112.5 | yes (monospace) |
-| `@fontsource-variable/big-shoulders`, `oswald`, `league-gothic`, `orbitron`, `@fontsource/chakra-petch` | — | **no `tnum`**: digits jitter as they tick |
+| Package                                                                                                 | Axes                        | Tabular digits                                               |
+| ------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------ |
+| `@fontsource-variable/archivo`                                                                          | wght 100–900, wdth 62–125   | yes, by default (digits are equal width without any feature) |
+| `@fontsource-variable/saira`                                                                            | wght 100–900, wdth 50–125   | yes, via `font-variant-numeric: tabular-nums`                |
+| `@fontsource-variable/inter`                                                                            | wght 100–900, opsz          | yes, via `tabular-nums`                                      |
+| `@fontsource-variable/space-grotesk`                                                                    | wght 300–700                | yes, via `tabular-nums`                                      |
+| `@fontsource-variable/hanken-grotesk`                                                                   | wght 100–900                | yes, by default                                              |
+| `@fontsource/barlow-condensed`                                                                          | static weights              | yes, via `tabular-nums`                                      |
+| `@fontsource-variable/martian-mono`                                                                     | wght 100–800, wdth 75–112.5 | yes (monospace)                                              |
+| `@fontsource-variable/big-shoulders`, `oswald`, `league-gothic`, `orbitron`, `@fontsource/chakra-petch` | —                           | **no `tnum`**: digits jitter as they tick                    |
 
 Whatever font is chosen, the hero renders each digit in its own fixed-width cell so nothing shifts when a 1 becomes an 8. The fonts without `tnum` are ruled out for the timesheet and are only usable in the hero with that cell layout.
 
@@ -57,14 +57,14 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Palette**
 
-| Role | Name | Key hex | WA mapping |
-| --- | --- | --- | --- |
-| Brand | Ember | `#f86505` (tint 60) | orange slot retuned; `--wa-color-brand-*` → orange |
-| Hot accent | Spark | `#f7c309` (tint 80) | yellow slot retuned; also `warning` |
-| Overtime | Blue flame | `#47bff2` (70), `#036590` (40) | blue slot retuned; also the focus ring |
-| Neutral | Iron | `#17120f` (05) … `#f7f1ee` (95) | gray slot retuned, warm; `neutral` in both schemes |
-| Success | Temper | `#13905f` (50) | green slot retuned |
-| Danger | Slag | `#d73337` (50) | red slot retuned; delete-data flow only |
+| Role       | Name       | Key hex                         | WA mapping                                         |
+| ---------- | ---------- | ------------------------------- | -------------------------------------------------- |
+| Brand      | Ember      | `#f86505` (tint 60)             | orange slot retuned; `--wa-color-brand-*` → orange |
+| Hot accent | Spark      | `#f7c309` (tint 80)             | yellow slot retuned; also `warning`                |
+| Overtime   | Blue flame | `#47bff2` (70), `#036590` (40)  | blue slot retuned; also the focus ring             |
+| Neutral    | Iron       | `#17120f` (05) … `#f7f1ee` (95) | gray slot retuned, warm; `neutral` in both schemes |
+| Success    | Temper     | `#13905f` (50)                  | green slot retuned                                 |
+| Danger     | Slag       | `#d73337` (50)                  | red slot retuned; delete-data flow only            |
 
 **Light and dark.** Follows the system like Tidemark. Dark is coal `#17120f` with raised panels at `#27201d`. Light is bone `#fbf8f4` with white cards and near-black warm text: a daylight workshop, deliberately plain. In light mode the Now hero is still a dark panel (`class="wa-dark"` on the hero container; WA scheme classes work on any subtree), because a glow needs a dark ground. That panel is the furnace door, and it is the only dark thing on a light screen.
 
@@ -76,14 +76,14 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Hero states**
 
-| State | Ring | Digits | Words |
-| --- | --- | --- | --- |
-| Working | Fills clockwise in ember; colour warms with heat from `#cb4901` to `#f86505`; faint steady glow | `3:12:40`, near-white `#f7f1ee`, colons steady | "Working since 09:02" |
-| Lunch | Main ring keeps filling (lunch is credited); a hatched spark-yellow inner arc drains the 30 minutes; glow off | unchanged; lunch sub-timer `18:22` in spark | "At lunch · 18:22 of 30:00 left" |
-| Stepped out | Ring goes iron grey `#a09893` and stops; no glow | frozen, dimmed to `#b8afaa`, pause icon | "Stepped out · Errand" with the tag chip in its colour |
-| Last 30 min | Ember shifts to spark yellow; glow breathes on a 2.4 s cycle | digits take the ring colour | "0:27:10 · done at 18:05" in bold |
-| Hit zero | One 160 ms white-hot flash, ring closes, 16 sparks fall for under a second | `0:00:00` stamps down, then starts counting up | "Nine hours. Done." |
-| Overtime | Full ring turns blue flame, steady, no pulse | `+0:12:40` in `#89d7f9` | "over · counts toward the week" |
+| State       | Ring                                                                                                          | Digits                                         | Words                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| Working     | Fills clockwise in ember; colour warms with heat from `#cb4901` to `#f86505`; faint steady glow               | `3:12:40`, near-white `#f7f1ee`, colons steady | "Working since 09:02"                                  |
+| Lunch       | Main ring keeps filling (lunch is credited); a hatched spark-yellow inner arc drains the 30 minutes; glow off | unchanged; lunch sub-timer `18:22` in spark    | "At lunch · 18:22 of 30:00 left"                       |
+| Stepped out | Ring goes iron grey `#a09893` and stops; no glow                                                              | frozen, dimmed to `#b8afaa`, pause icon        | "Stepped out · Errand" with the tag chip in its colour |
+| Last 30 min | Ember shifts to spark yellow; glow breathes on a 2.4 s cycle                                                  | digits take the ring colour                    | "0:27:10 · done at 18:05" in bold                      |
+| Hit zero    | One 160 ms white-hot flash, ring closes, 16 sparks fall for under a second                                    | `0:00:00` stamps down, then starts counting up | "Nine hours. Done."                                    |
+| Overtime    | Full ring turns blue flame, steady, no pulse                                                                  | `+0:12:40` in `#89d7f9`                        | "over · counts toward the week"                        |
 
 **What not to do.** No flame illustrations, flame icons or flickering backgrounds. No orange text on the timesheet. No red anywhere in the countdown. No glow outside the hero. Do not make the stepped-out state look like a warning: it is cooled metal, not an error.
 
@@ -95,13 +95,13 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Palette**
 
-| Role | Name | Key hex | WA mapping |
-| --- | --- | --- | --- |
-| Brand | Signal | `#dc3146` (default palette red-50) | `wa-brand-red`; no retune needed |
-| Digits | LED amber | `#fac22b` (default yellow-80) on black | yellow slot, app token for the digits |
-| Neutral | Pitch / Chalk | `#101219` (default gray-05), `#ffffff` | default gray, unchanged |
-| Success | Go | `#00ac49` (default green-60) | default |
-| Danger | — | must move off red: `wa-danger-pink` | because brand is red |
+| Role    | Name          | Key hex                                | WA mapping                            |
+| ------- | ------------- | -------------------------------------- | ------------------------------------- |
+| Brand   | Signal        | `#dc3146` (default palette red-50)     | `wa-brand-red`; no retune needed      |
+| Digits  | LED amber     | `#fac22b` (default yellow-80) on black | yellow slot, app token for the digits |
+| Neutral | Pitch / Chalk | `#101219` (default gray-05), `#ffffff` | default gray, unchanged               |
+| Success | Go            | `#00ac49` (default green-60)           | default                               |
+| Danger  | —             | must move off red: `wa-danger-pink`    | because brand is red                  |
 
 **Light and dark.** Light-first, which is unusual for a hype look and good for a timesheet: white page, black type, thick black rules. Dark mode inverts to black with white rules. The scoreboard panel is black in both.
 
@@ -113,14 +113,14 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Hero states**
 
-| State | Look |
-| --- | --- |
-| Working | Amber digits on black, "Q2" marker, quarter bar filling in white |
-| Lunch | "HALF-TIME" banner, a second small clock runs the 30 minutes |
-| Stepped out | "TIME-OUT · ERRAND", digits hold and dim to 60% |
-| Last 30 min | "FINAL 30", digits switch from amber to signal red, bar segments blink once per minute |
-| Hit zero | Full-panel inverse flash, "FINAL", the horn (one vibration) |
-| Overtime | "OT +0:12:40" in amber. In sport, overtime is a neutral or exciting word, which is the best semantic fit of the three directions |
+| State       | Look                                                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Working     | Amber digits on black, "Q2" marker, quarter bar filling in white                                                                 |
+| Lunch       | "HALF-TIME" banner, a second small clock runs the 30 minutes                                                                     |
+| Stepped out | "TIME-OUT · ERRAND", digits hold and dim to 60%                                                                                  |
+| Last 30 min | "FINAL 30", digits switch from amber to signal red, bar segments blink once per minute                                           |
+| Hit zero    | Full-panel inverse flash, "FINAL", the horn (one vibration)                                                                      |
+| Overtime    | "OT +0:12:40" in amber. In sport, overtime is a neutral or exciting word, which is the best semantic fit of the three directions |
 
 **What not to do.** Do not let the clock read as a deadline: a shot clock running down in red is pressure, and this app is for someone who has no boss watching the timer. Do not uppercase the timesheet. Red as brand means red can no longer mean "delete", and it puts red on the countdown in exactly the state (last 30 minutes) where the brief says the user should feel good. That last point is why this direction loses.
 
@@ -132,12 +132,12 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Palette**
 
-| Role | Name | Key hex | WA mapping |
-| --- | --- | --- | --- |
-| Brand | Magenta | `#e38ef8` (bright palette pink-70) | `wa-palette-bright wa-brand-pink` |
-| Accent | Cyan | `#51dcee` (bright cyan-80) | cyan slot; app token for the ring trail |
-| Overtime | Lime-gold | `#ffbf18` (bright yellow-80) | yellow slot |
-| Neutral | Night | `#0a1127` (bright gray-05), `#131c38` (gray-10) | bright palette gray is already indigo-tinted, unchanged |
+| Role     | Name      | Key hex                                         | WA mapping                                              |
+| -------- | --------- | ----------------------------------------------- | ------------------------------------------------------- |
+| Brand    | Magenta   | `#e38ef8` (bright palette pink-70)              | `wa-palette-bright wa-brand-pink`                       |
+| Accent   | Cyan      | `#51dcee` (bright cyan-80)                      | cyan slot; app token for the ring trail                 |
+| Overtime | Lime-gold | `#ffbf18` (bright yellow-80)                    | yellow slot                                             |
+| Neutral  | Night     | `#0a1127` (bright gray-05), `#131c38` (gray-10) | bright palette gray is already indigo-tinted, unchanged |
 
 **Light and dark.** Dark is the identity. A light scheme has to exist (the setting is "follow system") and it is the weak point: magenta and cyan at glowing lightness fail contrast on white, so light mode drops to deep violet text on lavender and loses most of the character.
 
@@ -149,14 +149,14 @@ Sand and fire make glass, so the name already contains this theme. The idea that
 
 **Hero states**
 
-| State | Look |
-| --- | --- |
-| Working | Magenta ring, cyan comet head, digits white with a magenta glow |
-| Lunch | "PAUSE" card slides over, cyan 30-minute bar drains |
+| State       | Look                                                                |
+| ----------- | ------------------------------------------------------------------- |
+| Working     | Magenta ring, cyan comet head, digits white with a magenta glow     |
+| Lunch       | "PAUSE" card slides over, cyan 30-minute bar drains                 |
 | Stepped out | Ring desaturates, faint scanlines, "CONTINUE?" with the Back button |
-| Last 30 min | "FINAL STAGE": ring hue sweeps magenta to cyan, comet speeds up |
-| Hit zero | "STAGE CLEAR", radial burst, score-style tally of the day |
-| Overtime | "BONUS ROUND +0:12:40" in lime-gold |
+| Last 30 min | "FINAL STAGE": ring hue sweeps magenta to cyan, comet speeds up     |
+| Hit zero    | "STAGE CLEAR", radial burst, score-style tally of the day           |
+| Overtime    | "BONUS ROUND +0:12:40" in lime-gold                                 |
 
 **What not to do.** No XP, levels, combos-as-score or streaks: the concept rules out streak counters and guilt mechanics, and this look pulls hard toward them. No glow on the timesheet. The honest problem is wear: a "STAGE CLEAR" is delightful on day three and tiresome on day sixty, and the light scheme is a compromise from the start.
 
@@ -197,14 +197,14 @@ The latin file with both axes is about 90 KB. One font request for the whole app
 
 Generated in OKLCH on Web Awesome's own lightness ladder, so the library's contrast rule (a tint difference of 50 is at least 4.5:1) keeps holding.
 
-| WA slot | Name | 95 | 90 | 80 | 70 | **60** | 50 | 40 | 30 | 20 | 10 | 05 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| orange | Ember (brand) | `#feefe7` | `#ffddca` | `#ffb893` | `#ff8f57` | `#f86505` | `#cb4901` | `#a23100` | `#812000` | `#5e1808` | `#3f0f08` | `#270704` |
-| yellow | Spark (warning, last 30 min, lunch) | `#fff3c7` | `#ffe38b` | `#f7c309` | `#dda808` | `#c49009` | `#a16f00` | `#805301` | `#653e00` | `#4c2b01` | `#341a00` | `#200e01` |
-| blue | Blue flame (overtime, focus) | `#e3f6fe` | `#c3ecfe` | `#89d7f9` | `#47bff2` | `#0ca7e0` | `#0784b6` | `#036590` | `#034d72` | `#013856` | `#02243a` | `#011526` |
-| green | Temper (success) | `#e3f9ec` | `#caefda` | `#9adcb8` | `#65c897` | `#30b47b` | `#13905f` | `#0b6f49` | `#085637` | `#053f27` | `#032919` | `#00190c` |
-| red | Slag (danger) | `#ffeeec` | `#fedbd7` | `#feb5ae` | `#fe8b83` | `#f95f5b` | `#d73337` | `#a92227` | `#831a1d` | `#601314` | `#400c0c` | `#280505` |
-| gray | Iron (neutral) | `#f7f1ee` | `#e9e3e0` | `#d1c9c4` | `#b8afaa` | `#a09893` | `#807873` | `#645c58` | `#4d4642` | `#39322f` | `#27201d` | `#17120f` |
+| WA slot | Name                                | 95        | 90        | 80        | 70        | **60**    | 50        | 40        | 30        | 20        | 10        | 05        |
+| ------- | ----------------------------------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- |
+| orange  | Ember (brand)                       | `#feefe7` | `#ffddca` | `#ffb893` | `#ff8f57` | `#f86505` | `#cb4901` | `#a23100` | `#812000` | `#5e1808` | `#3f0f08` | `#270704` |
+| yellow  | Spark (warning, last 30 min, lunch) | `#fff3c7` | `#ffe38b` | `#f7c309` | `#dda808` | `#c49009` | `#a16f00` | `#805301` | `#653e00` | `#4c2b01` | `#341a00` | `#200e01` |
+| blue    | Blue flame (overtime, focus)        | `#e3f6fe` | `#c3ecfe` | `#89d7f9` | `#47bff2` | `#0ca7e0` | `#0784b6` | `#036590` | `#034d72` | `#013856` | `#02243a` | `#011526` |
+| green   | Temper (success)                    | `#e3f9ec` | `#caefda` | `#9adcb8` | `#65c897` | `#30b47b` | `#13905f` | `#0b6f49` | `#085637` | `#053f27` | `#032919` | `#00190c` |
+| red     | Slag (danger)                       | `#ffeeec` | `#fedbd7` | `#feb5ae` | `#fe8b83` | `#f95f5b` | `#d73337` | `#a92227` | `#831a1d` | `#601314` | `#400c0c` | `#280505` |
+| gray    | Iron (neutral)                      | `#f7f1ee` | `#e9e3e0` | `#d1c9c4` | `#b8afaa` | `#a09893` | `#807873` | `#645c58` | `#4d4642` | `#39322f` | `#27201d` | `#17120f` |
 
 Cyan, indigo, purple and pink stay as the default palette ships them; the theme does not use them for roles.
 
@@ -352,12 +352,22 @@ A sketch of `sandglass-theme.css`. Ramp declarations are abbreviated; the table 
     --sg-glow: 0 0 calc(var(--sg-heat) * var(--wa-space-l))
       color-mix(in oklab, var(--sg-ring-color) 55%, transparent);
   }
-  .sg-hero[data-state="final"] { --sg-ring-color: var(--wa-color-yellow-80); }
-  .sg-hero[data-state="away"]  { --sg-ring-color: var(--wa-color-neutral-60); --sg-glow: none; }
-  .sg-hero[data-state="over"]  { --sg-ring-color: var(--wa-color-blue-70); }
+  .sg-hero[data-state="final"] {
+    --sg-ring-color: var(--wa-color-yellow-80);
+  }
+  .sg-hero[data-state="away"] {
+    --sg-ring-color: var(--wa-color-neutral-60);
+    --sg-glow: none;
+  }
+  .sg-hero[data-state="over"] {
+    --sg-ring-color: var(--wa-color-blue-70);
+  }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root), .wa-light, .wa-dark, .wa-invert {
+    :where(:root),
+    .wa-light,
+    .wa-dark,
+    .wa-invert {
       --wa-transition-fast: 0ms;
       --wa-transition-normal: 0ms;
       --wa-transition-slow: 0ms;
@@ -381,18 +391,18 @@ The rule for implementers is a **heat budget**:
 - Glow, colour mixing by heat, and any animation longer than `--wa-transition-slow` exist only inside `.sg-hero`.
 - Everywhere else, ember appears as a 2–3px accent or as chart fill, never as a background.
 
-| Area | Temperature | Treatment |
-| --- | --- | --- |
-| Now: hero | hot | Dark panel, ring, 66-width weight-800 digits, glow scaled by heat |
-| Now: action buttons | warm | Large `wa-button`s. Clock in and Back to work are `variant="brand"`; Lunch and Step out are `appearance="outlined"` neutral; Done for today is neutral `appearance="filled"`. Dark text on ember |
-| Now: finish line, week line | cool | Plain text, `--wa-color-text-normal` and `-quiet`; the "ahead / behind" figure is the only bold part |
-| Now: timeline | warm | Work in `--sg-work`, lunch hatched spark, absences in tag colours |
-| Step-out sheet (`wa-drawer placement="bottom"`) | cool | Neutral surface, tag chips carry their own colour, Save is the one brand button |
-| Timesheet | cold | White or coal surface, 1px iron rules, body-width Archivo 400, totals at 700. Ember appears once: a left border on today's row. Overtime is a `+` and the word, coloured `--sg-over`. Copy actions are `wa-copy-button` and neutral `wa-button`s. The print view forces the light scheme and no colour |
-| History | cool | Calendar cells use the same small bar as the timesheet; today has the ember border |
-| Stats | warm | Tiles are neutral cards with heading-width numerals; charts use the palette in 3.6. `wa-number-ticker` may count the four headline tiles up once per visit |
-| Tags, Settings, onboarding | cold | Stock WA forms. `--wa-form-control-activated-color` already follows brand, so switches and radios are ember without extra work |
-| Sign-in | warm | The icon, the name, one brand button |
+| Area                                            | Temperature | Treatment                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Now: hero                                       | hot         | Dark panel, ring, 66-width weight-800 digits, glow scaled by heat                                                                                                                                                                                                                                      |
+| Now: action buttons                             | warm        | Large `wa-button`s. Clock in and Back to work are `variant="brand"`; Lunch and Step out are `appearance="outlined"` neutral; Done for today is neutral `appearance="filled"`. Dark text on ember                                                                                                       |
+| Now: finish line, week line                     | cool        | Plain text, `--wa-color-text-normal` and `-quiet`; the "ahead / behind" figure is the only bold part                                                                                                                                                                                                   |
+| Now: timeline                                   | warm        | Work in `--sg-work`, lunch hatched spark, absences in tag colours                                                                                                                                                                                                                                      |
+| Step-out sheet (`wa-drawer placement="bottom"`) | cool        | Neutral surface, tag chips carry their own colour, Save is the one brand button                                                                                                                                                                                                                        |
+| Timesheet                                       | cold        | White or coal surface, 1px iron rules, body-width Archivo 400, totals at 700. Ember appears once: a left border on today's row. Overtime is a `+` and the word, coloured `--sg-over`. Copy actions are `wa-copy-button` and neutral `wa-button`s. The print view forces the light scheme and no colour |
+| History                                         | cool        | Calendar cells use the same small bar as the timesheet; today has the ember border                                                                                                                                                                                                                     |
+| Stats                                           | warm        | Tiles are neutral cards with heading-width numerals; charts use the palette in 3.6. `wa-number-ticker` may count the four headline tiles up once per visit                                                                                                                                             |
+| Tags, Settings, onboarding                      | cold        | Stock WA forms. `--wa-form-control-activated-color` already follows brand, so switches and radios are ember without extra work                                                                                                                                                                         |
+| Sign-in                                         | warm        | The icon, the name, one brand button                                                                                                                                                                                                                                                                   |
 
 Copy follows the same split. The hero may be terse and physical ("Clock in", "3:12 to go", "Nine hours. Done."). The timesheet and settings are written like Tidemark's: plain sentences, no exclamation marks.
 
@@ -400,11 +410,11 @@ Copy follows the same split. The hero may be terse and physical ("Clock in", "3:
 
 Three, in ascending size. All are sparks from the same particle system (small ember-to-spark dots that fall under gravity and fade); there is no confetti, no mascot and no sound by default.
 
-| Moment | Trigger | What happens | Length |
-| --- | --- | --- | --- |
-| **The strike** | Remaining reaches zero while the app is open and the user is working | 160 ms white-hot flash of the ring only, ring closes, 16 sparks, digits stamp with `--sg-ease-strike`, one short vibration where supported, line reads "Nine hours. Done." | 1.2 s |
-| **Week even** | Week balance first reaches zero or better with the week's target met | The strike, then the week line is underlined by a spark-gold bar that sweeps left to right and stays as a `wa-badge` "Week even" | 1.8 s |
-| **Period complete** | Pay-period credited reaches target; shown on the Timesheet tab, not on Now | The period header gets a stamped hallmark ("80:00 · complete") that presses in once; "Mark as submitted" becomes the brand button | 0.8 s, on first view of the tab |
+| Moment              | Trigger                                                                    | What happens                                                                                                                                                               | Length                          |
+| ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| **The strike**      | Remaining reaches zero while the app is open and the user is working       | 160 ms white-hot flash of the ring only, ring closes, 16 sparks, digits stamp with `--sg-ease-strike`, one short vibration where supported, line reads "Nine hours. Done." | 1.2 s                           |
+| **Week even**       | Week balance first reaches zero or better with the week's target met       | The strike, then the week line is underlined by a spark-gold bar that sweeps left to right and stays as a `wa-badge` "Week even"                                           | 1.8 s                           |
+| **Period complete** | Pay-period credited reaches target; shown on the Timesheet tab, not on Now | The period header gets a stamped hallmark ("80:00 · complete") that presses in once; "Mark as submitted" becomes the brand button                                          | 0.8 s, on first view of the tab |
 
 Restraint rules:
 
@@ -420,25 +430,25 @@ Restraint rules:
 
 **Fixed meanings** (never reassigned, never given to a tag):
 
-| Meaning | Colour | Second channel |
-| --- | --- | --- |
-| Credited work | `--sg-work` (ember 50 light, 60 dark) | solid fill |
-| Overtime | `--sg-over-fill` (blue flame) | drawn above the target tick; `+` prefix in labels |
-| Target | `--wa-color-text-normal` | a tick or line, not a fill |
-| Shortfall | no fill | an outlined empty gap up to the tick. It is absence of work, not a red bar |
-| Lunch allowance (credited) | spark | diagonal hatch |
-| Untagged | `--wa-color-neutral-50` | dashed outline |
+| Meaning                    | Colour                                | Second channel                                                             |
+| -------------------------- | ------------------------------------- | -------------------------------------------------------------------------- |
+| Credited work              | `--sg-work` (ember 50 light, 60 dark) | solid fill                                                                 |
+| Overtime                   | `--sg-over-fill` (blue flame)         | drawn above the target tick; `+` prefix in labels                          |
+| Target                     | `--wa-color-text-normal`              | a tick or line, not a fill                                                 |
+| Shortfall                  | no fill                               | an outlined empty gap up to the tick. It is absence of work, not a red bar |
+| Lunch allowance (credited) | spark                                 | diagonal hatch                                                             |
+| Untagged                   | `--wa-color-neutral-50`               | dashed outline                                                             |
 
 **Tag colours.** The six starter tags get a fixed set chosen for hue and lightness spread. Tags avoid the orange band entirely so an absence can never be mistaken for work.
 
-| Tag | Light scheme | Dark scheme |
-| --- | --- | --- |
-| Lunch (gold) | `#614900` | `#ecbd3a` |
-| Errand (teal) | `#005a52` | `#72f8e8` |
-| Appointment (blue) | `#005bb3` | `#2b7ad6` |
-| Family (magenta) | `#db5fa1` | `#f779ba` |
-| Personal (violet) | `#a17adf` | `#ceb5ff` |
-| Other (grey) | `#756d69` | `#817874` |
+| Tag                | Light scheme | Dark scheme |
+| ------------------ | ------------ | ----------- |
+| Lunch (gold)       | `#614900`    | `#ecbd3a`   |
+| Errand (teal)      | `#005a52`    | `#72f8e8`   |
+| Appointment (blue) | `#005bb3`    | `#2b7ad6`   |
+| Family (magenta)   | `#db5fa1`    | `#f779ba`   |
+| Personal (violet)  | `#a17adf`    | `#ceb5ff`   |
+| Other (grey)       | `#756d69`    | `#817874`   |
 
 These are app tokens (`--sg-tag-1` … `--sg-tag-6`), defined per scheme. Checked together with the work colour under simulated protanopia, deuteranopia and tritanopia: the closest pair in any simulation is 7.9 (light) and 9.8 (dark) in OKLab ΔE × 100, and every colour is at least 3:1 against its surface. That is distinguishable but not generous, so colour is never the only channel:
 
@@ -455,23 +465,23 @@ These are app tokens (`--sg-tag-1` … `--sg-tag-6`), defined per scheme. Checke
 
 **Contrast (WCAG 2.2 AA), measured on the proposed values.**
 
-| Pair | Ratio |
-| --- | --- |
-| Body text iron-10 on bone `#fbf8f4` | 15.1 |
-| Quiet text iron-40 on bone | 6.2 |
-| Body text iron-95 on coal `#17120f` | 16.6 |
-| Quiet text iron-70 on coal / on raised | 8.6 / 7.4 |
-| Button label ember-05 on ember-60 | 6.1 |
-| White on ember-60 (not used) | 3.1, fails for text |
-| White on temper-50 (not used; success fills take dark text too) | 4.1, fails for text |
-| Link ember-40 on bone | 6.7 |
-| Hero ring ember-60 on coal | 6.1 |
-| Hero digits in spark-80 on coal (last 30 min) | 11.3 |
-| Overtime digits blue-80 on coal | 11.6 |
-| Overtime text blue-40 on bone | 6.1 |
-| Focus ring blue-50 on bone / blue-70 on coal | 4.0 / 8.9 |
-| Form control border iron-50 on bone / on coal | 4.1 / 4.3 |
-| Surface border iron-20 on coal | 1.5, decorative only; never the sole boundary of a control |
+| Pair                                                            | Ratio                                                      |
+| --------------------------------------------------------------- | ---------------------------------------------------------- |
+| Body text iron-10 on bone `#fbf8f4`                             | 15.1                                                       |
+| Quiet text iron-40 on bone                                      | 6.2                                                        |
+| Body text iron-95 on coal `#17120f`                             | 16.6                                                       |
+| Quiet text iron-70 on coal / on raised                          | 8.6 / 7.4                                                  |
+| Button label ember-05 on ember-60                               | 6.1                                                        |
+| White on ember-60 (not used)                                    | 3.1, fails for text                                        |
+| White on temper-50 (not used; success fills take dark text too) | 4.1, fails for text                                        |
+| Link ember-40 on bone                                           | 6.7                                                        |
+| Hero ring ember-60 on coal                                      | 6.1                                                        |
+| Hero digits in spark-80 on coal (last 30 min)                   | 11.3                                                       |
+| Overtime digits blue-80 on coal                                 | 11.6                                                       |
+| Overtime text blue-40 on bone                                   | 6.1                                                        |
+| Focus ring blue-50 on bone / blue-70 on coal                    | 4.0 / 8.9                                                  |
+| Form control border iron-50 on bone / on coal                   | 4.1 / 4.3                                                  |
+| Surface border iron-20 on coal                                  | 1.5, decorative only; never the sole boundary of a control |
 
 **Not relying on red, or on colour.** Red (slag) appears on exactly one flow, deleting data. Overtime is blue, prefixed `+` and labelled "over". Stepped out is grey, has a pause icon and says so in words. Each hero state is announced by the text line above the digits, so the ring colour is always redundant.
 

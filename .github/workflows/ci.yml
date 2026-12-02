@@ -48,11 +48,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter tidemark exec playwright install --with-deps chromium
       - run: pnpm --filter tidemark run e2e
+      - run: pnpm --filter sandglass run e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: tidemark-playwright-report
-          path: apps/tidemark/playwright-report
+          name: playwright-reports
+          path: |
+            apps/tidemark/playwright-report
+            apps/sandglass/playwright-report
           retention-days: 7
 
   # Deploys each product on main after the checks pass, as separate jobs so

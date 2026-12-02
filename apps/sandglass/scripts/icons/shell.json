@@ -1,0 +1,23 @@
+{
+  "regular": ["envelope"],
+  "solid": [
+    "hourglass-half",
+    "table-list",
+    "calendar-days",
+    "chart-simple",
+    "circle-info",
+    "xmark",
+    "check",
+    "arrow-left",
+    "arrow-right",
+    "chevron-left",
+    "chevron-right",
+    "rotate-right",
+    "utensils",
+    "bag-shopping",
+    "calendar-check",
+    "people-roof",
+    "user",
+    "ellipsis"
+  ]
+}

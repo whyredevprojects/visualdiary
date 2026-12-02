@@ -9,16 +9,21 @@ Worker.
 | [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
 | [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
 | [Planning Poker](apps/planning-poker) | Real-time planning poker rooms (no account needed)         | Worker `planning-poker`              |
+| [Sandglass](apps/sandglass)           | Clock in, count the day down, timesheet filled in          | `sandglass.yehudardevelopment.com`   |
 
 ```
 apps/
   sprint-diary/     Team sprint diary + retro (Worker + React SPA)
   tidemark/         Daily/weekly/monthly reflection with push nudges and an optional AI coach
   planning-poker/   Real-time planning poker (Angular SPA + Durable Object with Yjs)
+  sandglass/        Personal attendance log: countdown, week balance, pay-period timesheet
 packages/
   accounts/         The shared account system (better-auth config, identity schema,
                     auth middleware, sign-in email, Turnstile)
+  dates/            Calendar, time-zone and 04:00 day-rollover arithmetic (pure)
+  push/             Web Push: VAPID, aes128gcm encryption, push-service rules
 docs/tidemark/      Product spec and AI coaching design
+docs/sandglass/     Sandglass concept and theming
 scripts/            CI helpers (secret bootstrap)
 ```
 

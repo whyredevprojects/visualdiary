@@ -15,16 +15,16 @@ It is a personal attendance log. It is not a project or task tracker: there are 
 
 ### Nouns
 
-| Noun | What it is |
-| --- | --- |
-| **Work day** | One local date of work. Holds the day's target (snapshotted from the schedule when the day is created), its type, and a status: not started, working, away, done, needs review. |
-| **Segment** | One continuous stretch of work: start instant, end instant (empty while clocked in). A day has one or more. |
-| **Absence** | The gap between two segments on the same day: start, end, tag, optional note, and how many of its minutes an allowance covered. |
-| **Tag** | Why you were away: name, colour, icon. Powers "time lost by tag". |
-| **Allowance** | A paid absence budget. Default: Lunch, 30 minutes, one use per day. |
-| **Schedule** | Per-weekday target hours and expected start time. Mon–Thu 9:00 from 09:00, Fri 4:00 from 09:00, Sat–Sun off. |
-| **Day override** | A one-off change for a date: holiday, PTO, sick, or a custom target. Carries credited hours (for example PTO = the day's full target). |
-| **Pay period** | A length (14 days), an anchor date and a payday offset. Every period is derived from those values; nothing is stored per period except "submitted on". Ours: two complete weeks, paid the Thursday after they end (period end + 4 days). |
+| Noun             | What it is                                                                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Work day**     | One local date of work. Holds the day's target (snapshotted from the schedule when the day is created), its type, and a status: not started, working, away, done, needs review.                                                          |
+| **Segment**      | One continuous stretch of work: start instant, end instant (empty while clocked in). A day has one or more.                                                                                                                              |
+| **Absence**      | The gap between two segments on the same day: start, end, tag, optional note, and how many of its minutes an allowance covered.                                                                                                          |
+| **Tag**          | Why you were away: name, colour, icon. Powers "time lost by tag".                                                                                                                                                                        |
+| **Allowance**    | A paid absence budget. Default: Lunch, 30 minutes, one use per day.                                                                                                                                                                      |
+| **Schedule**     | Per-weekday target hours and expected start time. Mon–Thu 9:00 from 09:00, Fri 4:00 from 09:00, Sat–Sun off.                                                                                                                             |
+| **Day override** | A one-off change for a date: holiday, PTO, sick, or a custom target. Carries credited hours (for example PTO = the day's full target).                                                                                                   |
+| **Pay period**   | A length (14 days), an anchor date and a payday offset. Every period is derived from those values; nothing is stored per period except "submitted on". Ours: two complete weeks, paid the Thursday after they end (period end + 4 days). |
 
 ### Time arithmetic
 
@@ -45,26 +45,26 @@ One addition makes the two work together: a **"leave even" time**. When the week
 
 ### Rules for the tricky cases
 
-| Case | Rule |
-| --- | --- |
-| **Stepping out** | One tap stops the clock at that instant. The tag sheet opens afterwards and is optional; tagging can never delay or block the punch. Untagged absences can be tagged later from the day view. |
-| **Lunch** | One tap. The countdown keeps running for up to the allowance (30 min) with a lunch sub-timer counting down beside it. At 30:00 the main countdown pauses and the overrun becomes lost time tagged Lunch. |
-| **Short lunch** | Coming back after 20 minutes credits 20, and you are working again, so nothing is lost and nothing is gained. The allowance covers absence; it is not a bonus. Skipping lunch therefore earns no extra credit. |
-| **Allowance used up** | A second lunch the same day is an ordinary unpaid absence tagged Lunch. The button says so before you tap. |
-| **Done for the day vs stepping out** | Two different buttons while working. If you clock in again after "Done" on the same work day, the gap becomes an absence and you are asked to tag it. |
-| **Leaving with time remaining** | "Done for today" with time left asks once, optionally, for a tag ("Left early: appointment"). The shortfall is then attributed to that tag in stats. |
-| **Stepped out and never came back** | An absence still open when the day rolls over is deleted; the day ends at the step-out time and the tag moves to the shortfall. |
-| **Overtime** | At zero the countdown flips to a count-up prefixed `+` in a different (not red) colour, labelled "over". Overtime is added to the week balance. One optional notification at zero. No cap. |
-| **Forgotten clock-out** | Never invent an end time silently. A segment still open at day rollover, or longer than the maximum session (14 h), marks the day **needs review**. Next time the app opens it asks "When did you leave on Tuesday?" with one-tap answers: when the countdown hit zero, the scheduled end, the last time the app was open, or a custom time. Until resolved, the day is provisionally counted up to the moment it hit zero (no phantom overtime) and is flagged on the timesheet. |
-| **Forgotten clock-in** | The clock-in button has a "started earlier" option: at the scheduled start, 15 or 30 minutes ago, or a custom time. Backdated punches are marked as edited. |
-| **Edits and corrections** | Every segment and absence is editable (times, tag, note), and a missed day can be added by hand. Overlaps, end-before-start and future times are refused. Edited or hand-entered rows carry a small "edited" mark and keep their original values, because the timesheet feeds an official record. No edit window; a submitted pay period warns before changing. |
-| **Schedule changes** | The target is copied onto the work day when it is created, so changing the schedule never rewrites history. |
-| **Time zone** | Instants are stored in UTC with the IANA zone in force at the punch. Durations come from instants, so daylight-saving changes cannot add or remove an hour. Wall-clock times display in the zone they were punched in. The stored zone follows Tidemark's rule: if the device zone differs, offer to update, never change silently. |
-| **Crossing midnight** | A work day is the local date of its first clock-in. The day rolls over at 04:00 (same as Tidemark), so work until 01:30 belongs to the previous date. Clocking in after 04:00 starts a new day. |
-| **Clock skew and offline** | The device's time is used for the punch; the server records its own receipt time too, refuses future times, and marks a punch as edited if it arrives more than 10 minutes late. Punches carry a client-generated id so a retried request is applied once. |
-| **Two devices** | State lives on the server. The countdown is always computed from stored timestamps, never from a running counter, so a second device or a reloaded tab shows the same number. |
-| **Non-working days** | Clocking in on a Saturday works; the target is 0:00, so everything is overtime. |
-| **Holidays, PTO, sick** | A day override sets the type and credited hours. A holiday has target 0; PTO credits the full target, so the week balance stays honest. On the timesheet and in every export these days are **blank** (no hours), because that is what the official log wants; the app's own totals still show them as a labelled row. |
+| Case                                 | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stepping out**                     | One tap stops the clock at that instant. The tag sheet opens afterwards and is optional; tagging can never delay or block the punch. Untagged absences can be tagged later from the day view.                                                                                                                                                                                                                                                                                     |
+| **Lunch**                            | One tap. The countdown keeps running for up to the allowance (30 min) with a lunch sub-timer counting down beside it. At 30:00 the main countdown pauses and the overrun becomes lost time tagged Lunch.                                                                                                                                                                                                                                                                          |
+| **Short lunch**                      | Coming back after 20 minutes credits 20, and you are working again, so nothing is lost and nothing is gained. The allowance covers absence; it is not a bonus. Skipping lunch therefore earns no extra credit.                                                                                                                                                                                                                                                                    |
+| **Allowance used up**                | A second lunch the same day is an ordinary unpaid absence tagged Lunch. The button says so before you tap.                                                                                                                                                                                                                                                                                                                                                                        |
+| **Done for the day vs stepping out** | Two different buttons while working. If you clock in again after "Done" on the same work day, the gap becomes an absence and you are asked to tag it.                                                                                                                                                                                                                                                                                                                             |
+| **Leaving with time remaining**      | "Done for today" with time left asks once, optionally, for a tag ("Left early: appointment"). The shortfall is then attributed to that tag in stats.                                                                                                                                                                                                                                                                                                                              |
+| **Stepped out and never came back**  | An absence still open when the day rolls over is deleted; the day ends at the step-out time and the tag moves to the shortfall.                                                                                                                                                                                                                                                                                                                                                   |
+| **Overtime**                         | At zero the countdown flips to a count-up prefixed `+` in a different (not red) colour, labelled "over". Overtime is added to the week balance. One optional notification at zero. No cap.                                                                                                                                                                                                                                                                                        |
+| **Forgotten clock-out**              | Never invent an end time silently. A segment still open at day rollover, or longer than the maximum session (14 h), marks the day **needs review**. Next time the app opens it asks "When did you leave on Tuesday?" with one-tap answers: when the countdown hit zero, the scheduled end, the last time the app was open, or a custom time. Until resolved, the day is provisionally counted up to the moment it hit zero (no phantom overtime) and is flagged on the timesheet. |
+| **Forgotten clock-in**               | The clock-in button has a "started earlier" option: at the scheduled start, 15 or 30 minutes ago, or a custom time. Backdated punches are marked as edited.                                                                                                                                                                                                                                                                                                                       |
+| **Edits and corrections**            | Every segment and absence is editable (times, tag, note), and a missed day can be added by hand. Overlaps, end-before-start and future times are refused. Edited or hand-entered rows carry a small "edited" mark and keep their original values, because the timesheet feeds an official record. No edit window; a submitted pay period warns before changing.                                                                                                                   |
+| **Schedule changes**                 | The target is copied onto the work day when it is created, so changing the schedule never rewrites history.                                                                                                                                                                                                                                                                                                                                                                       |
+| **Time zone**                        | Instants are stored in UTC with the IANA zone in force at the punch. Durations come from instants, so daylight-saving changes cannot add or remove an hour. Wall-clock times display in the zone they were punched in. The stored zone follows Tidemark's rule: if the device zone differs, offer to update, never change silently.                                                                                                                                               |
+| **Crossing midnight**                | A work day is the local date of its first clock-in. The day rolls over at 04:00 (same as Tidemark), so work until 01:30 belongs to the previous date. Clocking in after 04:00 starts a new day.                                                                                                                                                                                                                                                                                   |
+| **Clock skew and offline**           | The device's time is used for the punch; the server records its own receipt time too, refuses future times, and marks a punch as edited if it arrives more than 10 minutes late. Punches carry a client-generated id so a retried request is applied once.                                                                                                                                                                                                                        |
+| **Two devices**                      | State lives on the server. The countdown is always computed from stored timestamps, never from a running counter, so a second device or a reloaded tab shows the same number.                                                                                                                                                                                                                                                                                                     |
+| **Non-working days**                 | Clocking in on a Saturday works; the target is 0:00, so everything is overtime.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Holidays, PTO, sick**              | A day override sets the type and credited hours. A holiday has target 0; PTO credits the full target, so the week balance stays honest. On the timesheet and in every export these days are **blank** (no hours), because that is what the official log wants; the app's own totals still show them as a labelled row.                                                                                                                                                            |
 
 ## 3. Screens
 
@@ -142,43 +142,43 @@ A PWA is the right shape: this app is opened for three seconds, several times a 
 - Service worker caches the shell so it opens instantly, and queues punches made without a connection.
 - **Reminders are worth having**, because the two failures that corrupt the data are forgetting to clock in and forgetting to clock out. All are Web Push, each individually switchable:
 
-| Reminder | When | Default |
-| --- | --- | --- |
-| Forgot to clock in? | 15 min after the scheduled start on a working day with no punch and no override | on |
-| Lunch is over | when the lunch allowance runs out and you haven't come back | on |
-| Still out? | an absence open for 60 min | off |
-| Day complete | when the countdown reaches zero | on |
-| Still clocked in? | 60 min past zero, then once more at 21:00 | on |
-| Timesheet due | 16:00 on the last working day of the pay period | on |
+| Reminder            | When                                                                            | Default |
+| ------------------- | ------------------------------------------------------------------------------- | ------- |
+| Forgot to clock in? | 15 min after the scheduled start on a working day with no punch and no override | on      |
+| Lunch is over       | when the lunch allowance runs out and you haven't come back                     | on      |
+| Still out?          | an absence open for 60 min                                                      | off     |
+| Day complete        | when the countdown reaches zero                                                 | on      |
+| Still clocked in?   | 60 min past zero, then once more at 21:00                                       | on      |
+| Timesheet due       | 16:00 on the last working day of the pay period                                 | on      |
 
 Notifications carry action buttons where the platform supports them ("Clock out now", "Still working"). No streak or guilt messages. Quiet hours and "pause until" (for leave) as in Tidemark.
 
 ## 4. Settings and defaults
 
-| Setting | Default |
-| --- | --- |
-| Target hours per weekday | Mon–Thu 9:00, Fri 4:00, Sat–Sun 0:00 |
-| Expected start per weekday | 09:00 |
-| Week starts on | Monday |
-| Time zone | detected; prompt on change |
-| Day rollover | 04:00 |
-| Maximum session before "needs review" | 14 h |
-| Pay period length | 14 days (also: 7 days, semi-monthly, calendar month) |
-| Pay period anchor | asked at onboarding (ours: Mon 23 Nov 2026 – Sun 6 Dec 2026 is a period) |
-| Payday | period end + 4 days (the following Thursday) |
-| Lunch allowance | 30 min, 1 use per day, Mon–Thu; one continuous break, not splittable |
-| Allowance applies on short days | no (no lunch on Friday; the Lunch button is hidden and stepping out is unpaid) |
-| Additional allowances | none (can add, for example "Coffee, 10 min, 2 per day") |
-| Ask for a reason when leaving early | on |
-| Hours format | decimal, 2 places (`8.75`); the countdown itself stays `H:MM:SS` |
-| Clock format | 24-hour |
-| Timesheet rounding | none |
-| Countdown shows seconds | on |
-| Show "even for the week" time | on |
-| Reminders | per the table in section 3 |
-| Quiet hours | 21:30–07:00 |
-| Pause reminders until | off |
-| Theme | follow system |
+| Setting                               | Default                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| Target hours per weekday              | Mon–Thu 9:00, Fri 4:00, Sat–Sun 0:00                                           |
+| Expected start per weekday            | 09:00                                                                          |
+| Week starts on                        | Monday                                                                         |
+| Time zone                             | detected; prompt on change                                                     |
+| Day rollover                          | 04:00                                                                          |
+| Maximum session before "needs review" | 14 h                                                                           |
+| Pay period length                     | 14 days (also: 7 days, semi-monthly, calendar month)                           |
+| Pay period anchor                     | asked at onboarding (ours: Mon 23 Nov 2026 – Sun 6 Dec 2026 is a period)       |
+| Payday                                | period end + 4 days (the following Thursday)                                   |
+| Lunch allowance                       | 30 min, 1 use per day, Mon–Thu; one continuous break, not splittable           |
+| Allowance applies on short days       | no (no lunch on Friday; the Lunch button is hidden and stepping out is unpaid) |
+| Additional allowances                 | none (can add, for example "Coffee, 10 min, 2 per day")                        |
+| Ask for a reason when leaving early   | on                                                                             |
+| Hours format                          | decimal, 2 places (`8.75`); the countdown itself stays `H:MM:SS`               |
+| Clock format                          | 24-hour                                                                        |
+| Timesheet rounding                    | none                                                                           |
+| Countdown shows seconds               | on                                                                             |
+| Show "even for the week" time         | on                                                                             |
+| Reminders                             | per the table in section 3                                                     |
+| Quiet hours                           | 21:30–07:00                                                                    |
+| Pause reminders until                 | off                                                                            |
+| Theme                                 | follow system                                                                  |
 
 ## 5. Stats catalogue
 
@@ -226,14 +226,14 @@ Worth doing at the same time: lift Tidemark's push and date helpers into shared 
 
 ### Cloudflare primitives
 
-| Primitive | Use | Why |
-| --- | --- | --- |
-| **Worker + static assets** | Hono API under `/api/*`, SPA fallback for everything else | Same as Tidemark. |
-| **D1 `sandglass`** | All product data, scoped by user id | Small relational data with range queries and sums; per-user volume is a few rows a day. |
-| **D1 `ACCOUNTS_DB` binding** | Shared identity via `@workspace/accounts` | The repo convention. |
+| Primitive                      | Use                                                                                    | Why                                                                                                                                 |
+| ------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Worker + static assets**     | Hono API under `/api/*`, SPA fallback for everything else                              | Same as Tidemark.                                                                                                                   |
+| **D1 `sandglass`**             | All product data, scoped by user id                                                    | Small relational data with range queries and sums; per-user volume is a few rows a day.                                             |
+| **D1 `ACCOUNTS_DB` binding**   | Shared identity via `@workspace/accounts`                                              | The repo convention.                                                                                                                |
 | **Cron trigger, every minute** | Find reminders that are due (an indexed "next reminder at" per user) and send Web Push | Tidemark's pattern at a finer interval, because "lunch is over" five minutes late is annoying. A no-op run costs one indexed query. |
-| **Rate limiter binding** | Sign-in throttling in the shared namespace | The repo convention. |
-| **Secrets** | `BETTER_AUTH_SECRET`, `VAPID_PRIVATE_JWK` via `scripts/ensure-secrets.ts` | The repo convention. |
+| **Rate limiter binding**       | Sign-in throttling in the shared namespace                                             | The repo convention.                                                                                                                |
+| **Secrets**                    | `BETTER_AUTH_SECRET`, `VAPID_PRIVATE_JWK` via `scripts/ensure-secrets.ts`              | The repo convention.                                                                                                                |
 
 Not needed: **Durable Objects** (one user, no live collaboration; per-user alarms would give second-exact reminders, which nobody needs, in exchange for a second place where state lives), **KV** (nothing to cache that D1 doesn't already hold), **Queues**, **R2**.
 

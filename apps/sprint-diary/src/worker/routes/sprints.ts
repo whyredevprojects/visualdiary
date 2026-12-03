@@ -1,4 +1,4 @@
-import { conflict, forbidden, newId, notFound } from "@workspace/accounts/server";
+import { conflict, forbidden, newId, notFound } from "@workspace/accounts/app";
 import { and, count, eq, inArray, notExists, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { BoardDto, EntryDto, LinkDto, PersonDto, SprintDto } from "../../shared/api-types";

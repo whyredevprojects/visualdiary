@@ -14,37 +14,25 @@
   },
   "d1_databases": [
     {
-      // The code reads this database as `env.DB`.
+      // The code reads this database as `env.DB`. Its migrations also
+      // create the identity tables the accounts Worker uses, so this deploy
+      // applies them for both.
       "binding": "DB",
       "database_name": "visualdiary",
       "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
       "migrations_dir": "migrations"
     }
   ],
-  "ratelimits": [
-    {
-      // Throttles sign-in requests (sending the email, checking a code) per
-      // client IP. Sized for a team sharing one office IP.
-      // Every product uses namespace 1001, so the shared account gets one
-      // budget across all of them.
-      "name": "AUTH_RATE_LIMITER",
-      "namespace_id": "1001",
-      "simple": { "limit": 20, "period": 60 }
-    }
-  ],
+  // Sign-in, sessions and sign-in email belong to the accounts Worker
+  // (apps/accounts, accounts.deskdrawer.work), which also binds this
+  // database (it holds the identity tables until the split, central-login
+  // plan M7). Sprint Diary asks it over RPC and keeps only its `users`
+  // projection. Locally, vite.config.ts runs a fake in its place unless
+  // ACCOUNTS_MODE=suite.
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
   "vars": {
-    // Public origin, e.g. "https://diary.example.com". Used for links in
-    // emails; recommended in production.
-    "BETTER_AUTH_URL": "https://sprintdiary.deskdrawer.work",
-    // Sender for sign-in emails (link + code), on a domain verified in
-    // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
-    // secret: `wrangler secret put RESEND_API_KEY`.
-    "EMAIL_FROM": "Sprint Diary <noreply@mail.deskdrawer.work>",
-    // Turnstile widget site key (public). The check is enabled by the
-    // secret: `wrangler secret put TURNSTILE_SECRET_KEY`.
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAFw-N10SYlcMKbpl",
-    // Comma-separated list of email domains allowed to sign up, e.g.
-    // "acme.com,acme.io". Empty means anyone can create an account.
-    "ALLOWED_EMAIL_DOMAINS": ""
+    // Sprint Diary's own origin: where the login page sends people back to.
+    "APP_ORIGIN": "https://sprintdiary.deskdrawer.work",
+    "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
   }
 }

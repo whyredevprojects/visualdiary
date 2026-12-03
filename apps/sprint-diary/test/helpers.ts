@@ -1,4 +1,5 @@
 import { env, exports } from "cloudflare:workers";
+import type { DevSignInOptions, FakeAccountsApi } from "@workspace/accounts/service";
 import type {
   ApiErrorBody,
   EntryDto,
@@ -7,7 +8,6 @@ import type {
   TeamDetailDto,
 } from "../src/shared/api-types";
 import type { Sentiment } from "../src/shared/domain";
-import { getAuth } from "../src/worker/auth";
 
 declare global {
   namespace Cloudflare {
@@ -32,8 +32,7 @@ let ipCounter = 0;
  * a same-origin `Origin` header, like the real SPA does.
  */
 export class TestClient {
-  private cookies = new Map<string, string>();
-  // A distinct IP per client keeps the auth rate limiter out of the way.
+  readonly cookies = new Map<string, string>();
   private readonly ip = `10.0.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;
 
   /** The `Cookie` header this client would send, optionally filtered by name. */
@@ -80,22 +79,24 @@ export class TestClient {
 
 let userCounter = 0;
 
-/**
- * Issues a sign-in code for `email` the way the sign-in email does, without
- * sending anything.
- */
-export function issueSignInCode(email: string): Promise<string> {
-  return getAuth(env).api.createVerificationOTP({ body: { email, type: "sign-in" } });
-}
+/** The fake accounts service bound in tests (vitest.config.ts). */
+export const accounts = env.ACCOUNTS as FakeAccountsApi;
 
-/** Signs `client` in as `email` with a freshly issued code. */
-export async function signInWithCode(
+/**
+ * Signs `client` in as `email` (creating the account if new) through the
+ * fake accounts service, as the central login page would, and gives it the
+ * session cookie.
+ */
+export async function signInAs(
   client: TestClient,
   email: string,
   name?: string,
-): Promise<void> {
-  const otp = await issueSignInCode(email);
-  await client.json("POST", "/api/auth/sign-in/email-otp", { email, otp, name });
+  options: Omit<DevSignInOptions, "name"> = {},
+): Promise<{ id: string; email: string; name: string }> {
+  const session = await accounts.devSignIn(email, { ...options, ...(name ? { name } : {}) });
+  const eq = session.cookie.indexOf("=");
+  client.cookies.set(session.cookie.slice(0, eq), session.cookie.slice(eq + 1));
+  return session.user;
 }
 
 /** Signs up a fresh user and returns a client holding their session. */
@@ -104,7 +105,7 @@ export async function signUp(
 ): Promise<TestClient & { email: string }> {
   const client = new TestClient();
   const email = `user${userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  await signInWithCode(client, email, name);
+  await signInAs(client, email, name);
   return Object.assign(client, { email });
 }
 

@@ -130,10 +130,11 @@ jobs:
       matrix:
         include:
           # The identity database is Sprint Diary's, so its migrations (which
-          # include the shared account tables) always run here.
+          # include the shared account tables) always run here. Sign-in is
+          # central (the accounts deploy above).
           - app: sprint-diary
             d1: true
-            secrets: BETTER_AUTH_SECRET=random32 RESEND_API_KEY=manual
+            secrets: ""
           - app: tidemark
             d1: true
             secrets: >-

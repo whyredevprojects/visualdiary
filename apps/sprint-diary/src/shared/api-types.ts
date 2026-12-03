@@ -101,8 +101,3 @@ export interface InvitePreviewDto {
   teamName: string;
   alreadyMember: boolean;
 }
-
-export interface PublicConfigDto {
-  /** Set when sign-up and emailed links require a Turnstile check. */
-  turnstileSiteKey: string | null;
-}

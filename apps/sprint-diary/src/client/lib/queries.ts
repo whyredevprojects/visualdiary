@@ -5,6 +5,7 @@
  */
 
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { noteSignedInUser } from "@workspace/accounts/client/core";
 import type {
   BoardDto,
   EntryDto,
@@ -36,15 +37,24 @@ export const keys = {
 
 /** The signed-in user and their teams, or `null` when signed out. */
 export function useMe() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: keys.me,
     queryFn: async (): Promise<MeDto | null> => {
+      let me: MeDto;
       try {
-        return await api<MeDto>("GET", "/me");
+        me = await api<MeDto>("GET", "/me");
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) return null;
         throw error;
       }
+      // One sign-in covers every Desk Drawer app, so the person can change
+      // without a sign-out here (signed out and back in as someone else in
+      // another app): drop what was cached for the previous one.
+      if (noteSignedInUser(me.user.id)) {
+        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] });
+      }
+      return me;
     },
     staleTime: 60_000,
   });

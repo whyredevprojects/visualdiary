@@ -12,7 +12,7 @@ import "./styles.css";
 /**
  * A 401 anywhere means the session ended (expired, revoked, signed out in
  * another tab). Forget everything cached for the old session and mark the
- * user signed out; RequireAuth then redirects to sign-in, keeping the page
+ * user signed out; RequireAuth then sends them to the central login page, keeping the page
  * as `next`.
  */
 function handleSessionEnd(error: unknown) {

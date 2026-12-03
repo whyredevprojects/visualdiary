@@ -5,5 +5,15 @@
     "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["src/worker", "src/shared", "test", "../../packages/accounts/src/server"]
+  "include": [
+    "src/worker",
+    "src/shared",
+    "test",
+    "../../packages/accounts/src/app",
+    "../../packages/accounts/src/service",
+    "../../packages/accounts/src/server/errors.ts",
+    "../../packages/accounts/src/server/encoding.ts",
+    "../../packages/accounts/src/server/schema.ts",
+    "../../packages/accounts/src/client/safe-next.ts"
+  ]
 }

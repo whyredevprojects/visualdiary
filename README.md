@@ -45,6 +45,10 @@ link, or type the code into the page you're on. Both expire after 15 minutes
 and work once. The link opens a confirm page with a **Sign in** button, and
 nothing is used up until you press it, so email link scanners can't burn it.
 Afterwards you land back where you started, in the product that sent you.
+After an email sign-in you can add a **passkey** (fingerprint, face or screen
+lock); from then on "Sign in with a passkey", or picking it from the email
+field's autofill, signs you in with no email at all. Passkeys are managed on
+the account page.
 
 How it works (design and reasoning:
 [docs/accounts/central-login-plan.md](docs/accounts/central-login-plan.md)):
@@ -76,8 +80,13 @@ How it works (design and reasoning:
   (`sameOriginOnly`). Every host under `deskdrawer.work` must be one of
   these Workers, none may serve user-uploaded HTML or scripts, and email
   click tracking stays off (plan, section 5.4).
+- **Passkeys on the login origin only.** Every passkey is bound to the
+  WebAuthn RP ID `deskdrawer.work`, and only ceremonies from
+  `accounts.deskdrawer.work` are accepted. User verification is required.
+  Products need nothing: a passkey sign-in ends in the same cookie and the
+  same hand-off as email. Details: `packages/accounts/README.md`.
 - **One identity database.** The tables better-auth owns (`users`,
-  `accounts`, `sessions`, `verifications`) are in one D1 database, bound
+  `accounts`, `sessions`, `verifications`, `passkeys`) are in one D1 database, bound
   only by the accounts Worker. It is still Sprint Diary's database
   (`visualdiary`, migrations in `apps/sprint-diary/migrations`), so Sprint
   Diary's tables keep real foreign keys to `users`.

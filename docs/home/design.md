@@ -111,17 +111,17 @@ Order inside the card:
 
 1. **Context line** (only with a valid return target): tool chip (mark 20 px + name) and the text "Sign in to continue to **Planning Poker**". Below the card: "Back to Planning Poker" link (returns without signing in; matters for Poker's quick rooms).
 2. **Title.** With context: "Sign in". Without: "Sign in to Desk Drawer".
-3. **Email field.** Label "Email address". `type="email"`, `inputmode="email"`, `autocomplete="username webauthn"` (this is what enables passkey autofill), `autocapitalize="none"`, `spellcheck="false"`, autofocus on desktop only. Hint: "We'll email you a sign-in link and a code. No password."
+3. **Email field.** Label "Email address". `type="email"`, `inputmode="email"`, `autocomplete="email webauthn"` (this is what enables passkey autofill), `autocapitalize="none"`, `spellcheck="false"`, autofocus on desktop only. Hint: "We'll email you a sign-in link and a code. No password."
 4. **Primary button**: `Continue with email` (full width).
 5. **Divider**: a rule with "or" centred.
 6. **`Sign in with Google`**: full width, outlined, Google "G" mark at left (the official multi-colour SVG, self-hosted, unmodified, 18 px). Label text exactly "Sign in with Google".
-7. **`Use a passkey`**: full width, outlined, key icon. Only rendered when `PublicKeyCredential` exists.
+7. **`Sign in with a passkey`**: full width, outlined, key icon. Only rendered when `PublicKeyCredential` exists. While the browser sheet is open it reads "Waiting for your passkey…".
 8. **Footnote**, small: "New here? The same form creates your account." and "One account for Planning Poker, Tidemark, Sandglass and Sprint Diary."
 9. Turnstile widget, when enabled, sits between the email hint and the primary button and reserves its height (65 px) so nothing jumps.
 
 Behaviour:
 
-- **Passkey autofill.** On load, if the browser supports conditional mediation, start a conditional passkey request. The browser then offers passkeys in the email field's autofill list. Choosing one signs in without any other step. The `Use a passkey` button is the explicit path (modal browser sheet). If the explicit attempt is cancelled or no passkey exists, show an inline note under the button: "No passkey was used. You can sign in with email instead." Not an error style.
+- **Passkey autofill.** On load, if the browser supports conditional mediation, start a conditional passkey request. The browser then offers passkeys in the email field's autofill list. Choosing one signs in without any other step. The `Sign in with a passkey` button is the explicit path (modal browser sheet). If the explicit attempt is cancelled or no passkey exists, show an inline note under the button: "No passkey was used. You can sign in with email instead." Not an error style. The autofill request is started again after each attempt (after a pause), and not after a network or rate-limit failure. A passkey the server no longer knows says "That passkey isn't linked to an account any more." and is reported to the password manager (`signalUnknownCredential`).
 - **Last used.** After a successful sign-in, remember the method (`email` | `google` | `passkey`) in `localStorage`. Next time, that control gets a small "Last used" tag at its right edge. Nothing is reordered.
 - **Remembered address.** Prefill the email field with the last address used on this browser (the accounts client already keeps it for 15 minutes for the confirm page; keep a longer-lived, address-only copy for prefill, cleared by "Sign out" → "Forget this address on this device").
 - **Submit.** Button shows a spinner and "Sending…", the field is read-only. On success the card swaps to the check-inbox state without a navigation.
@@ -212,7 +212,9 @@ Single column, max 640 px, four sections separated by rules, each with an H2 and
 
 - Heading row "Passkeys" + `Add a passkey` button. If the browser lacks WebAuthn: button hidden, text "This browser doesn't support passkeys."
 - Empty: "No passkeys yet. A passkey signs you in with your fingerprint, face or screen lock, without waiting for an email."
-- Each row: key icon · name (defaults to a guess from the authenticator/OS, e.g. "iPhone" or "Chrome on Windows"; editable with a pencil button that turns the name into a field) · "Added 3 Dec 2026 · Last used yesterday" · overflow menu with `Rename`, `Remove`. Passkeys that sync show a small "Synced" tag when the backup flag says so.
+- Each row: key icon · name (defaults to a guess from the authenticator/OS, e.g. "iPhone" or "Chrome on Windows"; editable with a pencil button that turns the name into a field) · "Added 3 Dec 2026 · Last used yesterday" · two plain buttons, `Rename` (turns the name into a field; Enter saves, Escape cancels, focus returns to the button) and `Remove` (danger colour). A tag says "Synced" when the backup flag says so, else "This device only". On a phone the buttons wrap under the text. Plain buttons instead of an overflow menu: two actions don't need a menu, and they stay one tap away.
+- Adding needs a sign-in less than a day old. Otherwise `Add a passkey` opens an inline box: "For your security, confirm it's you." with `Email me a code` (Turnstile when on), then the code field; once confirmed, `Add a passkey` works.
+- On load the page tells the password manager which passkeys the account still has (`signalAllAcceptedCredentials`, `signalCurrentUserDetails`); after `Remove`, that the passkey is gone. Browsers without the Signal API skip this.
 - Remove → dialog: "Remove "iPhone"?" "You won't be able to sign in with it any more. Remove it from your device's password manager too." `Cancel` / `Remove`. Removing the last passkey is allowed because email always works.
 - After adding: row appears highlighted for 2 s; toast-less inline confirmation "Passkey added." announced politely.
 
@@ -455,7 +457,7 @@ Copy for v1:
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Section`       | `<section aria-labelledby>` with h2 + one-line description, top rule, 32 px vertical padding.                                                                                                  |
 | `MethodRow`     | Grid: icon 20 px · title + detail (stacked) · action. On < 480 px the action drops under the text, full width.                                                                                 |
-| `PasskeyRow`    | `MethodRow` with inline rename and an overflow menu.                                                                                                                                           |
+| `PasskeyRow`    | `MethodRow` with inline rename and `Rename`/`Remove` buttons.                                                                                                                                  |
 | `SessionRow`    | Device icon · "Chrome on macOS" · "Last active 2 hours ago" · optional `Tag` "This device".                                                                                                    |
 | `ConfirmDialog` | Modal dialog, max 420 px, title, one paragraph, two buttons right-aligned (stacked full-width on mobile, destructive action last). Focus starts on `Cancel`. Escape and backdrop click cancel. |
 | `InlineEdit`    | Text → field swap with `Save` / `Cancel`; Enter saves, Escape cancels, focus returns to the edit button.                                                                                       |
@@ -586,7 +588,7 @@ No "One key" section. Tools never opened keep registry order after the opened on
 │ │ ─────────────  or  ───────────── │ │
 │ │                                  │ │
 │ │ [ G  Sign in with Google       ] │ │  outlined
-│ │ [ ⚿  Use a passkey  [LAST USED]] │ │  outlined + tag
+│ │ [ ⚿ Sign in with a passkey [LU]] │ │  outlined + "Last used" tag (LU)
 │ │                                  │ │
 │ │ New here? The same form creates  │ │  small
 │ │ your account.                    │ │
@@ -669,7 +671,7 @@ Wrong-account variant: h1 "Check the account", sentence with the address in bold
 └──────────────────────────────────────┘
 ```
 
-Name question variant replaces the status text with: h1 "What should we call you?", one field, `Continue` (primary) and `Skip` (plain). Passkey offer variant: h1 "Sign in faster next time?", one sentence, `Add a passkey` (primary) and `Not now` (outlined, same size).
+Name question variant replaces the status text with: h1 "What should we call you?", one field, `Continue` (primary) and `Skip` (plain). Passkey offer variant: h1 "Sign in faster next time?", one sentence, `Add a passkey` (primary) and `Not now` (outlined, same size), stacked full width so neither label wraps on a phone. "Not now" is remembered per account in this browser for 90 days.
 
 ### 6.7 Account
 
@@ -743,7 +745,7 @@ Target: WCAG 2.2 AA.
 - **Focus.** A visible 2 px `--dd-focus` outline at 2 px offset on every interactive element, never removed. On a compartment the outline wraps the whole cell. Focus is not obscured by anything (no sticky header).
 - **Focus management.** State changes inside the auth card move focus to the new `<h1>` (`tabindex="-1"`). Dialogs trap focus, start on the least destructive action, and return focus to the trigger. After inline rename, focus returns to the edit button. Route changes focus the page `<h1>` and update `document.title` ("Sign in · Desk Drawer").
 - **Live regions.** Errors: `role="alert"`. Confirmations ("Sent.", "Passkey added.", "Returning you to…"): `role="status"`. The resend countdown is not live; only its end state ("You can send again") is announced once.
-- **Forms.** Every input has a visible `<label>`. Hints and errors are tied with `aria-describedby`; invalid fields set `aria-invalid`. Autocomplete tokens: `username webauthn`, `one-time-code`, `name`. No placeholder-as-label. Validation on submit, not on blur, except the code's digit filter.
+- **Forms.** Every input has a visible `<label>`. Hints and errors are tied with `aria-describedby`; invalid fields set `aria-invalid`. Autocomplete tokens: `email webauthn`, `one-time-code`, `name`. No placeholder-as-label. Validation on submit, not on blur, except the code's digit filter.
 - **Accessible authentication (3.3.8).** No cognitive test is required: the link needs no transcription, the code field accepts paste and autofill, passkeys and Google are alternatives. Turnstile runs in managed mode.
 - **Target size.** 44 × 44 minimum; overflow menus and the `Change` link included (pad the hit area).
 - **Structure.** One `<h1>` per page; landmarks `header`, `main`, `footer`, and `nav` with a label for the footer link groups; a skip link. The tray is a `<ul>`; the empty compartment is `aria-hidden` and not in the tab order.

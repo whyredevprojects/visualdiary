@@ -944,18 +944,20 @@ Google Cloud (M6 only):
   origin isn't on the expected list, so 5.4 is still the control that
   matters.
 - Local dev: rpID `localhost`, origin `http://localhost:5176`.
-- `@better-auth/passkey` 1.7.15 exists as a separate package (peer
-  `better-auth ^1.7.15`, depends on `@simplewebauthn/server`); it is not
-  installed, and whether it runs under workerd is for the passkey research
-  to confirm. It needs one new table, which goes in the identity migrations
-  (`apps/sprint-diary/migrations` before M7, `apps/accounts/migrations`
-  after).
+- **Shipped in M8** with `@better-auth/passkey` 1.7.29 (it runs under
+  workerd; docs/accounts/passkeys-research.md). The RP ID is the
+  `PASSKEY_RP_ID` var in `apps/accounts/wrangler.jsonc`; the expected
+  origin is `BETTER_AUTH_URL`'s and nothing else. User verification and
+  resident keys are required, attestation is `none`, the signature counter
+  is not enforced. The `passkeys` table is migration `0003_passkeys` in
+  `apps/sprint-diary/migrations` (it moves with the rest at M7). The
+  plugin's own endpoints are unreachable; the accounts Worker wraps them
+  under `/api/auth/passkey/*` (packages/accounts/README.md).
 - Passkey management (add, rename, remove) needs a signed-in page on the
   accounts origin. That same page is where "sign out everywhere" and linked
   Google accounts would live.
-- The login form's email field should carry
-  `autocomplete="username webauthn"` from the start, so passkey autofill
-  needs no layout change.
+- The login form's email field carries `autocomplete="email webauthn"`,
+  so passkey autofill needed no layout change.
 
 ## 15. Open questions for the owner
 
@@ -1266,7 +1268,7 @@ in step 1.
    `0x4AAAAAAFw-N10SYlcMKbpl`), add the hostname `accounts.deskdrawer.work`,
    or create a widget for it. Put its site key in `TURNSTILE_SITE_KEY` in
    `apps/accounts/wrangler.jsonc` (a commit; empty means no Turnstile).
-   Keep the old app hostnames until step 9.
+   Keep the old app hostnames until step 10.
 4. **Review the zone.** Every host under `deskdrawer.work` that answers HTTP
    must be one of the Workers; no third-party CNAMEs, nothing dangling
    (5.4).
@@ -1282,8 +1284,8 @@ in step 1.
 6. **Deploy, accounts first.** Merge to `main`. CI's `deploy-accounts` job
    runs after `check` and `e2e` and before the product matrix, because every
    product's `ACCOUNTS` binding needs the `AccountsService` entrypoint to
-   exist. It creates `BETTER_AUTH_SECRET` if missing and warns if
-   `RESEND_API_KEY` is. The matrix then deploys Sprint Diary
+   exist. It applies the identity migrations (step 8), creates
+   `BETTER_AUTH_SECRET` if missing and warns if `RESEND_API_KEY` is. The matrix then deploys Sprint Diary
    (and the identity migrations), Tidemark, Sandglass, Planning Poker and
    home. Deploying by hand instead: `pnpm --filter accounts run deploy`
    first, then each app's `deploy`.
@@ -1294,7 +1296,20 @@ in step 1.
    in; signing out in one app signs you out of all. Then the open items in
    16.6: RPC latency on the deployed pair, and the cookie in Firefox and
    Safari.
-8. **Old-domain redirects.** If the old custom domains
+8. **Passkeys (M8).** Nothing to set up: the RP ID is a committed var and
+   passkeys need no secret. The one rule is the order: the identity
+   migration `0003_passkeys` must be applied to `visualdiary` **before**
+   the accounts Worker that serves passkeys is deployed, or every passkey
+   request fails on the missing table. CI's `deploy-accounts` job now
+   applies the identity migrations itself, before its deploy. By hand:
+   `pnpm exec wrangler d1 migrations apply DB --remote` in
+   `apps/accounts` (the same migrations directory as Sprint Diary's), then
+   `pnpm --filter accounts run deploy`. The migration only adds a table,
+   so the running version is unaffected. To check: sign in by email,
+   accept "Add a passkey", look for the "A passkey was added" email, sign
+   out and sign in with the passkey. `PASSKEY_RP_ID` must never change
+   once anyone has a passkey: every passkey is bound to it.
+9. **Old-domain redirects.** If the old custom domains
    (`sprintdiary.`, `tidemark.`, `sandglass.`, `poker.yehudardevelopment.com`)
    are still attached to the Workers (Workers & Pages → each Worker →
    Settings → Domains & Routes), remove them. Then, in the
@@ -1305,27 +1320,28 @@ in step 1.
    string. Browsers keep a `#token=…` fragment across the redirect, so a
    sign-in link emailed just before the switch still reaches the central
    confirm page.
-9. **Delete the old per-app secrets** after a few days of stable running
-   (13, step 6: they are what a rollback would need). CI never deletes
-   secrets. In each app directory, `pnpm exec wrangler secret delete <NAME>`:
-   - `apps/sprint-diary`: `BETTER_AUTH_SECRET`, `RESEND_API_KEY`,
-     `TURNSTILE_SECRET_KEY`
-   - `apps/tidemark`, `apps/sandglass`, `apps/planning-poker`:
-     `BETTER_AUTH_SECRET`, `RESEND_API_KEY`
+10. **Delete the old per-app secrets** after a few days of stable running
+    (13, step 6: they are what a rollback would need). CI never deletes
+    secrets. In each app directory, `pnpm exec wrangler secret delete <NAME>`:
 
-   Optionally drop the per-app sessions nobody can reach any more, keeping
-   the central ones: `pnpm exec wrangler d1 execute visualdiary --remote
+- `apps/sprint-diary`: `BETTER_AUTH_SECRET`, `RESEND_API_KEY`,
+  `TURNSTILE_SECRET_KEY`
+- `apps/tidemark`, `apps/sandglass`, `apps/planning-poker`:
+  `BETTER_AUTH_SECRET`, `RESEND_API_KEY`
+
+Optionally drop the per-app sessions nobody can reach any more, keeping
+the central ones: `pnpm exec wrangler d1 execute visualdiary --remote
    --command "DELETE FROM sessions WHERE created_at < <ms>"` in
-   `apps/sprint-diary`, with `<ms>` the first central deploy's time in
-   milliseconds since the epoch. Remove the old app hostnames from the
-   Turnstile widget, and the old `email.yehudardevelopment.com` domain from
-   Resend once nothing sends from it.
-10. **Web Push on the new origins (Tidemark, Sandglass).** Push permission,
-    the service worker and the installed PWA belong to an origin, so every
-    user must allow notifications again on `<app>.deskdrawer.work` (and
-    reinstall the PWA from there). Subscriptions made on the old origin
-    still exist in the apps' databases and keep receiving pushes, which
-    the user can no longer manage from the new origin: delete push
-    subscriptions created before the cutover (or tell users to turn
-    notifications off on the old origin first), then tell users to
-    re-enable reminders.
+`apps/sprint-diary`, with `<ms>` the first central deploy's time in
+milliseconds since the epoch. Remove the old app hostnames from the
+Turnstile widget, and the old `email.yehudardevelopment.com` domain from
+Resend once nothing sends from it.
+11. **Web Push on the new origins (Tidemark, Sandglass).** Push permission,
+the service worker and the installed PWA belong to an origin, so every
+user must allow notifications again on `<app>.deskdrawer.work` (and
+reinstall the PWA from there). Subscriptions made on the old origin
+still exist in the apps' databases and keep receiving pushes, which
+the user can no longer manage from the new origin: delete push
+subscriptions created before the cutover (or tell users to turn
+notifications off on the old origin first), then tell users to
+re-enable reminders.

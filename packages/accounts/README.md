@@ -68,9 +68,10 @@ For the accounts Worker only:
   `createAccountsAuth` (passwordless better-auth: magic link plus email
   code, anti-enumeration, email-domain allowlist, limits), the sign-in
   email and `sendEmail` (Resend), Turnstile, per-IP rate limiting and the
-  confirm-link handler.
+  confirm-link handler. `server/passkeys.ts` holds the passkey plugin's
+  configuration (`passkeyConfig`, `passkeyPlugin`) and passkey naming.
 - `@workspace/accounts/schema`: the identity tables (`users`, `sessions`,
-  `accounts`, `verifications`) as Drizzle tables. Sprint Diary references
+  `accounts`, `verifications`, `passkeys`) as Drizzle tables. Sprint Diary references
   `users` from them, since its database is still the identity database.
 
 ## Adding an app
@@ -137,6 +138,59 @@ On the login origin (details and diagrams in the plan, sections 2 and 3):
 - An email with no account gets one, named from the address unless a name
   was given on the sign-up page. Sign-in and sign-up are the same request,
   answered the same way whether or not the address has an account.
+
+## Passkeys
+
+Passkeys (milestone M8; docs/accounts/passkeys-research.md) live only on the
+login origin, like every other sign-in. Apps need nothing: a passkey sign-in
+ends in the same session cookie and the same `/api/continue` hand-off as an
+email sign-in.
+
+- **Configuration.** `@better-auth/passkey` 1.7.29 runs only in
+  `createCentralAuth`. The RP ID is `PASSKEY_RP_ID` (`deskdrawer.work`,
+  never to change once anyone has a passkey); it must be
+  `BETTER_AUTH_URL`'s host or a parent of it, or the Worker refuses to
+  start passkeys (`PasskeyConfigError`). On `http://localhost` the RP ID is
+  always `localhost`. The only accepted origin is `BETTER_AUTH_URL`'s.
+  Without `BETTER_AUTH_URL`, passkeys are off (`passkeysEnabled`).
+- **Ceremony settings.** Resident keys required (they are what makes
+  "Sign in with a passkey" work without an address), user verification
+  required (and checked again after the plugin verifies), attestation
+  `none`. The signature counter is stored but never enforced: synced
+  passkeys report 0.
+- **Endpoints.** The plugin's own `/passkey/*` endpoints are disabled
+  (unreachable through better-auth's handler); the Worker calls them through
+  `auth.api` from its own routes under `/api/auth/passkey/`:
+  - `GET generate-authenticate-options`: no address, empty
+    `allowCredentials`, so nobody learns whether an address has a passkey.
+    No Turnstile. Throttled per IP by `PASSKEY_RATE_LIMITER` (the login
+    page asks on every visit for autofill), falling back to
+    `AUTH_RATE_LIMITER`.
+  - `POST sign-in` (same-origin, `AUTH_RATE_LIMITER`): verifies the
+    assertion, re-checks the email-domain allowlist and the verified email
+    before the session exists, records `last_used_at`, and sets the session
+    cookie exactly as the email sign-ins do. The body is `{ email }`: never
+    the session or its token. Failures are 400 `PASSKEY_NOT_FOUND`,
+    `CHALLENGE_NOT_FOUND`, `AUTHENTICATION_FAILED` or 403
+    `domain_restricted`.
+  - `GET generate-register-options` and `POST verify-registration`
+    (signed in, same-origin for the POST): need a session less than a day
+    old (`SESSION_FRESH_AGE`), else 403 `SESSION_NOT_FRESH` and the page
+    asks for an email code first. The passkey is named from its
+    authenticator (AAGUID) or the browser and system ("Chrome on macOS"),
+    never from client input. Each addition emails the account ("A passkey
+    was added to your Desk Drawer account").
+  - `GET list`, `POST rename`, `POST delete`: the signed-in user's own
+    passkeys only. `delete` answers with the credential ID and WebAuthn
+    user handle, so the page can tell the password manager (Signal API).
+- **User handle.** The plugin makes up a WebAuthn user handle per passkey
+  and doesn't keep it. The Worker stores it (`passkeys.user_handle`) so the
+  account page can call `signalAllAcceptedCredentials` and
+  `signalCurrentUserDetails`.
+- **Challenge cookie.** The plugin's signed challenge cookie gets the
+  session cookie's attributes, so with `crossSubDomainCookies` it is sent
+  to every `deskdrawer.work` host. It is signed and only the login origin
+  reads it.
 
 Local development: without `RESEND_API_KEY` on a plain-http origin, emails
 are printed to the console. With `DEV_MAILBOX=1` as well, the last email per

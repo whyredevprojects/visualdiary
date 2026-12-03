@@ -27,7 +27,13 @@ central better-auth instance, the RPC service, the return row) on top of
    hash, so it works when opened in another browser.
 3. A code sign-in goes on through `/api/continue?return_to=…`; a link
    sign-in gets its destination back from `POST /api/auth/confirm-link`.
-4. The session cookie (`__Secure-deskdrawer.session_token`) is set for
+4. Or a passkey: "Sign in with a passkey", or passkey autofill in the email
+   field, signs in on this page with no email, then goes through
+   `/api/continue` the same way. After an email sign-in the hand-off page
+   offers to add one (once; "Not now" is remembered for 90 days), and the
+   account page lists, renames, removes and adds them. The rules are in
+   `packages/accounts/README.md` ("Passkeys").
+5. The session cookie (`__Secure-deskdrawer.session_token`) is set for
    `deskdrawer.work` (COOKIE_DOMAIN), so every app receives it and asks
    `AccountsService.getSession` who it belongs to. Signing out anywhere signs
    out of the whole suite.
@@ -35,8 +41,10 @@ central better-auth instance, the RPC service, the return row) on top of
 ## Data
 
 The identity tables are still in Sprint Diary's D1 database (`visualdiary`),
-whose migrations (`apps/sprint-diary/migrations`) Sprint Diary's deploy
-applies. This Worker binds the same database and never migrates it. Moving
+whose migrations (`apps/sprint-diary/migrations`, wrangler.jsonc's
+`migrations_dir`) both this Worker's deploy and Sprint Diary's apply. The
+passkeys table is `0003_passkeys`; it has to exist before this Worker serves
+passkeys, so CI's `deploy-accounts` applies the migrations before it deploys. Moving
 the identity tables to a database of their own is milestone M7 of the plan.
 
 ## Local development
@@ -63,20 +71,33 @@ pnpm e2e:suite   # one account across apps: this Worker on 5176 plus the
                  # Tidemark, Sandglass and home e2e servers in suite mode
 ```
 
-- `test/api/*` exercise the HTTP API end to end.
+- `test/api/*` exercise the HTTP API end to end. `test/api/passkeys.test.ts`
+  runs real registrations and sign-ins against the passkey plugin with a
+  software authenticator (`test/authenticator.ts`: a WebCrypto P-256 key,
+  `none` attestation).
+- `e2e/passkeys.spec.ts` uses Chromium's virtual authenticator (CDP
+  `WebAuthn`): add a passkey after an email sign-in, sign out and back in
+  with it, passkey autofill, a failed user verification, and removal (with
+  the Signal API telling the authenticator). `e2e/pages.spec.ts` covers the
+  account page's list against the mock API.
+- `docs/screenshots/` holds the main pages (sign-in with the passkey button,
+  the passkey offer, the account page with passkeys), light and dark,
+  desktop and 390 px, written by `e2e/screenshots.spec.ts`.
 - `test/contract.test.ts` runs the same assertions against the real
   `AccountsService` and against the fake from `@workspace/accounts/testing`,
   so the fake that apps test against can't drift from the real service.
 
 - `e2e-suite/cross-app.spec.ts` (`playwright.suite.config.ts`) signs in
-  once on the real login page and checks the session in Tidemark, Sandglass
-  and on the home page, then signs out in Sandglass and checks every one of
-  them is signed out. It runs this Worker with `CLOUDFLARE_ENV=suite`
+  once on the real login page (adding a passkey when offered) and checks the
+  session in Tidemark, Sandglass and on the home page, then signs out in
+  Sandglass and checks every one of them is signed out, then signs back in
+  with the passkey. It runs this Worker with `CLOUDFLARE_ENV=suite`
   (`.dev.vars.suite`, registered as `accounts` so the apps' bindings find
   it). Ports 5176, 5197, 5198 and 5199 must be free.
 
-`zod` is a dependency only for types: `tsc -b` has to be able to name the zod
-types in better-auth's inferred auth type (TS2883).
+`zod` and `@simplewebauthn/server` are dependencies only for types: `tsc -b`
+has to be able to name their types in better-auth's inferred auth type
+(TS2883).
 
 ## Deploy
 
@@ -84,4 +105,8 @@ CI deploys this Worker (`deploy-accounts` in `.github/workflows/ci.yml`)
 before any app. On first deploy it creates BETTER_AUTH_SECRET. Set by hand:
 RESEND_API_KEY (from the `mail.deskdrawer.work` domain in Resend) and, to
 turn Turnstile on, TURNSTILE_SECRET_KEY together with the site key in
-`wrangler.jsonc`.
+`wrangler.jsonc`. Passkeys need no secret: `PASSKEY_RP_ID` is a var
+(`deskdrawer.work`) that must never change once anyone has a passkey. CI
+applies the identity migrations before deploying; deploying by hand, run
+`pnpm exec wrangler d1 migrations apply DB --remote` here first (plan,
+section 17).

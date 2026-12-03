@@ -32,7 +32,7 @@ import { paths } from "../paths";
 
 const RANGE_LABELS: Record<StatsRange, string> = {
   week: "Week",
-  period: "Pay period",
+  period: "Timesheet period",
   month: "Month",
   year: "Year",
   all: "All time",
@@ -59,7 +59,9 @@ export function StatsPage() {
   return (
     <div className="wa-stack wa-gap-l sg-stats-page">
       <PageHeader eyebrow={RANGE_LABELS[range]} title={data?.label ?? "Stats"}>
-        {data?.payday ? <p className="wa-body-m">Paid {weekdayDateLabel(data.payday)}</p> : null}
+        {data?.payday ? (
+          <p className="wa-body-m">Timesheet due {weekdayDateLabel(data.payday)}</p>
+        ) : null}
         <div className="wa-stack wa-gap-s">
           <Segmented<StatsRange>
             label="Range"

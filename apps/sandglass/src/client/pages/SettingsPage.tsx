@@ -1,6 +1,6 @@
 /**
  * Settings (route /settings, behind the avatar), grouped as concept §4:
- * Schedule, Pay period, Allowances, Reminders, Display, Account. Every
+ * Schedule, Timesheet period, Allowances, Reminders, Display, Account. Every
  * control saves on change (no Save button), with a quiet "Saved" per
  * section.
  */
@@ -255,7 +255,7 @@ function PayPeriodSection({
 }) {
   const today = useToday(settings);
   return (
-    <Section id="pay-period" title="Pay period" status={status}>
+    <Section id="pay-period" title="Timesheet period" status={status}>
       <PayPeriodFields
         value={settings.payPeriod}
         today={today}

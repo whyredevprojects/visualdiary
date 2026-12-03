@@ -20,17 +20,17 @@ export function formatDayLabel(date: LocalDate): string {
   return DAY_LABEL.format(new Date(`${date}T12:00:00Z`)).replace(",", "");
 }
 
-/** The first payday on or after `today` (the last period's payday can still be ahead). */
+/** The first due date on or after `today` (the last period's can still be ahead). */
 export function nextPayday(config: PayPeriodConfig, today: LocalDate): LocalDate {
   const current = payPeriodContaining(today, config);
   const previous = shiftPayPeriod(current, -1, config);
   return previous.payday >= today ? previous.payday : current.payday;
 }
 
-/** The current period and the next payday, in words. */
+/** The current period and the next due date, in words. */
 export function payPeriodSummary(config: PayPeriodConfig, today: LocalDate): string {
   const current = payPeriodContaining(today, config);
-  return `This period: ${formatDayLabel(current.start)} – ${formatDayLabel(current.end)}, paid ${formatDayLabel(current.payday)}. Next payday: ${formatDayLabel(nextPayday(config, today))}.`;
+  return `This period: ${formatDayLabel(current.start)} – ${formatDayLabel(current.end)}, due ${formatDayLabel(current.payday)}. Next timesheet due: ${formatDayLabel(nextPayday(config, today))}.`;
 }
 
 /** "Lunch, 30 min, once a day, Mon–Thu" style summary of an allowance. */
@@ -79,6 +79,6 @@ export const REMINDER_COPY: Record<ReminderKind, { label: string; hint: string }
   },
   timesheet_due: {
     label: "Timesheet due",
-    hint: "16:00 on the last working day of the pay period.",
+    hint: "16:00 on the day your timesheet is due.",
   },
 };

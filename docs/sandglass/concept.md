@@ -149,7 +149,7 @@ A PWA is the right shape: this app is opened for three seconds, several times a 
 | Still out?          | an absence open for 60 min                                                      | off     |
 | Day complete        | when the countdown reaches zero                                                 | on      |
 | Still clocked in?   | 60 min past zero, then once more at 21:00                                       | on      |
-| Timesheet due       | 16:00 on the last working day of the pay period                                 | on      |
+| Timesheet due       | 16:00 on the period's due date (set under Timesheet period)                     | on      |
 
 Notifications carry action buttons where the platform supports them ("Clock out now", "Still working"). No streak or guilt messages. Quiet hours and "pause until" (for leave) as in Tidemark.
 

@@ -6,8 +6,7 @@
  */
 
 import { addDays, diffDays, type LocalDate, monthRange } from "@workspace/dates";
-import { isScheduledWorkingDay, type PayPeriodConfig } from "./settings";
-import type { WeekSchedule } from "./types";
+import type { PayPeriodConfig } from "./settings";
 
 export interface PayPeriod {
   /** The first day; also the period's key. */
@@ -71,15 +70,4 @@ export function payPeriodsBetween(
     p = payPeriodContaining(addDays(p.end, 1), config);
   }
   return out;
-}
-
-/** The last scheduled working day of a period ("Timesheet due" fires on it); null if none. */
-export function lastWorkingDayOfPeriod(
-  period: PayPeriod,
-  schedule: WeekSchedule,
-): LocalDate | null {
-  for (let d = period.end; d >= period.start; d = addDays(d, -1)) {
-    if (isScheduledWorkingDay(schedule, d)) return d;
-  }
-  return null;
 }

@@ -21,7 +21,7 @@ export function LandingPage() {
           <h1 className="sg-landing-title">Clock in. The hours are yours.</h1>
           <p className="wa-body-l">
             Sandglass shows how much of the day you still have to work with, keeps the week even,
-            and has your timesheet filled in before payday.
+            and has your timesheet filled in before it's due.
           </p>
           <div className="wa-cluster wa-gap-s">
             <wa-button variant="brand" size="l" href={paths.signUp()}>

@@ -143,10 +143,10 @@ function PeriodView({ period }: { period: PayPeriod }) {
   return (
     <div className="wa-stack wa-gap-l sg-timesheet-page">
       <PageHeader
-        eyebrow={isCurrent ? "Current pay period" : "Pay period"}
+        eyebrow={isCurrent ? "Current period" : "Period"}
         title={rangeLabel(period.start, period.end)}
       >
-        <p className="wa-body-m">Paid {shortDate(period.payday)}</p>
+        <p className="wa-body-m">Due {shortDate(period.payday)}</p>
         <div className="wa-cluster wa-gap-xs sg-timesheet-noprint">
           <wa-button
             size="s"

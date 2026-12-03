@@ -52,7 +52,7 @@ export function useDaySubmit(date: string, onDone: () => void) {
         <wa-icon slot="icon" name="stamp"></wa-icon>
         <div className="wa-stack wa-gap-s">
           <span>
-            This day is in a pay period you marked as submitted. Changing it here won't change the
+            This day is in a timesheet you marked as submitted. Changing it here won't change the
             log you already sent, so correct that too.
           </span>
           <div>

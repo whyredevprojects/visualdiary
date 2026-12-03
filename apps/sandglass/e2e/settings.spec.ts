@@ -6,7 +6,7 @@ test.describe("settings", () => {
     await page.goto("/settings");
     for (const name of [
       "Schedule",
-      "Pay period",
+      "Timesheet period",
       "Allowances",
       "Reminders",
       "Display",

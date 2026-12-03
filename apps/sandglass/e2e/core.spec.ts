@@ -52,7 +52,7 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
   await expect(page.getByRole("heading", { name: "Your working week" })).toBeVisible();
   await expect(page.getByText("Week total 40:00")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByRole("heading", { name: "Your pay period" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your timesheet period" })).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "Reminders" })).toBeVisible();
   await page.getByRole("button", { name: "Start" }).click();

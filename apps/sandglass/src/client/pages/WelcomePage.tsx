@@ -1,7 +1,7 @@
 /**
  * Onboarding at /welcome (concept §3 "Onboarding"): three steps.
  * 1. Schedule: the weekday grid, prefilled Mon–Thu 9:00, Fri 4:00.
- * 2. Pay period: length, "When did your current period start?", payday.
+ * 2. Timesheet period: length, "When did your current period start?", due date.
  *    Asked, never guessed: a biweekly cycle has two possible phases.
  * 3. Reminders: the browser's permission prompt only after a tap, with
  *    Tidemark's iOS "add to Home Screen first" copy.
@@ -22,7 +22,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { useMarkOnboarded, useMeData, useUpdateSettings } from "../lib/queries";
 import { paths } from "../paths";
 
-const STEPS = ["Schedule", "Pay period", "Reminders"] as const;
+const STEPS = ["Schedule", "Timesheet", "Reminders"] as const;
 
 export function WelcomePage() {
   usePageTitle("Welcome");
@@ -91,10 +91,11 @@ export function WelcomePage() {
         {step === 1 ? (
           <section className="wa-stack wa-gap-l" key="pay" aria-labelledby="welcome-title">
             <h1 id="welcome-title" className="wa-heading-xl">
-              Your pay period
+              Your timesheet period
             </h1>
             <p className="wa-body-l">
-              The timesheet follows your pay period, so it needs to know where yours starts.
+              Each timesheet covers one period, so Sandglass needs to know where yours starts and
+              when it's due.
             </p>
             <PayPeriodFields value={payPeriod} today={today} onChange={setPayPeriod} />
           </section>

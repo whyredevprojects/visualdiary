@@ -1,6 +1,6 @@
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import { FAKE_ACCOUNTS_WORKER_PATH, fakeAccountsWorker } from "@workspace/accounts/testing";
+import { fakeAccountsWorker } from "@workspace/accounts/testing";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -10,11 +10,7 @@ export default defineConfig({
       miniflare: {
         // The ACCOUNTS binding (wrangler.jsonc) resolves to the fake accounts
         // service; tests sign in with env.ACCOUNTS.devSignIn (test/helpers.ts).
-        // modulesRoot: workerd won't load a module outside the root, which
-        // otherwise defaults to this directory (the fake is in packages/).
-        workers: [
-          { ...fakeAccountsWorker(), modulesRoot: path.dirname(FAKE_ACCOUNTS_WORKER_PATH) },
-        ],
+        workers: [fakeAccountsWorker()],
         bindings: {
           // Pinned so local .dev.vars never leak into test runs. Test-only keys.
           APP_ORIGIN: "https://sandglass.test",

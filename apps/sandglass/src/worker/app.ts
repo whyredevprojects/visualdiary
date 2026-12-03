@@ -1,6 +1,5 @@
-import { APP_AUTH_PATH, appAuthRoutes, describeError, HttpError } from "@workspace/accounts/app";
+import { appAuthRoutes, describeError, HttpError } from "@workspace/accounts/app";
 import { Hono } from "hono";
-import { createMiddleware } from "hono/factory";
 import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody } from "../shared/api";
 import type { AppEnv } from "./env";
@@ -15,17 +14,6 @@ import { statsRoutes } from "./routes/stats";
 import { tagRoutes } from "./routes/tags";
 import { timesheetRoutes } from "./routes/timesheet";
 
-/**
- * secureHeaders() sends `Referrer-Policy: no-referrer`, under which browsers
- * post forms with `Origin: null`, and `sameOriginOnly` then refuses the dev
- * sign-in form (fake accounts service only) as cross-origin. Registered
- * before secureHeaders() so it runs after it.
- */
-const devLoginReferrerPolicy = createMiddleware(async (c, next) => {
-  await next();
-  if (c.req.path === `${APP_AUTH_PATH}/dev-login`) c.header("Referrer-Policy", "same-origin");
-});
-
 /*
  * One router file per feature under routes/.
  *
@@ -35,7 +23,6 @@ const devLoginReferrerPolicy = createMiddleware(async (c, next) => {
  */
 export const app = new Hono<AppEnv>()
   .basePath("/api")
-  .use(devLoginReferrerPolicy)
   .use(secureHeaders())
   .use(withServices)
   // The central account system: session, sign-out, rename, and redirects to

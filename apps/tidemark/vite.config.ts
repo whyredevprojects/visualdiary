@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { FAKE_ACCOUNTS_WRANGLER_CONFIG } from "@workspace/accounts/testing";
+import { fakeAccountsAuxiliaryWorker } from "@workspace/accounts/testing";
 import { defineConfig, type Plugin } from "vite";
 
 const SW_SOURCE = "src/client/sw/sw.ts";
@@ -58,9 +58,7 @@ const persistTo = process.env.TIDEMARK_PERSIST_TO;
  */
 function accountsWorkers(command: "build" | "serve") {
   if (command !== "serve" || process.env.ACCOUNTS_MODE === "suite") return [];
-  // Named exactly "accounts" (the binding's service), even under
-  // CLOUDFLARE_ENV=e2e, which would otherwise make it "accounts-e2e".
-  return [{ configPath: FAKE_ACCOUNTS_WRANGLER_CONFIG, config: { name: "accounts" } }];
+  return [fakeAccountsAuxiliaryWorker()];
 }
 
 export default defineConfig(({ command }) => ({

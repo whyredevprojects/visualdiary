@@ -262,9 +262,10 @@ describe("central login", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe("/api/auth/dev-login?next=%2Fjournal");
 
-    // Not no-referrer: browsers would post the form with `Origin: null`.
+    // The page overrides the app's Referrer-Policy: no-referrer, under which
+    // browsers would post the form with `Origin: null`.
     const page = await rawFetch("/api/auth/dev-login?next=%2Fjournal");
-    expect(page.headers.get("Referrer-Policy")).toBe("same-origin");
+    expect(await page.text()).toContain('<meta name="referrer" content="same-origin">');
 
     const email = `dev-${crypto.randomUUID().slice(0, 8)}@example.com`;
     const form = await rawFetch("/api/auth/dev-login", {

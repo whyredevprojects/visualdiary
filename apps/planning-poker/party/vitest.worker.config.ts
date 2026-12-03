@@ -1,6 +1,6 @@
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import { FAKE_ACCOUNTS_WORKER_PATH, fakeAccountsWorker } from "@workspace/accounts/testing";
+import { fakeAccountsWorker } from "@workspace/accounts/testing";
 import { defineConfig } from "vitest/config";
 
 // The Worker (/api, the WebSocket gate and the room Durable Object) inside workerd, with local
@@ -14,9 +14,7 @@ export default defineConfig({
     cloudflareTest(async () => ({
       wrangler: { configPath: path.join(import.meta.dirname, "../wrangler.jsonc") },
       miniflare: {
-        workers: [
-          { ...fakeAccountsWorker(), modulesRoot: path.dirname(FAKE_ACCOUNTS_WORKER_PATH) },
-        ],
+        workers: [fakeAccountsWorker()],
         bindings: {
           // Pinned so local .dev.vars never leak into test runs.
           APP_ORIGIN: "https://poker.test",

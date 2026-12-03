@@ -16,6 +16,7 @@ declare global {
     interface Env {
       DB: D1Database;
       AUTH_RATE_LIMITER: RateLimit;
+      PASSKEY_RATE_LIMITER: RateLimit;
       BETTER_AUTH_SECRET: string;
       BETTER_AUTH_URL: string;
       COOKIE_DOMAIN: string;

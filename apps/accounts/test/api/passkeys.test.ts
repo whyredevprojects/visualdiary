@@ -317,10 +317,10 @@ describe("sign-in", () => {
     expect(res.status).toBe(403);
   });
 
-  it("rate-limits the unauthenticated options request per IP", async () => {
+  it("rate-limits the unauthenticated options request per IP, on its own budget", async () => {
     const browser = new Browser();
     const statuses: number[] = [];
-    for (let i = 0; i < 41 && !statuses.includes(429); i++) {
+    for (let i = 0; i < 81 && !statuses.includes(429); i++) {
       statuses.push(
         (await browser.fetch("/api/auth/passkey/generate-authenticate-options")).status,
       );

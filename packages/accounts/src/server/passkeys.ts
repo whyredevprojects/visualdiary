@@ -32,6 +32,13 @@ export interface PasskeyBindings {
    * localhost origin, where it is always `localhost`.
    */
   PASSKEY_RP_ID?: string;
+  /**
+   * Throttles the passkey options requests per IP. The login page asks for
+   * sign-in options on every visit (passkey autofill), so they get their own
+   * budget instead of spending AUTH_RATE_LIMITER's, which guards email
+   * sends. Falls back to AUTH_RATE_LIMITER when absent.
+   */
+  PASSKEY_RATE_LIMITER?: RateLimit;
 }
 
 /**

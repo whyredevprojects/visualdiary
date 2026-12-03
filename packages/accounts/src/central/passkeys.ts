@@ -21,11 +21,12 @@ import { APIError } from "better-auth/api";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { HOME_APP, SUITE_NAME } from "../apps";
 import { sendInBackground } from "../server/auth";
 import { passkeyAddedEmail } from "../server/email-templates";
-import { badRequest, HttpError, notFound } from "../server/errors";
-import { type AccountsEnv, authRateLimit } from "../server/middleware";
+import { badRequest, HttpError, notFound, tooManyRequests } from "../server/errors";
+import { type AccountsEnv, authRateLimit, rateLimitKey } from "../server/middleware";
 import {
   normalizePasskeyName,
   PASSKEY_FAILED_CODE,
@@ -159,13 +160,21 @@ function signInFailure(code: string | null): HttpError {
   }
 }
 
+/** Per-IP throttle for the options and registration requests (PASSKEY_RATE_LIMITER). */
+const passkeyRateLimit = createMiddleware<CentralEnv>(async (c, next) => {
+  const limiter = c.env.PASSKEY_RATE_LIMITER ?? c.env.AUTH_RATE_LIMITER;
+  const { success } = await limiter.limit({ key: rateLimitKey(c.req.header("CF-Connecting-IP")) });
+  if (!success) throw tooManyRequests();
+  await next();
+});
+
 export function passkeyRoutes() {
   return (
     new Hono<CentralEnv>()
       // Options for navigator.credentials.get. Signed out (the login page),
       // allowCredentials is empty: the browser offers whatever passkeys it
       // has for the RP ID, and nobody learns whether an address has one.
-      .get("/generate-authenticate-options", authRateLimit, async (c) => {
+      .get("/generate-authenticate-options", passkeyRateLimit, async (c) => {
         const res = await apiResponse(() =>
           c.var.auth.api.generatePasskeyAuthenticationOptions({
             headers: c.req.raw.headers,
@@ -199,7 +208,7 @@ export function passkeyRoutes() {
       })
       // Options for navigator.credentials.create: the signed-in user's own
       // passkeys are excluded. 403 SESSION_NOT_FRESH for an old session.
-      .get("/generate-register-options", authRateLimit, async (c) => {
+      .get("/generate-register-options", passkeyRateLimit, async (c) => {
         await verifiedUser(c);
         const res = await apiResponse(() =>
           c.var.auth.api.generatePasskeyRegistrationOptions({
@@ -221,7 +230,7 @@ export function passkeyRoutes() {
         relayCookies(c, res);
         return c.json(options);
       })
-      .post("/verify-registration", authRateLimit, async (c) => {
+      .post("/verify-registration", passkeyRateLimit, async (c) => {
         assertSameOrigin(c);
         const user = await verifiedUser(c);
         const response = await credentialBody(c);

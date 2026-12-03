@@ -37,6 +37,7 @@
     "preview": "vite preview",
     "deploy": "pnpm run build && wrangler deploy",
     "e2e": "playwright test",
+    "e2e:suite": "playwright test -c playwright.suite.config.ts",
     "typecheck": "tsc -b",
     "test": "vitest run && vitest run -c vitest.client.config.ts",
     "test:watch": "vitest"

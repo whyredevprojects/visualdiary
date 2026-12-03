@@ -53,6 +53,9 @@ jobs:
       # Worker with the dev mailbox.
       - run: pnpm --filter accounts run e2e
       - run: pnpm --filter home run e2e
+      # One account across the suite: the real accounts Worker plus Tidemark,
+      # Sandglass and home dev servers over the local dev registry.
+      - run: pnpm --filter accounts run e2e:suite
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -61,6 +64,7 @@ jobs:
             apps/tidemark/playwright-report
             apps/sandglass/playwright-report
             apps/accounts/playwright-report
+            apps/accounts/playwright-report-suite
             apps/home/playwright-report
           retention-days: 7
 

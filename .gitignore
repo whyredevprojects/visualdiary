@@ -3,6 +3,9 @@ dist/
 .wrangler/
 .dev.vars*
 !.dev.vars.example
+# Test-only values, committed on purpose (Playwright suites).
+!.dev.vars.e2e
+!.dev.vars.suite
 *.log
 .DS_Store
 coverage/

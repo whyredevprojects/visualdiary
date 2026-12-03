@@ -3,5 +3,6 @@
 /test-results/
 /blob-report/
 /e2e/.state/
+/e2e/.state-suite/
 # Test-only values for the e2e server; safe to commit (see the file).
 !.dev.vars.e2e

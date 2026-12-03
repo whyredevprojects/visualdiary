@@ -10,7 +10,10 @@
  *      vite.config.ts).
  *
  * CLOUDFLARE_ENV=e2e makes the dev server read `.dev.vars.e2e` (test-only
- * values, DEV_MAILBOX=1) instead of a developer's `.dev.vars`.
+ * values, DEV_MAILBOX=1) instead of a developer's `.dev.vars`. The cross-app
+ * suite (playwright.suite.config.ts) sets ACCOUNTS_E2E_ENV=suite instead:
+ * `.dev.vars.suite`, port 5176, and the Worker registered as "accounts" so
+ * the apps' dev servers reach it.
  *
  * Runs with Node's built-in type stripping (Node 22.18+), no build step.
  */
@@ -23,7 +26,8 @@ const appDir = path.resolve(import.meta.dirname, "..");
 const stateDir = process.env.ACCOUNTS_PERSIST_TO ?? "e2e/.state";
 const port = process.env.E2E_PORT ?? "5196";
 const { CLOUDFLARE_ENV: _unused, ...inherited } = process.env;
-const env = { ...inherited, CLOUDFLARE_ENV: "e2e", ACCOUNTS_PERSIST_TO: stateDir };
+const cloudflareEnv = process.env.ACCOUNTS_E2E_ENV ?? "e2e";
+const env = { ...inherited, CLOUDFLARE_ENV: cloudflareEnv, ACCOUNTS_PERSIST_TO: stateDir };
 
 if (!path.resolve(appDir, stateDir).startsWith(path.join(appDir, "e2e"))) {
   throw new Error(`Refusing to delete ${stateDir}: the e2e state must live under e2e/`);

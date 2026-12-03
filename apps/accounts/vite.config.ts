@@ -9,8 +9,22 @@ import { defineConfig } from "vite";
  */
 const persistTo = process.env.ACCOUNTS_PERSIST_TO;
 
+/**
+ * The cross-app e2e suite (CLOUDFLARE_ENV=suite, playwright.suite.config.ts)
+ * runs this Worker beside the apps' dev servers, whose ACCOUNTS bindings
+ * find it in the local dev registry by its name. Under CLOUDFLARE_ENV the
+ * plugin would register it as "accounts-suite", so the name is pinned.
+ */
+const suite = process.env.CLOUDFLARE_ENV === "suite";
+
 export default defineConfig({
-  plugins: [react(), cloudflare(persistTo ? { persistState: { path: persistTo } } : {})],
+  plugins: [
+    react(),
+    cloudflare({
+      ...(persistTo ? { persistState: { path: persistTo } } : {}),
+      ...(suite ? { config: { name: "accounts" } } : {}),
+    }),
+  ],
   // Apps' dev servers send people to http://localhost:5176/login.
   server: { port: 5176, strictPort: true },
   build: {

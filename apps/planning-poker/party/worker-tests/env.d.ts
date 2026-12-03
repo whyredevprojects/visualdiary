@@ -6,7 +6,6 @@ declare global {
     interface Env extends WorkerEnv {
       /** Only present under Vitest; see vitest.worker.config.ts. */
       TEST_MIGRATIONS?: import("cloudflare:test").D1Migration[];
-      TEST_ACCOUNTS_MIGRATIONS?: import("cloudflare:test").D1Migration[];
     }
   }
 }

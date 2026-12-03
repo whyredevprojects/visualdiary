@@ -11,7 +11,7 @@ import {
   notFound,
   randomToken,
   requireUser,
-} from "@workspace/accounts/server";
+} from "@workspace/accounts/app";
 import { type Context, Hono } from "hono";
 import {
   type CreateTeamResponse,
@@ -31,6 +31,7 @@ import {
 import type { AppEnv } from "./env";
 import { disconnectRooms, participantCounts } from "./rooms";
 import * as store from "./store";
+import { userNames } from "./users";
 
 /** Open sessions whose live participant count the team page asks the rooms for. */
 const COUNTED_SESSIONS = 20;
@@ -104,7 +105,7 @@ function newInvite(): InviteDto {
 
 function sessionDto(
   row: store.SessionRow,
-  names: Map<string, { name: string }>,
+  names: Map<string, string>,
   participants: number | null = null,
 ): TeamSessionDto {
   return {
@@ -113,17 +114,17 @@ function sessionDto(
     name: row.name,
     roomName: teamRoomName(row.id),
     createdBy: row.created_by,
-    createdByName: names.get(row.created_by)?.name ?? null,
+    createdByName: names.get(row.created_by) ?? null,
     createdAt: row.created_at,
     closedAt: row.closed_at,
     closedBy: row.closed_by,
-    closedByName: row.closed_by ? (names.get(row.closed_by)?.name ?? null) : null,
+    closedByName: row.closed_by ? (names.get(row.closed_by) ?? null) : null,
     participants,
   };
 }
 
 async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<TeamDetailDto> {
-  const { DB, ACCOUNTS_DB } = c.env;
+  const { DB, ACCOUNTS } = c.env;
   const [memberRows, open, closed, invite] = await Promise.all([
     store.members(DB, team.id),
     store.openSessions(DB, team.id),
@@ -137,7 +138,7 @@ async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<
     ),
   ];
   const [names, counts] = await Promise.all([
-    store.userNames(ACCOUNTS_DB, ids),
+    userNames(ACCOUNTS, ids),
     participantCounts(
       c.env,
       open.slice(0, COUNTED_SESSIONS).map((s) => s.id),
@@ -145,8 +146,7 @@ async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<
   ]);
   const members: MemberDto[] = memberRows.map((m) => ({
     userId: m.user_id,
-    name: names.get(m.user_id)?.name ?? "Former account",
-    email: names.get(m.user_id)?.email ?? "",
+    name: names.get(m.user_id) ?? "Former account",
     role: m.role,
     joinedAt: m.joined_at,
   }));
@@ -168,8 +168,8 @@ async function sessionDetail(
   role: TeamRole,
   row: store.SessionRow,
 ): Promise<TeamSessionDetailDto> {
-  const names = await store.userNames(
-    c.env.ACCOUNTS_DB,
+  const names = await userNames(
+    c.env.ACCOUNTS,
     row.closed_by ? [row.created_by, row.closed_by] : [row.created_by],
   );
   return { team: { id: team.id, name: team.name }, role, session: sessionDto(row, names) };

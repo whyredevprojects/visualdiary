@@ -3,7 +3,7 @@
  * (`PlanningPoker.disconnect` / `participantCount`). RPC isn't reachable over /parties.
  */
 
-import { describeError } from "@workspace/accounts/server";
+import { describeError } from "@workspace/accounts/app";
 import { CLOSE_CODES, teamRoomName } from "../../src/app/shared/team-api";
 import type { Env } from "./env";
 

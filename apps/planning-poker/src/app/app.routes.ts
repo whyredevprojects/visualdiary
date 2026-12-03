@@ -1,13 +1,28 @@
 import { EnvironmentInjector, inject, runInInjectionContext } from "@angular/core";
-import type { CanActivateFn, Routes } from "@angular/router";
+import type {
+  ActivatedRouteSnapshot,
+  CanActivateFn,
+  RouterStateSnapshot,
+  Routes,
+} from "@angular/router";
 
-/** `auth/auth.guard.ts`, loaded with the page so the account code stays out of the initial bundle. */
-const signedInGuard: CanActivateFn = (route, state) => {
-  const injector = inject(EnvironmentInjector);
-  return import("./auth/auth.guard").then((m) =>
-    runInInjectionContext(injector, () => m.signedInGuard(route, state)),
-  );
-};
+type AuthGuards = typeof import("./auth/auth.guard");
+
+/** A guard from `auth/auth.guard.ts`, loaded on use: account code stays out of the initial bundle. */
+const lazyGuard =
+  (
+    pick: (
+      m: AuthGuards,
+    ) => (route: ActivatedRouteSnapshot, state: RouterStateSnapshot) => boolean | Promise<boolean>,
+  ): CanActivateFn =>
+  (route, state) => {
+    const injector = inject(EnvironmentInjector);
+    return import("./auth/auth.guard").then((m) =>
+      runInInjectionContext(injector, () => pick(m)(route, state)),
+    );
+  };
+
+const signedInGuard = lazyGuard((m) => m.signedInGuard);
 
 // Every page is lazy (initial bundle budget). Account and team pages also load
 // shared/web-awesome-teams.ts, the Web Awesome elements they add.
@@ -25,19 +40,10 @@ export const routes: Routes = [
     loadComponent: () =>
       Promise.all([import("./room/room"), roomElements()]).then(([m]) => m.RoomComponent),
   },
-  {
-    path: "sign-in",
-    title: "Sign in · Planning Poker",
-    loadComponent: () =>
-      Promise.all([import("./auth/sign-in"), teamElements()]).then(([m]) => m.SignInComponent),
-  },
-  {
-    // Where emailed sign-in links land (/auth/confirm#token=…), as in every product
-    path: "auth/confirm",
-    title: "Sign in · Planning Poker",
-    loadComponent: () =>
-      Promise.all([import("./auth/confirm"), teamElements()]).then(([m]) => m.ConfirmComponent),
-  },
+  // Signing in happens on the central login page (accounts.deskdrawer.work). These two paths
+  // only forward there, for old bookmarks and for sign-in links emailed before the move.
+  { path: "sign-in", canActivate: [lazyGuard((m) => m.signInRedirect)], children: [] },
+  { path: "auth/confirm", canActivate: [lazyGuard((m) => m.confirmRedirect)], children: [] },
   {
     path: "join/:token",
     title: "Join a team · Planning Poker",

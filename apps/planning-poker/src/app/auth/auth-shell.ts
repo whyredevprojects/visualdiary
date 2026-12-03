@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, CUSTOM_ELEMENTS_SCHEMA, input } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
-/** The frame of the sign-in and confirm pages: wordmark, a card with a title, an optional footer. */
+/** The frame of the join page: wordmark, a card with a title, an optional footer. */
 @Component({
   selector: "app-auth-shell",
   imports: [RouterLink],

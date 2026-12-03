@@ -1,37 +1,31 @@
 import {
-  accountsRoutes,
+  appAuthRoutes,
   describeError,
   HttpError,
-  publicAccountsConfig,
   requireUser,
   sameOriginOnly,
-} from "@workspace/accounts/server";
+} from "@workspace/accounts/app";
 import { Hono } from "hono";
-import { createMiddleware } from "hono/factory";
 import { secureHeaders } from "hono/secure-headers";
-import type { ApiErrorBody, MeDto, PublicConfigDto } from "../../src/app/shared/team-api";
-import { getAuth } from "./auth";
+import type { ApiErrorBody, MeDto } from "../../src/app/shared/team-api";
 import type { AppEnv } from "./env";
 import { inviteRoutes, teamRoutes } from "./teams";
-
-const withAuth = createMiddleware<AppEnv>(async (c, next) => {
-  c.set("auth", getAuth(c.env));
-  await next();
-});
 
 /*
  * The Worker's JSON API, under /api. Each router is mounted under its own prefix: in Hono a
  * sub-router's `.use()` applies to every path under its mount point, so sharing a prefix would
  * leak `requireUser` onto public routes.
+ *
+ * GET routes have no side effects (the apps share a registrable domain, so a sibling app's page
+ * can make the browser send GETs here with the session cookie); every write is a same-origin
+ * POST, PATCH or DELETE.
  */
 export const app = new Hono<AppEnv>()
   .basePath("/api")
   .use(secureHeaders())
-  // Public runtime configuration (no auth instance needed, so it works without secrets).
-  .get("/config", (c) => c.json<PublicConfigDto>(publicAccountsConfig(c.env)))
-  .use(withAuth)
-  // The shared account system: sign-in by link or code, sessions, profile (name) updates.
-  .route("/auth", accountsRoutes())
+  // The central accounts service: session, sign-out, name changes, and the redirect to the
+  // login page (`/api/auth/login?next=…`). Applies its own same-origin check to writes.
+  .route("/auth", appAuthRoutes())
   .use(sameOriginOnly)
   .get("/me", requireUser, (c) => {
     const { id, email, name } = c.var.user;

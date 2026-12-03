@@ -7,9 +7,9 @@ import {
   signal,
 } from "@angular/core";
 import { Router, RouterLink } from "@angular/router";
-import { inputValue } from "../auth/sign-in-fields";
 import { errorMessage, TeamApiService } from "../services/team-api.service";
 import { plural } from "../shared/format";
+import { inputValue } from "../shared/input-value";
 import { LIMITS, type TeamSummaryDto } from "../shared/team-api";
 
 /** The landing page's "Your teams": every team you're in, and a form to create one. */

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { FAKE_COOKIE_NAME } from "@workspace/accounts/testing";
 import { describe, expect, it } from "vitest";
 import type {
   CreateTeamResponse,
@@ -6,13 +7,20 @@ import type {
   InvitePreviewDto,
   JoinTeamResponse,
   MeDto,
-  PublicConfigDto,
   TeamDetailDto,
   TeamSessionDetailDto,
   TeamSummaryDto,
 } from "../../src/app/shared/team-api";
 import * as store from "../api/store";
-import { anonymous, signUp, type TestClient } from "./helpers";
+import {
+  accounts,
+  anonymous,
+  dispatch,
+  ORIGIN,
+  signUp,
+  type TestClient,
+  withAccounts,
+} from "./helpers";
 
 async function createTeam(owner: TestClient, name = "Platform"): Promise<CreateTeamResponse> {
   return owner.json<CreateTeamResponse>("POST", "/api/teams", { name }, 201);
@@ -40,12 +48,7 @@ async function teamWithMember() {
   return { owner, member, team, invite, session };
 }
 
-describe("public and account endpoints", () => {
-  it("serves the public config without a session", async () => {
-    const config = await anonymous().json<PublicConfigDto>("GET", "/api/config");
-    expect(config).toEqual({ turnstileSiteKey: null });
-  });
-
+describe("account endpoints", () => {
   it("answers 401 to team endpoints without a session", async () => {
     const client = anonymous();
     await client.error("GET", "/api/me", undefined, 401);
@@ -53,6 +56,22 @@ describe("public and account endpoints", () => {
     await client.error("POST", "/api/teams", { name: "X" }, 401);
     await client.error("POST", "/api/invites/preview", { token: "a".repeat(43) }, 401);
     await client.error("POST", "/api/invites/accept", { token: "a".repeat(43) }, 401);
+  });
+
+  it("no longer serves the Turnstile config or better-auth's own routes", async () => {
+    await anonymous().error("GET", "/api/config", undefined, 404);
+    await anonymous().error("GET", "/api/auth/get-session", undefined, 404);
+    await anonymous().error("POST", "/api/auth/sign-in/email-otp", {}, 404);
+  });
+
+  it("reports the session: null without one, the user with one", async () => {
+    expect(await anonymous().json("GET", "/api/auth/session")).toEqual({ user: null });
+    const client = await signUp("Ann Example");
+    const { user } = await client.json<{ user: { id: string; name: string } }>(
+      "GET",
+      "/api/auth/session",
+    );
+    expect(user).toMatchObject({ id: client.id, name: "Ann Example" });
   });
 
   it("returns the signed-in user, and the account name can be changed", async () => {
@@ -63,7 +82,83 @@ describe("public and account endpoints", () => {
     expect((await client.json<MeDto>("GET", "/api/me")).user.name).toBe("Ann E.");
   });
 
-  it("blocks cross-origin writes", async () => {
+  it("sends sign-in to the login page, keeping only a path on this app", async () => {
+    // With the fake accounts service bound, the login page is the local dev sign-in form.
+    const login = async (next: string) => {
+      const res = await anonymous().request(
+        "GET",
+        `/api/auth/login?next=${encodeURIComponent(next)}`,
+      );
+      expect(res.status).toBe(302);
+      const location = new URL(res.headers.get("Location") ?? "", ORIGIN);
+      expect(location.origin).toBe(ORIGIN);
+      expect(location.pathname).toBe("/api/auth/dev-login");
+      return location.searchParams.get("next");
+    };
+    expect(await login("/join/abc?x=1")).toBe("/join/abc?x=1");
+    expect(await login("https://evil.example/x")).toBe("/");
+    expect(await login("//evil.example")).toBe("/");
+    expect(await login("/\\evil.example")).toBe("/");
+  });
+
+  it("forwards old emailed links to the confirm page", async () => {
+    const res = await anonymous().request("GET", "/api/auth/confirm");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toMatch(/^\/api\/auth\/dev-login\?/);
+  });
+
+  it("the dev sign-in form signs in and returns to the app", async () => {
+    const client = anonymous();
+    const res = await client.request(
+      "POST",
+      "/api/auth/dev-login",
+      undefined,
+      { "Content-Type": "application/x-www-form-urlencoded" },
+      new URLSearchParams({ email: "dev@example.com", name: "Dev", next: "/team/x" }).toString(),
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Location")).toBe("/team/x");
+    expect((await client.json<MeDto>("GET", "/api/me")).user.name).toBe("Dev");
+  });
+
+  it("signing out relays the expiring cookie and ends the session", async () => {
+    const client = await signUp();
+    const res = await client.request("POST", "/api/auth/sign-out");
+    expect(res.status).toBe(200);
+    const cookies = res.headers.getSetCookie();
+    expect(cookies.some((c) => c.startsWith(`${FAKE_COOKIE_NAME}=;`) && /Max-Age=0/.test(c))).toBe(
+      true,
+    );
+    expect(client.cookies.size).toBe(0);
+    await client.error("GET", "/api/teams", undefined, 401);
+  });
+
+  it("relays a renewed session cookie, on errors too", async () => {
+    const client = await signUp("Renee", { renew: true });
+    const ok = await client.request("GET", "/api/teams");
+    expect(ok.status).toBe(200);
+    expect(ok.headers.getSetCookie().some((c) => c.startsWith(`${FAKE_COOKIE_NAME}=`))).toBe(true);
+    const missing = await client.request("GET", `/api/teams/${crypto.randomUUID()}`);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.getSetCookie().some((c) => c.startsWith(`${FAKE_COOKIE_NAME}=`))).toBe(
+      true,
+    );
+  });
+
+  it("answers 503, not 401, when the accounts service can't be asked", async () => {
+    const client = await signUp();
+    const failing = withAccounts({
+      getSession: () => Promise.reject(new Error('Worker "accounts" not found')),
+    });
+    const res = await dispatch(
+      new Request(`${ORIGIN}/api/teams`, { headers: client.headers() }),
+      failing,
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: { code: "accounts_unavailable" } });
+  });
+
+  it("blocks cross-origin and cross-site writes", async () => {
     const client = await signUp();
     const res = await client.request(
       "POST",
@@ -72,6 +167,18 @@ describe("public and account endpoints", () => {
       { Origin: "https://evil.example" },
     );
     expect(res.status).toBe(403);
+    // A sibling app on the same registrable domain: its requests carry the session cookie.
+    const sibling = await client.request(
+      "POST",
+      "/api/teams",
+      { name: "X" },
+      { Origin: "https://tidemark.deskdrawer.work", "Sec-Fetch-Site": "same-site" },
+    );
+    expect(sibling.status).toBe(403);
+    const signOut = await client.request("POST", "/api/auth/sign-out", undefined, {
+      "Sec-Fetch-Site": "same-site",
+    });
+    expect(signOut.status).toBe(403);
     expect(await client.json<TeamSummaryDto[]>("GET", "/api/teams")).toEqual([]);
   });
 
@@ -133,6 +240,53 @@ describe("teams", () => {
     await createTeam(b, "B team");
     const list = await a.json<TeamSummaryDto[]>("GET", "/api/teams");
     expect(list.map((t) => t.name)).toEqual(["A team"]);
+  });
+});
+
+describe("people's names", () => {
+  it("come from the accounts service, current, and without email addresses", async () => {
+    const { owner, member, team, session } = await teamWithMember();
+    await member.json("POST", "/api/auth/update-user", { name: "Maxine Member" });
+    const detail = await owner.json<TeamDetailDto>("GET", `/api/teams/${team.id}`);
+    expect(detail.members.map((m) => m.name).sort()).toEqual(["Maxine Member", "Olive Owner"]);
+    expect(detail.members.every((m) => !("email" in m))).toBe(true);
+    expect(detail.openSessions[0]?.createdByName).toBe("Olive Owner");
+    await member.json("POST", `/api/teams/${team.id}/sessions/${session.id}/close`);
+    const one = await owner.json<TeamSessionDetailDto>(
+      "GET",
+      `/api/teams/${team.id}/sessions/${session.id}`,
+    );
+    expect(one.session.closedByName).toBe("Maxine Member");
+  });
+
+  it("are asked in batches the service accepts; unknown accounts show as former", async () => {
+    const owner = await signUp("Olive Owner");
+    const { team } = await createTeam(owner);
+    // More members than one getUsers call takes (100), none of them known to the service.
+    const insert = env.DB.prepare(
+      "INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, 'member', 1)",
+    );
+    await env.DB.batch(
+      Array.from({ length: 120 }, () => insert.bind(team.id, crypto.randomUUID())),
+    );
+    const detail = await owner.json<TeamDetailDto>("GET", `/api/teams/${team.id}`);
+    expect(detail.members).toHaveLength(121);
+    expect(detail.members.filter((m) => m.name === "Former account")).toHaveLength(120);
+    expect(detail.members.find((m) => m.userId === owner.id)?.name).toBe("Olive Owner");
+  });
+
+  it("a failing service is a 503, not a team of nameless members", async () => {
+    const owner = await signUp();
+    const { team } = await createTeam(owner);
+    const failing = withAccounts({
+      getSession: (cookie) => accounts.getSession(cookie),
+      getUsers: () => Promise.reject(new Error("Network connection lost")),
+    });
+    const res = await dispatch(
+      new Request(`${ORIGIN}/api/teams/${team.id}`, { headers: owner.headers() }),
+      failing,
+    );
+    expect(res.status).toBe(503);
   });
 });
 

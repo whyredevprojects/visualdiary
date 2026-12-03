@@ -3,7 +3,6 @@
   "name": "planning-poker",
   "main": "party/worker.ts",
   "compatibility_date": "2026-10-01",
-  // The shared account system (better-auth) needs Node's built-ins.
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "assets": {
@@ -17,8 +16,9 @@
   "routes": [{ "pattern": "poker.deskdrawer.work", "custom_domain": true }],
   "dev": {
     // `wrangler dev` otherwise rewrites each request's URL (and a matching Origin) to the route's
-    // host, which better-auth then rejects. Locally the app's origin is the Angular dev server,
-    // which proxies /api and /parties here (proxy.conf.json); BETTER_AUTH_URL in .dev.vars matches.
+    // host, which the same-origin checks then reject. Locally the app's origin is the Angular dev
+    // server, which proxies /api and /parties here (proxy.conf.json); APP_ORIGIN in .dev.vars
+    // matches.
     "host": "localhost:4200"
   },
   "durable_objects": {
@@ -32,36 +32,17 @@
       "database_name": "planning-poker",
       "database_id": "3100729a-23e1-4c60-89c1-d733a8c64013",
       "migrations_dir": "migrations"
-    },
-    {
-      // The shared identity database (users, sessions, sign-in codes) that every
-      // product binds, so one account works everywhere. Its migrations are owned
-      // by apps/sprint-diary; Planning Poker never migrates it remotely.
-      "binding": "ACCOUNTS_DB",
-      "database_name": "visualdiary",
-      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
-      "migrations_dir": "../sprint-diary/migrations"
     }
   ],
-  "ratelimits": [
-    {
-      // Throttles sign-in requests (sending the email, checking a code) per IP.
-      // Same namespace as the other products' on purpose: the account is shared,
-      // so guessing its code gets one budget across every product.
-      "name": "AUTH_RATE_LIMITER",
-      "namespace_id": "1001",
-      "simple": { "limit": 20, "period": 60 }
-    }
-  ],
+  // Sign-in, sessions and people's names come from the central accounts Worker
+  // (accounts.deskdrawer.work) over RPC. Locally `pnpm run dev` binds a fake of it instead
+  // (@workspace/accounts/testing), and `pnpm run dev:suite` the real one from its dev server.
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
   "vars": {
-    "BETTER_AUTH_URL": "https://poker.deskdrawer.work",
-    "EMAIL_FROM": "Planning Poker <noreply@mail.deskdrawer.work>",
-    // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
-    // (whose widget must list the poker hostname) is filled in.
-    "TURNSTILE_SITE_KEY": "",
-    "ALLOWED_EMAIL_DOMAINS": ""
+    // This app's own origin: where the login page sends people back to.
+    "APP_ORIGIN": "https://poker.deskdrawer.work",
+    // The central login page.
+    "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
   }
-  // Secrets (created by CI if missing, see scripts/ensure-secrets.ts at the repo root):
-  //   BETTER_AUTH_SECRET     signs Planning Poker's session cookies
-  // Set by hand: RESEND_API_KEY (same value as the other products').
+  // No secrets.
 }

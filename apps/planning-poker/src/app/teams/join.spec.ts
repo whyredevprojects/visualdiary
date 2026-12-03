@@ -1,14 +1,14 @@
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFakeAuthClient, signIn } from "../../testing/fake-auth";
+import { provideFakeAccounts, signIn } from "../../testing/fake-auth";
 import {
   createTeamApiStub,
   notFound,
   TEAM_ID,
   type TeamApiStub,
 } from "../../testing/team-api-stub";
-import { AUTH_CLIENT_LOADER, AuthService } from "../auth/auth.service";
+import { AuthService } from "../auth/auth.service";
 import { TeamApiService } from "../services/team-api.service";
 import { JoinTeamComponent } from "./join";
 
@@ -28,7 +28,7 @@ beforeEach(() => {
     providers: [
       provideRouter([]),
       { provide: TeamApiService, useValue: api },
-      { provide: AUTH_CLIENT_LOADER, useValue: async () => createFakeAuthClient() },
+      provideFakeAccounts(),
       {
         provide: ActivatedRoute,
         useValue: { snapshot: { paramMap: convertToParamMap({ token: "tok-123" }) } },

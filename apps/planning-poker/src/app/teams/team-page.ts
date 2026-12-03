@@ -11,9 +11,9 @@ import {
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { AccountMenuComponent } from "../auth/account-menu";
 import { AuthService } from "../auth/auth.service";
-import { inputValue } from "../auth/sign-in-fields";
 import { errorMessage, isNotFound, TeamApiService } from "../services/team-api.service";
 import { formatDateTime, plural } from "../shared/format";
+import { inputValue } from "../shared/input-value";
 import {
   LIMITS,
   type MemberDto,
@@ -215,7 +215,7 @@ export const REFRESH_MS = 30_000;
                         <wa-badge variant="brand" appearance="outlined">Owner</wa-badge>
                       }
                     </span>
-                    <span class="meta">{{ m.email }}</span>
+                    <span class="meta">Joined {{ formatDateTime(m.joinedAt) }}</span>
                   </div>
                   @if (isOwner() && m.userId !== me()) {
                     <div class="wa-cluster wa-gap-xs actions">

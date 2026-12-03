@@ -1,7 +1,13 @@
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ANN, createFakeAuthClient, signIn } from "../../testing/fake-auth";
+import {
+  ANN,
+  createFakeAccounts,
+  type FakeAccounts,
+  provideFakeAccounts,
+  signIn,
+} from "../../testing/fake-auth";
 import { createRoomServiceStub, type RoomServiceStub } from "../../testing/room-service-stub";
 import {
   createTeamApiStub,
@@ -11,7 +17,7 @@ import {
   TEAM_ID,
   type TeamApiStub,
 } from "../../testing/team-api-stub";
-import { AUTH_CLIENT_LOADER, AuthService } from "../auth/auth.service";
+import { AuthService } from "../auth/auth.service";
 import { RoomService } from "../services/room.service";
 import { ApiError, TeamApiService } from "../services/team-api.service";
 import { TeamRoomComponent } from "./team-room";
@@ -19,6 +25,7 @@ import { TeamRoomComponent } from "./team-room";
 let api: TeamApiStub;
 let room: RoomServiceStub;
 let router: Router;
+let accounts: FakeAccounts;
 
 async function setup(): Promise<TeamRoomComponent> {
   const c = TestBed.runInInjectionContext(() => new TeamRoomComponent());
@@ -32,12 +39,13 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   api = createTeamApiStub();
   room = createRoomServiceStub();
+  accounts = createFakeAccounts();
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: TeamApiService, useValue: api },
       { provide: RoomService, useValue: room },
-      { provide: AUTH_CLIENT_LOADER, useValue: async () => createFakeAuthClient() },
+      provideFakeAccounts(accounts),
       {
         provide: ActivatedRoute,
         useValue: {
@@ -131,7 +139,7 @@ describe("TeamRoomComponent", () => {
     expect(c.state()).toBe("not-found");
   });
 
-  it("TROOM-09: a signed-out user is sent to sign in and back", async () => {
+  it("TROOM-09: a signed-out user is sent to the login page and back", async () => {
     api.session.mockResolvedValue(sessionDetail());
     const c = await setup();
     TestBed.inject(AuthService).markSignedOut();
@@ -139,10 +147,7 @@ describe("TeamRoomComponent", () => {
     room.failedAttempts.set(2);
     TestBed.tick();
     await flush();
-    expect(router.navigate).toHaveBeenCalledWith(["/sign-in"], {
-      queryParams: { next: router.url },
-      replaceUrl: true,
-    });
+    expect(accounts.goToLogin).toHaveBeenCalledWith(router.url);
     expect(c.state()).toBe("open");
   });
 

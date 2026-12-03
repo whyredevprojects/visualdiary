@@ -6,8 +6,8 @@ import {
   signal,
 } from "@angular/core";
 import { Router } from "@angular/router";
+import { inputValue } from "../shared/input-value";
 import { ACCOUNT_NAME_MAX, AuthService } from "./auth.service";
-import { inputValue } from "./sign-in-fields";
 
 /** The signed-in account: its name (editable: it's the name teammates see) and sign-out. */
 @Component({
@@ -39,7 +39,7 @@ import { inputValue } from "./sign-in-fields";
             required
             [attr.maxlength]="maxLength"
             [value]="draft()"
-            hint="Your teammates see this name in sessions. It's also your name in our other products."
+            hint="Your teammates see this name in sessions. It's also your name in the other Desk Drawer apps."
             (input)="draft.set(inputValue($event))"
           ></wa-input>
           <p class="error" role="alert">{{ error() }}</p>

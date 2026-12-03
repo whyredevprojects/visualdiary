@@ -1,6 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import type { FakeAccountsApi } from "@workspace/accounts/service";
 import type { ApiErrorBody } from "../../src/app/shared/team-api";
-import { getAuth } from "../api/auth";
+import type { Env } from "../api/env";
 import worker from "../worker";
 
 export const ORIGIN = "https://poker.test";
@@ -9,23 +10,23 @@ export const ORIGIN = "https://poker.test";
  * Requests go straight to the Worker's fetch in this isolate (the room Durable Objects run in
  * the same workerd). waitUntil work is awaited before returning.
  */
-export async function dispatch(request: Request): Promise<Response> {
+export async function dispatch(request: Request, bindings: Env = env): Promise<Response> {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(request as Parameters<typeof worker.fetch>[0], env, ctx);
+  const res = await worker.fetch(request as Parameters<typeof worker.fetch>[0], bindings, ctx);
   await waitOnExecutionContext(ctx);
   return res;
 }
 
-let ipCounter = 0;
+/** The fake accounts service the Worker's ACCOUNTS binding resolves to in these tests. */
+export const accounts = env.ACCOUNTS as FakeAccountsApi;
 
 /** A browser-like client: keeps cookies and sends a same-origin `Origin` header. */
 export class TestClient {
-  private cookies = new Map<string, string>();
-  private readonly ip = `10.2.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;
+  readonly cookies = new Map<string, string>();
   id = "";
 
   headers(extra: Record<string, string> = {}): Headers {
-    const headers = new Headers({ Origin: ORIGIN, "CF-Connecting-IP": this.ip, ...extra });
+    const headers = new Headers({ Origin: ORIGIN, ...extra });
     if (this.cookies.size > 0) {
       headers.set("Cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     }
@@ -37,14 +38,18 @@ export class TestClient {
     path: string,
     body?: unknown,
     extra: Record<string, string> = {},
+    /** Sent as is instead of `body` as JSON (set its Content-Type in `extra`). */
+    rawBody?: string,
   ): Promise<Response> {
     const headers = this.headers(extra);
     if (body !== undefined) headers.set("Content-Type", "application/json");
+    const payload = rawBody ?? (body !== undefined ? JSON.stringify(body) : undefined);
     const res = await dispatch(
       new Request(`${ORIGIN}${path}`, {
         method,
         headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        redirect: "manual",
+        ...(payload !== undefined ? { body: payload } : {}),
       }),
     );
     for (const cookie of res.headers.getSetCookie()) {
@@ -73,26 +78,50 @@ export class TestClient {
   }
 
   /** Opens a room WebSocket as this client; returns the upgrade response. */
-  connect(room: string, extra: Record<string, string> = {}): Promise<Response> {
+  connect(
+    room: string,
+    extra: Record<string, string> = {},
+    bindings: Env = env,
+  ): Promise<Response> {
     return dispatch(
       new Request(`${ORIGIN}/parties/planning-poker/${room}`, {
         headers: this.headers({ Upgrade: "websocket", ...extra }),
       }),
+      bindings,
     );
+  }
+
+  /** Takes a session cookie (`name=value`, as `devSignIn` returns it). */
+  useCookie(cookie: string): void {
+    const eq = cookie.indexOf("=");
+    this.cookies.set(cookie.slice(0, eq), cookie.slice(eq + 1));
   }
 }
 
 let userCounter = 0;
 
-/** Signs up a fresh user and returns a client holding their session. */
-export async function signUp(name = `User ${++userCounter}`): Promise<TestClient> {
+/**
+ * Signs in a fresh user through the fake accounts service and returns a client holding their
+ * session. `renew` makes every session check answer with a renewed cookie.
+ */
+export async function signUp(
+  name = `User ${++userCounter}`,
+  options: { renew?: boolean } = {},
+): Promise<TestClient> {
   const client = new TestClient();
-  const email = `poker${userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  const otp = await getAuth(env).api.createVerificationOTP({ body: { email, type: "sign-in" } });
-  await client.json("POST", "/api/auth/sign-in/email-otp", { email, otp, name });
-  const session = await client.json<{ user: { id: string } }>("GET", "/api/auth/get-session");
-  client.id = session.user.id;
+  const email = `poker${++userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  const { user, cookie } = await accounts.devSignIn(email, { name, ...options });
+  client.useCookie(cookie);
+  client.id = user.id;
   return client;
+}
+
+/**
+ * The Worker's bindings with ACCOUNTS swapped for a stub, e.g. one that fails like an
+ * unreachable service, or records whether it was asked at all.
+ */
+export function withAccounts(stub: Partial<FakeAccountsApi>): Env {
+  return { ...env, ACCOUNTS: stub as FakeAccountsApi };
 }
 
 /** A client with no session. */

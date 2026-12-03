@@ -7,7 +7,7 @@ import {
   signal,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { Router, RouterLink } from "@angular/router";
+import { Router } from "@angular/router";
 import { AccountMenuComponent } from "../auth/account-menu";
 import { AuthService } from "../auth/auth.service";
 import { normaliseRoomCode } from "../shared/team-api";
@@ -15,7 +15,7 @@ import { TeamsPanelComponent } from "../teams/teams-panel";
 
 @Component({
   selector: "app-landing",
-  imports: [FormsModule, RouterLink, AccountMenuComponent, TeamsPanelComponent],
+  imports: [FormsModule, AccountMenuComponent, TeamsPanelComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <div class="landing">
@@ -23,7 +23,7 @@ import { TeamsPanelComponent } from "../teams/teams-panel";
         @if (auth.signedIn()) {
           <app-account-menu />
         } @else if (auth.status() === "signed-out") {
-          <wa-button size="s" appearance="plain" variant="brand" routerLink="/sign-in">
+          <wa-button size="s" appearance="plain" variant="brand" (click)="auth.signIn('/')">
             <wa-icon slot="start" name="users"></wa-icon>
             Sign in for teams
           </wa-button>
@@ -93,10 +93,10 @@ import { TeamsPanelComponent } from "../teams/teams-panel";
           <div class="wa-stack wa-gap-s">
             <h2>Planning with a team?</h2>
             <p class="hint">
-              Sign in to create a team: share one invite link, and your team's sessions stay in one
-              place. No more passing room codes around.
+              Sign in with your Desk Drawer account to create a team: share one invite link, and
+              your team's sessions stay in one place. No more passing room codes around.
             </p>
-            <wa-button variant="neutral" appearance="outlined" routerLink="/sign-in">
+            <wa-button variant="neutral" appearance="outlined" (click)="auth.signIn('/')">
               Sign in for teams
             </wa-button>
           </div>
@@ -169,9 +169,10 @@ export class LandingComponent {
   readonly auth = inject(AuthService);
 
   constructor() {
-    // Quick rooms use the saved display name; a signed-in visitor without one gets their account's
+    // Quick rooms use the saved display name; a signed-in visitor without one gets their account's.
+    // So does someone signing in where another account was used before (whose name was cleared).
     void this.auth.ready().then((user) => {
-      if (user && !this.name().trim()) this.name.set(user.name);
+      if (user && (this.auth.switchedUser() || !this.name().trim())) this.name.set(user.name);
     });
   }
 

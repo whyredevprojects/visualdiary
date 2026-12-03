@@ -87,3 +87,37 @@ export const verifications = sqliteTable(
   },
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
+
+/**
+ * Passkeys (WebAuthn credentials), owned by better-auth's passkey plugin
+ * (`@better-auth/passkey`). Ceremonies run only on the login origin, with
+ * RP ID `deskdrawer.work` (see ./passkeys.ts). The object keys are the
+ * plugin's field names, `credentialID` included.
+ *
+ * Two columns are ours, which the plugin never reads: `lastUsedAt` (set on
+ * every passkey sign-in) and `userHandle` (the WebAuthn user handle the
+ * plugin made up for this credential, base64url, kept so the account page
+ * can tell the browser which credentials are still valid through the
+ * WebAuthn Signal API). Both are null for a passkey that has none yet.
+ */
+export const passkeys = sqliteTable(
+  "passkeys",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull().unique(),
+    counter: integer("counter").notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: integer("backed_up", { mode: "boolean" }).notNull(),
+    transports: text("transports"),
+    aaguid: text("aaguid"),
+    createdAt: authTimestamp("created_at"),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+    userHandle: text("user_handle"),
+  },
+  (t) => [index("passkeys_user_idx").on(t.userId)],
+);

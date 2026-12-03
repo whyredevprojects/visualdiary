@@ -87,3 +87,24 @@ describe("0002_passwordless", () => {
     ).toBe(1);
   });
 });
+
+describe("0003_passkeys", () => {
+  it("keeps credential ids unique and goes with the user", async () => {
+    const now = Date.now();
+    const uid = `pk-${crypto.randomUUID()}`;
+    const credentialId = `cred-${crypto.randomUUID()}`;
+    const passkey = (id: string) =>
+      env.DB.prepare(
+        "insert into passkeys (id, public_key, user_id, credential_id, counter, device_type, backed_up, created_at) values (?, 'pk', ?, ?, 0, 'multiDevice', 1, ?)",
+      ).bind(id, uid, credentialId, now);
+    await env.DB.batch([
+      env.DB.prepare(
+        "insert into users (id, name, email, email_verified, created_at, updated_at) values (?, 'U', ?, 1, ?, ?)",
+      ).bind(uid, `${uid}@example.com`, now, now),
+      passkey(`${uid}-1`),
+    ]);
+    await expect(passkey(`${uid}-2`).run()).rejects.toThrow(/UNIQUE/);
+    await env.DB.prepare("delete from users where id = ?").bind(uid).run();
+    expect(await count("select count(*) as n from passkeys where user_id = ?", uid)).toBe(0);
+  });
+});

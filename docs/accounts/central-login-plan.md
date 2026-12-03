@@ -1320,8 +1320,12 @@ in step 1.
    milliseconds since the epoch. Remove the old app hostnames from the
    Turnstile widget, and the old `email.yehudardevelopment.com` domain from
    Resend once nothing sends from it.
-10. **Re-enable push deploys.** If deploys on push to `main` were paused for
-    the rollout (the CI workflow disabled under Actions, or the
-    `production` environment's secrets withheld so the deploy jobs skip
-    with a notice), turn them back on, so every merge deploys again with
-    accounts first.
+10. **Web Push on the new origins (Tidemark, Sandglass).** Push permission,
+    the service worker and the installed PWA belong to an origin, so every
+    user must allow notifications again on `<app>.deskdrawer.work` (and
+    reinstall the PWA from there). Subscriptions made on the old origin
+    still exist in the apps' databases and keep receiving pushes, which
+    the user can no longer manage from the new origin: delete push
+    subscriptions created before the cutover (or tell users to turn
+    notifications off on the old origin first), then tell users to
+    re-enable reminders.

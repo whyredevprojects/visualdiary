@@ -9,16 +9,16 @@ Worker at `accounts.deskdrawer.work` (central login,
 [docs/accounts/central-login-plan.md](../../docs/accounts/central-login-plan.md)).
 This app links to it:
 
-| Path                    | What it does                                                             |
-| ----------------------- | ------------------------------------------------------------------------ |
-| `/`                     | Signed-out: pitch, tray, "One key". Signed-in: your drawer.              |
-| `/about`, `/privacy`    | Prose pages.                                                             |
-| anything else           | 404, "Nothing in this compartment".                                      |
-| `/login` (`/sign-in`)   | 302 to `${ACCOUNTS_URL}/login?return_to=${APP_ORIGIN}/` (`?next=/path`). |
-| `/sign-up`              | The same, with `mode=signup`.                                            |
-| `/account`              | 302 to `${ACCOUNTS_URL}/account`.                                        |
-| `/api/auth/*`           | `appAuthRoutes()` from `@workspace/accounts/app`: session, sign-out.     |
-| `www.deskdrawer.work/*` | 301 to the same path on the apex.                                        |
+| Path                           | What it does                                                             |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `/`                            | Signed-out: pitch, tray, "One key". Signed-in: your drawer.              |
+| `/about`, `/privacy`, `/terms` | Prose pages.                                                             |
+| anything else                  | 404, "Nothing in this compartment".                                      |
+| `/login` (`/sign-in`)          | 302 to `${ACCOUNTS_URL}/login?return_to=${APP_ORIGIN}/` (`?next=/path`). |
+| `/sign-up`                     | The same, with `mode=signup`.                                            |
+| `/account`                     | 302 to `${ACCOUNTS_URL}/account`.                                        |
+| `/api/auth/*`                  | `appAuthRoutes()` from `@workspace/accounts/app`: session, sign-out.     |
+| `www.deskdrawer.work/*`        | 301 to the same path on the apex.                                        |
 
 ## How it works
 
@@ -28,7 +28,7 @@ This app links to it:
 - **Prerendered pages.** `pnpm run build` runs `vite build`, then a
   server-render build of `src/client/prerender.tsx`, then
   `scripts/prerender.ts`, which writes `index.html`, `about.html`,
-  `privacy.html` and `404.html` with their markup in place. Signed-out
+  `privacy.html`, `terms.html` and `404.html` with their markup in place. Signed-out
   visitors get those files and the client hydrates them; they work with no
   JavaScript.
 - **Signed-in pages.** `getViewer` (`src/worker/viewer.ts`) asks the

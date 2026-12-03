@@ -51,6 +51,8 @@ function Footer() {
       <a href={homeHref("/about")}>About</a>
       <span aria-hidden="true">·</span>
       <a href={homeHref("/privacy")}>Privacy</a>
+      <span aria-hidden="true">·</span>
+      <a href={homeHref("/terms")}>Terms</a>
     </footer>
   );
 }

@@ -5,7 +5,7 @@
  * Worker.
  */
 
-export type PageId = "home" | "about" | "privacy" | "not-found";
+export type PageId = "home" | "about" | "privacy" | "terms" | "not-found";
 
 export interface PageMeta {
   /** Prerendered file in dist/client, served by the assets binding. */
@@ -30,6 +30,11 @@ export const PAGES: Record<PageId, PageMeta> = {
     title: "Privacy · Desk Drawer",
     description: "What Desk Drawer and its tools keep about you, and why.",
   },
+  terms: {
+    file: "terms.html",
+    title: "Terms of service · Desk Drawer",
+    description: "The terms for using Desk Drawer, its account and its tools.",
+  },
   "not-found": {
     file: "404.html",
     title: "Nothing in this compartment · Desk Drawer",
@@ -42,6 +47,7 @@ export function pageFor(pathname: string): PageId {
   if (path === "/" || path === "/index.html") return "home";
   if (path === "/about") return "about";
   if (path === "/privacy") return "privacy";
+  if (path === "/terms") return "terms";
   return "not-found";
 }
 

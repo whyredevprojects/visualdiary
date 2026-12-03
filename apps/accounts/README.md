@@ -58,12 +58,22 @@ Without RESEND_API_KEY, emails are printed to the console. With
 ```sh
 pnpm test        # API tests and the contract test, in workerd with local D1
 pnpm typecheck
+pnpm e2e         # the login pages in Chromium (port 5196)
+pnpm e2e:suite   # one account across apps: this Worker on 5176 plus the
+                 # Tidemark, Sandglass and home e2e servers in suite mode
 ```
 
 - `test/api/*` exercise the HTTP API end to end.
 - `test/contract.test.ts` runs the same assertions against the real
   `AccountsService` and against the fake from `@workspace/accounts/testing`,
   so the fake that apps test against can't drift from the real service.
+
+- `e2e-suite/cross-app.spec.ts` (`playwright.suite.config.ts`) signs in
+  once on the real login page and checks the session in Tidemark, Sandglass
+  and on the home page, then signs out in Sandglass and checks every one of
+  them is signed out. It runs this Worker with `CLOUDFLARE_ENV=suite`
+  (`.dev.vars.suite`, registered as `accounts` so the apps' bindings find
+  it). Ports 5176, 5197, 5198 and 5199 must be free.
 
 `zod` is a dependency only for types: `tsc -b` has to be able to name the zod
 types in better-auth's inferred auth type (TS2883).

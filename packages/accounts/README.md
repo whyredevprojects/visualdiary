@@ -1,110 +1,146 @@
 # @workspace/accounts
 
-The account system every product in this monorepo shares. See the root
-README's "One account, every product" for the design.
+The account system the Desk Drawer apps share. Sign-in happens in one place,
+the accounts Worker at `accounts.deskdrawer.work` (`apps/accounts`). Apps
+never run better-auth: they ask that Worker who is signed in over a service
+binding, and send signed-out people to its login page. The root README's
+"One account, every product" has the overview;
+`docs/accounts/central-login-plan.md` has the design, with section 16 as
+built.
 
-**Central login (in progress).** `docs/accounts/central-login-plan.md`
-moves sign-in to one accounts Worker (`accounts.deskdrawer.work`) that apps
-reach over a service binding. Its app-side contract is in place (M1); the
-entries below it are what apps use after their cutover, and the rest of this
-README describes the per-app sign-in that still runs until then.
+## Entries
 
-- `@workspace/accounts/apps`: the app registry (`APPS`, `SUITE_NAME`,
-  `appForUrl`, `validateReturnTo`), which drives the login origin's
-  `return_to` allowlist and branding.
-- `@workspace/accounts/service`: the `AccountsApi` RPC contract
-  (`kind`, `getSession`, `signOut`, `updateName`, `getUsers`) and the fake's
-  `FakeAccountsApi` (`devSignIn`). Types only.
-- `@workspace/accounts/app`: for app Workers, no better-auth:
-  `requireUser`, `sameOriginOnly`, `appAuthRoutes()` (mount at
-  `/api/auth`), `sessionFor`, `loginUrl`, `withSetCookies`, the `HttpError`
-  helpers and `describeError`. Bindings: `ACCOUNTS` (service binding to
-  `accounts`, entrypoint `AccountsService`), `APP_ORIGIN`, `ACCOUNTS_URL`.
-- `@workspace/accounts/client/core` adds `fetchSession`, `signOut`,
-  `updateName`, `goToLogin`, `loginPath`, `forwardConfirmLink` and
-  `noteSignedInUser` (plain `fetch`, for the app's own `/api/auth/*`).
+For apps:
+
+- `@workspace/accounts/app`: everything an app's Worker needs, with no
+  better-auth and no secrets.
+  - `requireUser`: 401 unless the request carries a live session; sets
+    `c.var.user` (`{ id, email, name }`) and relays a renewed session
+    cookie on the response. A failing accounts service is 503
+    `accounts_unavailable`, never "signed out".
+  - `sameOriginOnly`: refuses state-changing requests from any other
+    origin, sibling apps included (they share a registrable domain, so the
+    cookie rides along).
+  - `appAuthRoutes()`, mounted at `/api/auth`: `GET /session`,
+    `POST /sign-out` (suite-wide), `POST /update-user`,
+    `GET /login?next=/path[&mode=signup]` (302 to the login page, returning
+    to `APP_ORIGIN + next`), `GET /confirm` (for old emailed links), and,
+    only while the fake is bound, the dev sign-in form at `/dev-login`.
+  - `sessionFor(accounts, request)` (the same check outside Hono, e.g.
+    Planning Poker's WebSocket gate), `loginUrl(env, next, { mode })`,
+    `withSetCookies`, `safeNext`, the `HttpError` helpers and
+    `describeError`.
+  - Bindings (`AccountsAppBindings`): `ACCOUNTS` (service binding to service
+    `accounts`, entrypoint `AccountsService`, typed as `AccountsApi`),
+    `APP_ORIGIN` and `ACCOUNTS_URL`.
+- `@workspace/accounts/client/core`: browser helpers over the app's own
+  `/api/auth/*`, plain `fetch`: `fetchSession()`, `signOut()`,
+  `updateName(name)`, `loginPath(next)`, `goToLogin(next)`,
+  `forwardConfirmLink()` and `noteSignedInUser(id)` (true when another user
+  was last signed in on this origin: clear local caches). Also the login
+  SPA's pending-sign-in and link-token helpers.
+- `@workspace/accounts/apps`: the app registry. `APPS` (id, name,
+  production origin, dev ports, accent colours), `SUITE_NAME`, `HOME_APP`,
+  `appById`, `appForOrigin`, `appForUrl`, `validateReturnTo`, `homeUrl`.
+  It is the login origin's `return_to` allowlist and per-app branding, and
+  the home page's tool list. Plain data, safe in browsers.
+- `@workspace/accounts/service`: the RPC contract, types only.
+  `AccountsApi`: `kind()`, `getSession(cookie)`, `signOut(cookie)`,
+  `updateName(cookie, name)`, `getUsers(ids)` (display names, at most 100).
+  `FakeAccountsApi` adds `devSignIn(email, { name, renew })`.
 - `@workspace/accounts/testing`: the fake accounts service
-  (`testing/fake-accounts-worker.mjs`, in-memory) and its wiring:
-  `fakeAccountsWorker()` for `cloudflareTest({ miniflare: { workers } })`,
-  `fakeAccountsAuxiliaryWorker()` for Vite's `auxiliaryWorkers` (name pinned
-  to "accounts", also under CLOUDFLARE_ENV), `FAKE_ACCOUNTS_WRANGLER_CONFIG`
-  for a second `wrangler dev -c`. With the fake bound, `/api/auth/login` goes to the app's
-  own `/api/auth/dev-login` form.
+  (`testing/fake-accounts-worker.mjs`, in-memory users and sessions, cookie
+  `deskdrawer-fake.session_token`) and its wiring:
+  - `fakeAccountsWorker()` for `cloudflareTest({ miniflare: { workers } })`,
+  - `fakeAccountsAuxiliaryWorker()` for the Vite plugin's
+    `auxiliaryWorkers` (name pinned to `accounts`, also under
+    `CLOUDFLARE_ENV`),
+  - `FAKE_ACCOUNTS_WRANGLER_CONFIG` for a second `wrangler dev -c`.
 
-- `@workspace/accounts/server`: `createAccountsAuth(env, { db, branding })`
-  builds better-auth for passwordless sign-in: one email carries a magic
-  link and a 6-digit code, and either signs you in (or creates the account).
-  Also anti-enumeration, the email-domain allowlist, `accountsRoutes()`
-  (mounts only the `/auth/*` endpoints the products use, with per-IP rate
-  limiting and Turnstile on the email-sending request), `requireUser`,
-  `sameOriginOnly`, `HttpError` helpers, `sendEmail` (Resend) and the
-  branded sign-in email.
+For the accounts Worker only:
+
+- `@workspace/accounts/central`: the login origin. `createCentralAuth`
+  (better-auth with the shared `deskdrawer` cookie, its `Domain` from
+  `COOKIE_DOMAIN`), the HTTP routes of plan section 16.8, `/api/continue`,
+  the return row (`return-to.ts`) and `createAccountsService` (the
+  `AccountsService` RPC methods).
+- `@workspace/accounts/server`: what `central` builds on.
+  `createAccountsAuth` (passwordless better-auth: magic link plus email
+  code, anti-enumeration, email-domain allowlist, limits), the sign-in
+  email and `sendEmail` (Resend), Turnstile, per-IP rate limiting and the
+  confirm-link handler.
 - `@workspace/accounts/schema`: the identity tables (`users`, `sessions`,
-  `accounts`, `verifications`) as Drizzle tables, for products whose
-  database _is_ the identity database (Sprint Diary) to reference.
-- `@workspace/accounts/client`: `createAccountsClient()` (better-auth's
-  browser client with the magic-link and email-OTP plugins),
-  `signInCodeErrorMessage()` and `safeNext()` for post-sign-in redirects.
-  That entry builds better-auth's React client; apps on another framework
-  (Planning Poker's Angular app) use `@workspace/accounts/client/vanilla`
-  (the same client from `better-auth/client`, same helpers), and
-  `@workspace/accounts/client/core` has just the helpers (sign-in link and
-  pending-sign-in handling, error messages, `safeNext()`) without
-  better-auth, for code that must stay out of the initial bundle.
+  `accounts`, `verifications`) as Drizzle tables. Sprint Diary references
+  `users` from them, since its database is still the identity database.
 
-How sign-in works:
+## Adding an app
 
-- `POST /auth/sign-in/magic-link` (Turnstile-checked) stores a hashed link
-  token and a hashed code, then emails both. Asking again replaces the code;
-  earlier links stay valid until they expire.
-- The link opens the app's confirm page, `/auth/confirm#token=…` (the token
-  is in the fragment, so it never reaches server logs or a Referer). The page
+1. One entry in `APPS` (`src/apps.ts`): id, name, production origin, dev
+   ports (dev server and Playwright), accent colours.
+2. In the app's `wrangler.jsonc`: the service binding
+   `{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint":
+   "AccountsService" }` and the vars `APP_ORIGIN` and `ACCOUNTS_URL`.
+3. In its Worker: mount `appAuthRoutes()` at `/api/auth`, then
+   `sameOriginOnly`, and `requireUser` on signed-in routes.
+4. Locally: `fakeAccountsAuxiliaryWorker()` in `vite.config.ts` unless
+   `ACCOUNTS_MODE=suite` (a `dev:suite` script), and `fakeAccountsWorker()`
+   in `vitest.config.ts`. Tests sign in with `env.ACCOUNTS.devSignIn`,
+   Playwright through `/api/auth/dev-login`.
+5. A composite `tsc -b` project that compiles `./app` lists the package
+   folders it uses (`src/app`, `src/service`, `src/server/errors.ts`,
+   `src/server/encoding.ts`, `src/client/safe-next.ts`), or fails with
+   TS6307.
+
+## How sign-in works
+
+On the login origin (details and diagrams in the plan, sections 2 and 3):
+
+- An app sends a signed-out person to
+  `/login?return_to=<absolute URL in the app>`. The destination must parse,
+  carry no credentials, be at most 2048 characters and have exactly a
+  registered origin (`http://localhost:<devPort>` only while the login
+  origin itself is on plain http). Anything else becomes the home page.
+- `POST /api/auth/sign-in/magic-link` (Turnstile-checked, rate-limited)
+  stores a hashed link token and a hashed code, and a return row keyed by
+  the token's hash with the destination. It emails both, branded for the
+  destination's app (sender name, subject, accent). Asking again replaces
+  the code; earlier links stay valid until they expire.
+- The link opens `/auth/confirm#token=…` on the login origin. The token is
+  in the fragment, so it never reaches server logs or a Referer. The page
   makes no request on load and strips the token from the address bar; only
-  its **Sign in** button uses it, via `POST /auth/confirm-link`
-  (same-origin only, rate-limited), which calls better-auth's
-  `magicLinkVerify` server-side and returns just the session cookie and the
-  signed-in email. Link scanners (Safe Links, Mimecast…) that open or render
-  the link therefore can't burn it. better-auth's own
-  `GET /auth/magic-link/verify`, which consumes on GET, is never reached: it
-  redirects to the confirm page with the token intact (so emails sent before
-  this change still work).
-- Link tokens live in the shared identity database, so one issued by another
-  product also works here. `confirm-link` therefore re-checks
-  `ALLOWED_EMAIL_DOMAINS` for the signed-in account and, if it's outside,
-  deletes the new session and answers 400 without the cookie.
-- The confirm page says only "Sign in to {product}" before the click (the
-  link may not be the visitor's own). If the link signs in a different
-  account than the one this browser asked for (login CSRF: someone sent
-  their own link), it says "You're now signed in as {email}. If that's not
-  your account, sign out." with a **Sign out** button instead of
-  redirecting.
-- Or the code (`POST /auth/sign-in/email-otp`) signs in. Link and code
-  expire after 15 minutes and work once, independently: using one leaves
-  the other working until it expires. A code allows 5 wrong guesses, after
-  which even the right one is refused. If the link fails, the confirm page
-  offers the code instead.
-- The sign-in page remembers the address and the post-sign-in destination
-  in `localStorage` for the confirm page (they can't ride on the link), for
-  15 minutes; older entries are ignored and removed. The confirm page works
-  without them.
-- Abuse limits per address: at most 5 sign-in emails per 15 minutes (more
-  requests get the same answer but send nothing), and at most 15 wrong codes
-  per hour across resends. Only guesses against an outstanding code count,
-  so an address that never asked for a code can't be locked out. Past the
-  cap, code sign-in for the address is refused and its emails carry only
-  the link until the hour is up; a successful sign-in by link or code clears
-  the count. Remaining trade-off: someone who knows an address has just
-  asked for a code can lock it out of codes (not out of links) for an hour.
-  Sign-in requests are also throttled per IP (per /64 for IPv6).
-- Only sessions of users with a verified email count (`requireUser`): every
-  sign-in proves the address, so an unverified user's session is a leftover
-  from password sign-in.
+  its **Sign in** button uses it (`POST /api/auth/confirm-link`,
+  same-origin only), which answers with the signed-in email and the stored
+  destination. Link scanners that open or render the link can't burn it.
+  The link works in another browser or device and still lands in the right
+  app. better-auth's own `GET /api/auth/magic-link/verify` only redirects
+  to the confirm page.
+- If the link signs in a different account than the one this browser asked
+  for (login CSRF), the page says "You're now signed in as {email}" and
+  offers to sign out instead of redirecting.
+- Or the code (`POST /api/auth/sign-in/email-otp`) signs in, and the page
+  goes on through `/api/continue?return_to=…`, the only code that redirects
+  off the login origin. It re-validates the destination every time.
+- Link and code expire after 15 minutes and work once, independently. A
+  code allows 5 wrong guesses. Per address: at most 5 sign-in emails per 15
+  minutes (more get the same answer but send nothing) and at most 15 wrong
+  codes per hour across resends. Sign-in requests are also throttled per IP
+  (per /64 for IPv6).
+- The session cookie is `__Secure-deskdrawer.session_token` with
+  `Domain=deskdrawer.work`, `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days,
+  renewed once a day when used. Locally (`COOKIE_DOMAIN` empty, plain
+  http) it is `deskdrawer.session_token`, host-only on `localhost`, which
+  every dev port shares.
+- Apps pass the whole Cookie header to `getSession`. Only sessions of users
+  with a verified email count. A renewal comes back as `setCookie`, which
+  the app relays unchanged. `signOut` deletes the session row and returns
+  the expiring cookies: signing out of one app signs out of all of them.
 - An email with no account gets one, named from the address unless a name
-  was given on the sign-up page.
+  was given on the sign-up page. Sign-in and sign-up are the same request,
+  answered the same way whether or not the address has an account.
 
 Local development: without `RESEND_API_KEY` on a plain-http origin, emails
 are printed to the console. With `DEV_MAILBOX=1` as well, the last email per
-address is also served at `GET /api/auth/dev-mailbox?to=…` (used by the
+address is served at `GET /api/auth/dev-mailbox?to=…` (used by the
 end-to-end tests); it is 404 everywhere else.
 
 The package ships TypeScript source; apps compile it with their own build.

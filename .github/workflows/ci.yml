@@ -52,6 +52,7 @@ jobs:
       # The login pages (apps/accounts): mocked-API page tests, plus the real
       # Worker with the dev mailbox.
       - run: pnpm --filter accounts run e2e
+      - run: pnpm --filter home run e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -60,6 +61,7 @@ jobs:
             apps/tidemark/playwright-report
             apps/sandglass/playwright-report
             apps/accounts/playwright-report
+            apps/home/playwright-report
           retention-days: 7
 
   # The login origin (accounts.deskdrawer.work) deploys first: every app's
@@ -151,6 +153,11 @@ jobs:
           # invites, team sessions) is migrated here.
           - app: planning-poker
             d1: true
+            secrets: ""
+          # The deskdrawer.work home page. No database and no secrets: sign-in
+          # and the account page live on the accounts Worker.
+          - app: home
+            d1: false
             secrets: ""
     # Never run two deploys (or migrations) of one app at once; don't cancel one midway.
     concurrency:

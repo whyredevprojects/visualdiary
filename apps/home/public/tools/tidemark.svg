@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Tidemark">
+  <rect width="64" height="64" rx="16" fill="#356246"/>
+  <path d="M22 34a10 10 0 0 1 20 0z" fill="#eaf6ee"/>
+  <path d="M12 34h40" stroke="#eaf6ee" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path d="M14 45c3-3.5 9-3.5 12 0s9 3.5 12 0 9-3.5 12 0" stroke="#a9d2cf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -1,0 +1,162 @@
+/* =============================================================================
+   Desk Drawer theme: "manila" / "drawer shut" (docs/home/design.md §4), on
+   Web Awesome 3.15
+   -----------------------------------------------------------------------------
+   Import order (src/client/main.tsx, before app.css):
+
+     @fontsource-variable/bricolage-grotesque/wght.css
+     @fontsource-variable/hanken-grotesk/wght.css
+     @awesome.me/webawesome/dist/styles/webawesome.css
+     ./styles/home-theme.css   (this file)
+
+   <html class="wa-theme-default wa-light">; theme-init.js swaps wa-light and
+   wa-dark before first paint. No wa-palette-* or wa-brand-* class: the home
+   page owns neutrals and one metal, and every brand hue belongs to a tool.
+
+   Everything is in Web Awesome's last layer, `wa-theme-overrides`, with the
+   same scheme selectors as Web Awesome itself:
+     light = :where(:root), .wa-light, .wa-dark .wa-invert
+     dark  = .wa-dark, .wa-invert
+   ============================================================================= */
+
+@layer wa-theme-overrides {
+  /* ---------------------------------------------------------------------------
+     1. Scheme-independent tokens
+     --------------------------------------------------------------------------- */
+  :where(:root),
+  .wa-light,
+  .wa-dark,
+  .wa-invert {
+    /* Type (§4.1) */
+    --dd-font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+    --dd-font-body: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+    --dd-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+    /* Space (§4.4), 4 px base */
+    --dd-space-1: 0.25rem;
+    --dd-space-2: 0.5rem;
+    --dd-space-3: 0.75rem;
+    --dd-space-4: 1rem;
+    --dd-space-5: 1.5rem;
+    --dd-space-6: 2rem;
+    --dd-space-7: 3rem;
+    --dd-space-8: 4rem;
+    --dd-space-9: 6rem;
+
+    --dd-radius-s: 6px;
+    --dd-radius-m: 10px;
+    --dd-radius-l: 16px;
+
+    /* Motion (§4.5) */
+    --dd-dur-fast: 120ms;
+    --dd-dur: 200ms;
+    --dd-dur-slow: 360ms;
+    --dd-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+    /* Web Awesome roles → Desk Drawer */
+    --wa-font-family-body: var(--dd-font-body);
+    --wa-font-family-heading: var(--dd-font-display);
+    --wa-font-family-code: var(--dd-font-mono);
+    --wa-font-family-longform: var(--dd-font-body);
+    --wa-border-radius-scale: 1; /* WA's medium radius = 6 px */
+    --wa-focus-ring-width: 2px;
+    --wa-focus-ring-offset: 2px;
+  }
+
+  /* ---------------------------------------------------------------------------
+     2. Light: "manila" (§4.2)
+     --------------------------------------------------------------------------- */
+  :where(:root),
+  .wa-light,
+  .wa-dark .wa-invert {
+    --dd-paper: #f6f1e7;
+    --dd-tray: #ebe3d3;
+    --dd-card: #fffdf8;
+    --dd-line: #d9cfbc;
+    --dd-line-strong: #857966;
+    --dd-ink: #1f1b16;
+    --dd-ink-2: #5a5247;
+    --dd-ink-3: #675d4f;
+    --dd-on-ink: #fffdf8;
+    --dd-brass: #b5832a;
+    --dd-brass-text: #7d5510;
+    --dd-focus: #1f5fbf;
+    --dd-ok: #1e6b45;
+    --dd-danger: #b3261e;
+    --dd-danger-wash: #fbe9e6;
+    --dd-ok-wash: #e6f3ea;
+
+    /* Recessed (the tray) and raised (hover, menus) */
+    --dd-recess-shadow: inset 0 2px 0 rgb(0 0 0 / 0.06), inset 0 12px 16px -12px rgb(0 0 0 / 0.18);
+    --dd-raise-shadow: 0 1px 0 rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.18);
+
+    --wa-color-surface-default: var(--dd-paper);
+    --wa-color-surface-raised: var(--dd-card);
+    --wa-color-surface-lowered: var(--dd-tray);
+    --wa-color-surface-border: var(--dd-line);
+    --wa-color-text-normal: var(--dd-ink);
+    --wa-color-text-quiet: var(--dd-ink-2);
+    --wa-color-text-link: var(--dd-focus);
+    --wa-color-focus: var(--dd-focus);
+    --wa-color-brand-fill-quiet: var(--dd-tray);
+    --wa-color-brand-fill-normal: var(--dd-line);
+    --wa-color-brand-fill-loud: var(--dd-ink);
+    --wa-color-brand-border-quiet: var(--dd-line);
+    --wa-color-brand-border-normal: var(--dd-line-strong);
+    --wa-color-brand-border-loud: var(--dd-ink);
+    --wa-color-brand-on-quiet: var(--dd-ink);
+    --wa-color-brand-on-normal: var(--dd-ink);
+    --wa-color-brand-on-loud: var(--dd-on-ink);
+    --wa-color-neutral-border-loud: var(--dd-line-strong);
+    --wa-color-danger-on-quiet: var(--dd-danger);
+    --wa-form-control-border-color: var(--dd-line-strong);
+  }
+
+  /* ---------------------------------------------------------------------------
+     3. Dark: "drawer shut" (§4.2)
+     --------------------------------------------------------------------------- */
+  .wa-dark,
+  /* biome-ignore lint/style/noDescendingSpecificity: scheme order mirrors Web Awesome's own theme files */
+  .wa-invert {
+    --dd-paper: #17140f;
+    --dd-tray: #0f0d09;
+    --dd-card: #231f18;
+    --dd-line: #352f25;
+    --dd-line-strong: #7d7361;
+    --dd-ink: #f3ede1;
+    --dd-ink-2: #c9c0b0;
+    --dd-ink-3: #a39a88;
+    --dd-on-ink: #17140f;
+    --dd-brass: #d9a441;
+    --dd-brass-text: #d9a441;
+    --dd-focus: #7fb2f5;
+    --dd-ok: #7cc79e;
+    --dd-danger: #f2877e;
+    --dd-danger-wash: #3a1c19;
+    --dd-ok-wash: #16301f;
+
+    --dd-recess-shadow: inset 0 2px 0 rgb(0 0 0 / 0.4), inset 0 12px 16px -12px rgb(0 0 0 / 0.6);
+    --dd-raise-shadow: 0 1px 0 rgb(0 0 0 / 0.2), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+
+    --wa-color-surface-default: var(--dd-paper);
+    --wa-color-surface-raised: var(--dd-card);
+    --wa-color-surface-lowered: var(--dd-tray);
+    --wa-color-surface-border: var(--dd-line);
+    --wa-color-text-normal: var(--dd-ink);
+    --wa-color-text-quiet: var(--dd-ink-2);
+    --wa-color-text-link: var(--dd-focus);
+    --wa-color-focus: var(--dd-focus);
+    --wa-color-brand-fill-quiet: var(--dd-card);
+    --wa-color-brand-fill-normal: var(--dd-line);
+    --wa-color-brand-fill-loud: var(--dd-ink);
+    --wa-color-brand-border-quiet: var(--dd-line);
+    --wa-color-brand-border-normal: var(--dd-line-strong);
+    --wa-color-brand-border-loud: var(--dd-ink);
+    --wa-color-brand-on-quiet: var(--dd-ink);
+    --wa-color-brand-on-normal: var(--dd-ink);
+    --wa-color-brand-on-loud: var(--dd-on-ink);
+    --wa-color-neutral-border-loud: var(--dd-line-strong);
+    --wa-color-danger-on-quiet: var(--dd-danger);
+    --wa-form-control-border-color: var(--dd-line-strong);
+  }
+}

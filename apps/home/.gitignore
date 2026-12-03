@@ -1,0 +1,6 @@
+# Playwright end-to-end suite (see playwright.config.ts)
+/playwright-report/
+/test-results/
+/blob-report/
+# Test-only values for the e2e server; safe to commit (see the file).
+!.dev.vars.e2e

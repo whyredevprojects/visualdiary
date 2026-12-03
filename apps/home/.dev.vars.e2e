@@ -1,0 +1,8 @@
+# TEST-ONLY values for the Playwright end-to-end suite (playwright.config.ts
+# selects this file with CLOUDFLARE_ENV=e2e). Committed on purpose: none of
+# these protect anything real.
+APP_ORIGIN=http://localhost:5196
+ACCOUNTS_URL=http://localhost:5176
+# Lets the dd_stub_viewer cookie stand in for a session (src/worker/viewer.ts).
+# Only honoured by dev servers; the deployed bundle ignores it.
+STUB_VIEWER=1

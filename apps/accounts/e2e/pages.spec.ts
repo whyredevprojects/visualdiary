@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockApi } from "./mock-api";
+import { mockApi, samplePasskeys } from "./mock-api";
 
 const TIDEMARK = "http://localhost:5174/entries/7";
 const login = (returnTo = TIDEMARK) => `/login?return_to=${encodeURIComponent(returnTo)}`;
@@ -16,10 +16,10 @@ test.describe("sign-in page", () => {
       TIDEMARK,
     );
     const email = page.getByLabel("Email address");
-    await expect(email).toHaveAttribute("autocomplete", "username webauthn");
+    await expect(email).toHaveAttribute("autocomplete", "email webauthn");
     // Google and passkeys are off: no buttons, no divider, no "coming soon".
     await expect(page.getByText("Sign in with Google")).toHaveCount(0);
-    await expect(page.getByText("Use a passkey")).toHaveCount(0);
+    await expect(page.getByText("Sign in with a passkey")).toHaveCount(0);
     await expect(page.getByText("or", { exact: true })).toHaveCount(0);
   });
 
@@ -38,7 +38,7 @@ test.describe("sign-in page", () => {
     await mockApi(page, { google: true, passkeys: true });
     await page.goto(login());
     await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Use a passkey" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
   });
 
   test("checks the address before sending", async ({ page }) => {
@@ -244,6 +244,63 @@ test.describe("account page", () => {
     });
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
+  });
+
+  test("lists passkeys, renames one and removes another", async ({ page }) => {
+    const api = await mockApi(page, {
+      user: ada,
+      passkeys: true,
+      passkeyList: samplePasskeys(),
+    });
+    await page.goto("/account");
+    const list = page.getByRole("list", { name: "Passkeys" });
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    await expect(list.getByRole("listitem").first()).toContainText("iCloud Keychain");
+    await expect(list.getByRole("listitem").first()).toContainText("Synced");
+    await expect(list.getByRole("listitem").first()).toContainText("Last used today");
+    await expect(list.getByRole("listitem").nth(1)).toContainText("This device only");
+    await expect(list.getByRole("listitem").nth(1)).toContainText("Never used");
+
+    await page.getByRole("button", { name: "Rename iCloud Keychain" }).click();
+    const field = page.getByLabel("Passkey name");
+    await expect(field).toBeFocused();
+    await field.fill("Ada's iPhone");
+    await field.press("Enter");
+    await expect(list.getByRole("listitem").first()).toContainText("Ada's iPhone");
+    await expect(page.getByRole("button", { name: "Rename Ada's iPhone" })).toBeFocused();
+    expect(api.requests.find((r) => r.path === "/api/auth/passkey/rename")?.body).toEqual({
+      id: "pk1",
+      name: "Ada's iPhone",
+    });
+
+    await page.getByRole("button", { name: "Remove YubiKey 5 NFC" }).click();
+    const dialog = page.getByRole("dialog", { name: "Remove “YubiKey 5 NFC”?" });
+    await expect(dialog).toBeVisible();
+    await page
+      .locator("wa-dialog[open] .dd-dialog-actions")
+      .getByRole("button", { name: "Remove" })
+      .click();
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(page.getByText("Removed “YubiKey 5 NFC”.")).toBeVisible();
+    expect(api.requests.find((r) => r.path === "/api/auth/passkey/delete")?.body).toEqual({
+      id: "pk2",
+    });
+  });
+
+  test("an old session confirms by email code before adding a passkey", async ({ page }) => {
+    const api = await mockApi(page, { user: ada, passkeys: true, fresh: false });
+    await page.goto("/account");
+    await expect(page.getByText("No passkeys yet.")).toBeVisible();
+    await page.getByRole("button", { name: "Add a passkey" }).click();
+    await expect(page.getByText("For your security, confirm it's you.")).toBeVisible();
+    await page.getByRole("button", { name: "Email me a code" }).click();
+    await expect(page.getByText("We sent a 6-digit code to")).toBeVisible();
+    expect(api.requests.find((r) => r.path === "/api/auth/sign-in/magic-link")?.body).toMatchObject(
+      { email: "ada@example.com" },
+    );
+    await page.getByLabel("6-digit code").fill("419237");
+    await expect(page.getByText("Confirmed. You can add a passkey now.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add a passkey" })).toBeFocused();
   });
 
   test("sign out everywhere asks first", async ({ page }) => {

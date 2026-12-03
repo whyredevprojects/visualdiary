@@ -13,10 +13,7 @@ export interface PublicConfig {
   turnstileSiteKey: string | null;
   /** Google sign-in configured on the Worker. */
   google: boolean;
-  /**
-   * Passkeys enabled. Not in 16.8 yet (M8); a Worker that doesn't send it
-   * means "off".
-   */
+  /** Passkeys enabled (M8); a Worker that doesn't send it means "off". */
   passkeys: boolean;
   /** The app `return_to` resolved to (the home app when invalid). */
   app: { id: string; name: string; accent: string; accentText: string };
@@ -61,6 +58,26 @@ export interface VerifyCodeInput {
   name?: string | undefined;
 }
 
+/** A passkey on the account page (GET /api/auth/passkey/list). */
+export interface PasskeyView {
+  id: string;
+  name: string;
+  /** Milliseconds since the epoch. */
+  createdAt: number;
+  lastUsedAt: number | null;
+  /** Synced through a password manager; else bound to one device. */
+  synced: boolean;
+  credentialId: string;
+  userHandle: string | null;
+}
+
+export interface PasskeyList {
+  passkeys: PasskeyView[];
+  /** False when adding one first needs an email code (session older than a day). */
+  fresh: boolean;
+  rpId: string | null;
+}
+
 export interface AccountsClient {
   config(returnTo: string | null): Promise<PublicConfig>;
   sendSignInEmail(input: SendEmailInput): Promise<void>;
@@ -73,6 +90,17 @@ export interface AccountsClient {
   updateName(name: string): Promise<SessionUser>;
   /** Google: returns the URL to send the browser to. */
   googleSignIn(input: { returnTo: string }): Promise<{ url: string }>;
+  /** Options for navigator.credentials.get (sets the challenge cookie). */
+  passkeyAuthenticationOptions(): Promise<unknown>;
+  /** Signs in with an assertion; the page then goes through /api/continue. */
+  passkeySignIn(response: unknown): Promise<{ email: string }>;
+  /** Options for navigator.credentials.create; 403 SESSION_NOT_FRESH when the session is old. */
+  passkeyRegistrationOptions(): Promise<unknown>;
+  passkeyRegister(response: unknown): Promise<PasskeyView>;
+  passkeys(): Promise<PasskeyList>;
+  renamePasskey(id: string, name: string): Promise<PasskeyView>;
+  /** Returns what the Signal API needs to tell the password manager. */
+  deletePasskey(id: string): Promise<{ credentialId: string; userHandle: string | null }>;
 }
 
 /** The Worker's endpoints (plan 16.8). */
@@ -90,6 +118,13 @@ export const ENDPOINTS = {
   updateUser: "/api/auth/update-user",
   /** M6: only routed when Google is configured. */
   social: "/api/auth/sign-in/social",
+  passkeyAuthOptions: "/api/auth/passkey/generate-authenticate-options",
+  passkeySignIn: "/api/auth/passkey/sign-in",
+  passkeyRegisterOptions: "/api/auth/passkey/generate-register-options",
+  passkeyRegister: "/api/auth/passkey/verify-registration",
+  passkeys: "/api/auth/passkey/list",
+  passkeyRename: "/api/auth/passkey/rename",
+  passkeyDelete: "/api/auth/passkey/delete",
 } as const;
 
 export const TURNSTILE_HEADER = "X-Turnstile-Token";
@@ -208,5 +243,48 @@ export const httpClient: AccountsClient = {
     );
     if (!body?.url) throw new ApiError(500, null, "Google sign-in isn't available right now.");
     return { url: body.url };
+  },
+
+  passkeyAuthenticationOptions() {
+    return request<unknown>(ENDPOINTS.passkeyAuthOptions);
+  },
+
+  async passkeySignIn(response) {
+    const body = await request<{ email?: string }>(ENDPOINTS.passkeySignIn, post({ response }));
+    return { email: body?.email ?? "" };
+  },
+
+  passkeyRegistrationOptions() {
+    return request<unknown>(ENDPOINTS.passkeyRegisterOptions);
+  },
+
+  async passkeyRegister(response) {
+    const body = await request<{ passkey?: PasskeyView }>(
+      ENDPOINTS.passkeyRegister,
+      post({ response }),
+    );
+    if (!body?.passkey) throw new ApiError(500, null, "Couldn't save the passkey. Try again.");
+    return body.passkey;
+  },
+
+  passkeys() {
+    return request<PasskeyList>(ENDPOINTS.passkeys);
+  },
+
+  async renamePasskey(id, name) {
+    const body = await request<{ passkey?: PasskeyView }>(
+      ENDPOINTS.passkeyRename,
+      post({ id, name }),
+    );
+    if (!body?.passkey) throw new ApiError(500, null, "Couldn't rename the passkey. Try again.");
+    return body.passkey;
+  },
+
+  async deletePasskey(id) {
+    const body = await request<{ credentialId?: string; userHandle?: string | null }>(
+      ENDPOINTS.passkeyDelete,
+      post({ id }),
+    );
+    return { credentialId: body?.credentialId ?? "", userHandle: body?.userHandle ?? null };
   },
 };

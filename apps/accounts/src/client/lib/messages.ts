@@ -5,6 +5,7 @@
  * has an account.
  */
 import { ApiError } from "../api";
+import type { PasskeyFailure } from "./passkeys";
 
 export const OFFLINE = "You're offline. Reconnect and try again.";
 export const RATE_LIMITED = "Too many attempts from your network. Wait a minute and try again.";
@@ -108,5 +109,65 @@ export function loginErrorNotice(code: string | null): Problem | null {
       };
     default:
       return { message: "That sign-in didn't work. Try again.", tone: "danger" };
+  }
+}
+
+/** "Sign in with a passkey" (design 3.1, 3.5). Null: say nothing. */
+export function passkeySignInProblem(kind: PasskeyFailure): Problem | null {
+  switch (kind) {
+    case "aborted":
+      return null;
+    case "cancelled":
+      // Cancelled and "no passkey here" look the same to the page, by design.
+      return { message: "No passkey was used. You can sign in with email instead.", tone: "info" };
+    case "unsupported":
+      return {
+        message: "This browser can't use passkeys. Sign in with email instead.",
+        tone: "info",
+      };
+    case "not_found":
+      return {
+        message:
+          "That passkey isn't linked to an account any more. Sign in with email instead, then add a new one.",
+        tone: "info",
+      };
+    case "domain_restricted":
+      return { message: DOMAIN_RESTRICTED, tone: "danger" };
+    case "offline":
+      return { message: OFFLINE, tone: "danger" };
+    case "rate_limited":
+      return { message: RATE_LIMITED, tone: "danger" };
+    default:
+      return {
+        message: "Couldn't sign you in with that passkey. Try again, or use email.",
+        tone: "danger",
+      };
+  }
+}
+
+/** "Add a passkey" (design 3.4, 3.7). Null: say nothing. */
+export function addPasskeyProblem(kind: PasskeyFailure): Problem | null {
+  switch (kind) {
+    case "aborted":
+      return null;
+    case "cancelled":
+      return { message: "No passkey was added.", tone: "info" };
+    case "exists":
+      return {
+        message: "This device or password manager already has a passkey for your account.",
+        tone: "info",
+      };
+    case "unsupported":
+      return { message: "This browser can't make passkeys.", tone: "info" };
+    case "not_fresh":
+      return { message: "For your security, confirm it's you first.", tone: "info" };
+    case "offline":
+      return { message: OFFLINE, tone: "danger" };
+    case "rate_limited":
+      return { message: RATE_LIMITED, tone: "danger" };
+    case "signed_out":
+      return { message: "Your session ended. Sign in again to add a passkey.", tone: "danger" };
+    default:
+      return { message: "Couldn't add the passkey. Try again.", tone: "danger" };
   }
 }

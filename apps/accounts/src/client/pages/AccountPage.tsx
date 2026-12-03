@@ -1,6 +1,6 @@
 /**
  * /account: the signed-in page on the login origin (design 3.6). Name, the
- * sign-in methods (email now; Google and passkeys behind their flags), sign
+ * sign-in methods (email; Google and passkeys behind their flags), sign
  * out and sign out everywhere, appearance, and where each tool's data lives.
  */
 import "@awesome.me/webawesome/dist/components/dialog/dialog.js";
@@ -13,6 +13,7 @@ import { homeHref, PageLayout } from "../components/layout";
 import { Button, FieldMessage, Icon, Tag, TextField } from "../components/ui";
 import { useClient, useConfig, useDocumentTitle, useSession } from "../hooks";
 import { forgetEmail, isDevOrigin, loginPath } from "../lib/destination";
+import { PasskeysSection } from "./PasskeysSection";
 
 const TOOLS = APPS.filter((app) => app.id !== "home");
 
@@ -129,20 +130,8 @@ function Account({ user, onUser }: { user: SessionUser; onUser: (user: SessionUs
                 </div>
               </li>
             ) : null}
-            {flags?.passkeys ? (
-              <li className="dd-method" data-method="passkeys">
-                <Icon name="key" />
-                <div className="dd-method-body">
-                  <span className="dd-method-title">Passkeys</span>
-                  {/* The passkey list (design 3.7) arrives with M8. */}
-                  <span className="dd-method-detail">
-                    No passkeys yet. A passkey signs you in with your fingerprint, face or screen
-                    lock, without waiting for an email.
-                  </span>
-                </div>
-              </li>
-            ) : null}
           </ul>
+          {flags?.passkeys ? <PasskeysSection user={user} /> : null}
         </Section>
 
         <SessionsSection />

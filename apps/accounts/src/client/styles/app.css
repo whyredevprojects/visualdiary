@@ -392,7 +392,8 @@ a:hover {
   color: var(--dd-ink-2);
 }
 
-.dd-error:empty {
+.dd-error:empty,
+.dd-note:empty {
   display: none;
 }
 
@@ -1047,6 +1048,128 @@ a:hover {
   color: var(--dd-ink-3);
 }
 
+/* Passkeys: the post-sign-in offer and the account page list (design 3.4, 3.7). */
+.dd-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--dd-space-2);
+  margin: 0;
+  padding: var(--dd-space-3);
+  border-radius: var(--dd-radius-s);
+  background: var(--dd-ok-wash);
+  font-weight: 600;
+}
+
+.dd-confirm wa-icon,
+.dd-passkeys-status[data-tone="ok"] wa-icon {
+  color: var(--dd-ok);
+}
+
+.dd-passkeys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-3);
+  padding-block-start: var(--dd-space-4);
+  border-block-start: 1px solid var(--dd-line);
+}
+
+.dd-passkeys-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dd-space-3);
+}
+
+.dd-passkeys-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--dd-ink-2);
+}
+
+.dd-passkey {
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  border-radius: var(--dd-radius-s);
+  /* The highlight's wash reaches past the row without moving it. */
+  box-shadow: 0 0 0 var(--dd-space-2) transparent;
+  transition:
+    background-color 600ms ease-out,
+    box-shadow 600ms ease-out;
+}
+
+.dd-passkey[data-new] {
+  background: var(--dd-ok-wash);
+  box-shadow: 0 0 0 var(--dd-space-2) var(--dd-ok-wash);
+  transition: none;
+}
+
+.dd-passkey > wa-icon {
+  margin-block-start: 0;
+}
+
+.dd-passkey-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--dd-space-2);
+  overflow-wrap: anywhere;
+}
+
+.dd-method-actions {
+  display: flex;
+  gap: var(--dd-space-1);
+}
+
+.dd-btn--plain-danger {
+  color: var(--dd-danger);
+}
+
+.dd-passkey-rename {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-2);
+}
+
+.dd-row--compact > .dd-btn {
+  flex: 0 0 auto;
+}
+
+.dd-reauth {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-3);
+  padding: var(--dd-space-4);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-s);
+}
+
+.dd-reauth-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dd-reauth-title:focus {
+  outline: none;
+}
+
+@media (max-width: 479px) {
+  .dd-passkey {
+    grid-template-columns: 20px 1fr;
+    align-items: start;
+  }
+  .dd-passkey > wa-icon {
+    margin-block-start: 2px;
+  }
+  .dd-passkey .dd-method-actions {
+    grid-column: 2;
+    margin-inline-start: -4px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dd-swap {
     animation-duration: 120ms;
@@ -1061,6 +1184,9 @@ a:hover {
   }
   .dd-btn:active {
     transform: none;
+  }
+  .dd-passkey {
+    transition: none;
   }
 }
 

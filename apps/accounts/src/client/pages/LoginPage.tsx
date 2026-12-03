@@ -42,8 +42,22 @@ import {
   resolveDestination,
   secondsLeft,
 } from "../lib/destination";
-import { codeProblem, loginErrorNotice, type Problem, sendEmailProblem } from "../lib/messages";
+import {
+  codeProblem,
+  loginErrorNotice,
+  type Problem,
+  passkeySignInProblem,
+  sendEmailProblem,
+} from "../lib/messages";
 import { lastMethod, rememberMethod } from "../lib/methods";
+import {
+  autofillAvailable,
+  cancelPasskeyCeremony,
+  PasskeyError,
+  passkeysSupported,
+  signalUnknownPasskey,
+  signInWithPasskey,
+} from "../lib/passkeys";
 import { useTurnstile } from "../useTurnstile";
 
 /** Seconds between sends (design 3.2). */
@@ -77,11 +91,14 @@ export function LoginPage() {
   const app = destination.app;
   useDocumentTitle(sent ? "Check your inbox" : signup ? "Create your account" : "Sign in");
 
-  /** Signed in: on to the handoff (or the local page that sent us here). */
-  function finish() {
+  /**
+   * Signed in: on to the handoff (or the local page that sent us here).
+   * After an email sign-in the handoff may offer a passkey (design 3.4).
+   */
+  function finish(how: "email" | "passkey" | "session" = "session") {
     forgetPending();
     if (next) navigate(next, { replace: true });
-    else navigate(handoffPath(destination.url), { replace: true });
+    else navigate(handoffPath(destination.url, { afterEmail: how === "email" }), { replace: true });
   }
 
   // Already signed in? Then there is nothing to do here (design 2, routes).
@@ -159,7 +176,7 @@ export function LoginPage() {
             captcha={captcha}
             onResend={() => send(sent)}
             onChange={() => setSent(null)}
-            onSignedIn={finish}
+            onSignedIn={() => finish("email")}
           />
         ) : (
           <EmailStep
@@ -174,6 +191,7 @@ export function LoginPage() {
             captcha={captcha}
             returnTo={destination.url}
             defaultEmail={readPending()?.email ?? lastEmail()}
+            onPasskeySignedIn={() => finish("passkey")}
             onSend={async (to) => {
               const problem = await send(to);
               if (!problem) setSent(to);
@@ -185,6 +203,9 @@ export function LoginPage() {
     </AuthLayout>
   );
 }
+
+/** Failures after which autofill isn't offered again on this visit. */
+const STOP_AUTOFILL = new Set(["aborted", "unsupported", "offline", "rate_limited"]);
 
 function EmailStep({
   titleId,
@@ -199,6 +220,7 @@ function EmailStep({
   returnTo,
   defaultEmail,
   onSend,
+  onPasskeySignedIn,
 }: {
   titleId: string;
   titleRef: React.Ref<HTMLHeadingElement>;
@@ -212,6 +234,7 @@ function EmailStep({
   returnTo: string;
   defaultEmail: string;
   onSend: (to: Sent) => Promise<Problem | null>;
+  onPasskeySignedIn: () => void;
 }) {
   const client = useClient();
   const [email, setEmail] = useState(defaultEmail);
@@ -220,13 +243,88 @@ function EmailStep({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [passkeyNote, setPasskeyNote] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyProblem, setPasskeyProblem] = useState<Problem | null>(null);
   const inFlight = useRef(false);
+  /** Bumped to drop the autofill request in flight (a newer one, or leaving). */
+  const autofillRun = useRef(0);
   const last = lastMethod();
 
   const showGoogle = config?.google === true;
-  const showPasskey =
-    config?.passkeys === true && typeof window !== "undefined" && "PublicKeyCredential" in window;
+  const showPasskey = config?.passkeys === true && passkeysSupported();
+
+  function passkeyFailed(error: unknown, autofill: boolean): void {
+    const kind = error instanceof PasskeyError ? error.kind : "failed";
+    if (error instanceof PasskeyError && error.unknown) {
+      void signalUnknownPasskey(error.unknown.rpId, error.unknown.credentialId);
+    }
+    // An autofill request that simply ends (the field lost focus, the list
+    // was dismissed) isn't news; only a failed attempt is.
+    if (autofill && (kind === "cancelled" || kind === "unsupported")) return;
+    const problem = passkeySignInProblem(kind);
+    if (problem) setPasskeyProblem(problem);
+  }
+
+  function passkeySignedIn(): void {
+    rememberMethod("passkey");
+    onPasskeySignedIn();
+  }
+
+  /**
+   * Passkey autofill (conditional mediation): the browser offers passkeys in
+   * the email field's suggestions; picking one signs in. Restarted after
+   * every attempt, since a request answers once.
+   */
+  function startAutofill(): void {
+    const run = ++autofillRun.current;
+    const current = () => run === autofillRun.current;
+    void (async () => {
+      if (!(await autofillAvailable()) || !current()) return;
+      try {
+        await signInWithPasskey(client, { autofill: true, current });
+        passkeySignedIn();
+      } catch (error) {
+        if (!current()) return;
+        const kind = error instanceof PasskeyError ? error.kind : "failed";
+        passkeyFailed(error, true);
+        // A request answers once, so offer passkeys again after an attempt,
+        // with a pause so a failing server isn't asked in a loop. Not when
+        // the server is unreachable or throttling: the button still works.
+        if (STOP_AUTOFILL.has(kind)) return;
+        window.setTimeout(() => {
+          if (current()) startAutofill();
+        }, 1000);
+      }
+    })();
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: starts once passkeys are known to be on.
+  useEffect(() => {
+    if (!showPasskey) return;
+    startAutofill();
+    return () => {
+      autofillRun.current++;
+      cancelPasskeyCeremony();
+    };
+  }, [showPasskey]);
+
+  /** The explicit path: the browser's own passkey sheet (other devices, QR). */
+  async function passkeySignIn() {
+    if (passkeyBusy) return;
+    // Takes over from the autofill request (only one ceremony at a time).
+    autofillRun.current++;
+    setPasskeyProblem(null);
+    setProblem(null);
+    setPasskeyBusy(true);
+    try {
+      await signInWithPasskey(client);
+      passkeySignedIn();
+    } catch (error) {
+      setPasskeyBusy(false);
+      passkeyFailed(error, false);
+      startAutofill();
+    }
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -295,7 +393,9 @@ function EmailStep({
           name="email"
           type="email"
           inputMode="email"
-          autoComplete="username webauthn"
+          // "webauthn" last: the browser offers passkeys in this field's
+          // suggestions (passkey autofill, started on load).
+          autoComplete="email webauthn"
           autoCapitalize="none"
           spellCheck={false}
           required
@@ -353,17 +453,20 @@ function EmailStep({
                 variant="outlined"
                 className="dd-btn--provider"
                 icon={<Icon name="key" />}
-                // Passkeys arrive with M8; until then the flag stays off.
-                onClick={() => setPasskeyNote(true)}
+                loading={passkeyBusy}
+                loadingLabel="Waiting for your passkey…"
+                onClick={() => void passkeySignIn()}
               >
-                Use a passkey
+                Sign in with a passkey
                 {last === "passkey" ? <Tag brass>Last used</Tag> : null}
               </Button>
-              {passkeyNote ? (
-                <p className="dd-small" role="status">
-                  No passkey was used. You can sign in with email instead.
-                </p>
-              ) : null}
+              {/* Notes ("No passkey was used…") are quiet; failures are alerts. */}
+              <p className="dd-small dd-note" role="status">
+                {passkeyProblem?.tone === "info" ? passkeyProblem.message : null}
+              </p>
+              <FieldMessage
+                message={passkeyProblem?.tone === "danger" ? passkeyProblem.message : null}
+              />
             </>
           ) : null}
         </div>

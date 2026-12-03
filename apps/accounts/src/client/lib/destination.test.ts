@@ -62,6 +62,10 @@ describe("paths", () => {
     expect(handoffPath("https://deskdrawer.work/")).toBe(
       "/continue?return_to=https%3A%2F%2Fdeskdrawer.work%2F",
     );
+    // After an email sign-in the hand-off may offer a passkey (design 3.4).
+    expect(handoffPath("https://deskdrawer.work/", { afterEmail: true })).toBe(
+      "/continue?return_to=https%3A%2F%2Fdeskdrawer.work%2F&after=email",
+    );
     expect(loginPath({ next: "/account", notice: "session-ended" })).toBe(
       "/login?next=%2Faccount&notice=session-ended",
     );

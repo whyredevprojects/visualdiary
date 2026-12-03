@@ -40,9 +40,13 @@ export function localNext(value: string | null): string | null {
   return value && LOCAL_PAGES.has(value) ? value : null;
 }
 
-/** The SPA's handoff page for a destination. */
-export function handoffPath(returnTo: string): string {
-  return `/continue?return_to=${encodeURIComponent(returnTo)}`;
+/**
+ * The SPA's handoff page for a destination. `afterEmail`: the person just
+ * signed in by email, so the handoff may offer a passkey (design 3.4).
+ */
+export function handoffPath(returnTo: string, { afterEmail = false } = {}): string {
+  const path = `/continue?return_to=${encodeURIComponent(returnTo)}`;
+  return afterEmail ? `${path}&after=email` : path;
 }
 
 export function loginPath(

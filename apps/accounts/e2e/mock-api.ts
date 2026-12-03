@@ -25,6 +25,46 @@ export interface MockOptions {
   holdSession?: boolean;
   /** Hold /api/continue (the handoff stays on screen) until released. */
   holdContinue?: boolean;
+  /** The account's passkeys (GET /api/auth/passkey/list). */
+  passkeyList?: MockPasskey[];
+  /** False: adding a passkey first needs an email code. */
+  fresh?: boolean;
+}
+
+export interface MockPasskey {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  synced: boolean;
+  credentialId: string;
+  userHandle: string | null;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Two passkeys as the account page would list them. */
+export function samplePasskeys(now: number = Date.now()): MockPasskey[] {
+  return [
+    {
+      id: "pk1",
+      name: "iCloud Keychain",
+      createdAt: now - 40 * DAY,
+      lastUsedAt: now - 2 * 60 * 60 * 1000,
+      synced: true,
+      credentialId: "Y3JlZC0x",
+      userHandle: "aGFuZGxlLTE",
+    },
+    {
+      id: "pk2",
+      name: "YubiKey 5 NFC",
+      createdAt: now - 12 * DAY,
+      lastUsedAt: null,
+      synced: false,
+      credentialId: "Y3JlZC0y",
+      userHandle: "aGFuZGxlLTI",
+    },
+  ];
 }
 
 export interface MockApi {
@@ -67,6 +107,9 @@ function error(route: Route, [status, code, message]: [number, string, string]) 
 export async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> {
   let user = options.user ?? null;
   let continued: string | null = null;
+  let passkeys = [...(options.passkeyList ?? [])];
+  // A sign-in code starts a fresh session.
+  let fresh = options.fresh ?? true;
   const requests: MockApi["requests"] = [];
 
   await page.route("**/api/**", async (route) => {
@@ -99,7 +142,8 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Mo
         return json(route, { status: true });
       case "/api/auth/sign-in/email-otp":
         if (b.otp === (options.code ?? "419237")) {
-          user = { id: "u1", email: String(b.email), name: "" };
+          user = { id: "u1", email: String(b.email), name: user?.name ?? "" };
+          fresh = true;
           return json(route, { email: b.email });
         }
         return error(route, [400, "INVALID_OTP", "Invalid OTP"]);
@@ -122,6 +166,40 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Mo
         if (!user) return error(route, [401, "unauthorized", "Please sign in"]);
         user = { ...user, name: String(b.name) };
         return json(route, { user });
+      case "/api/auth/passkey/generate-authenticate-options":
+        return json(route, {
+          challenge: "bW9jay1jaGFsbGVuZ2U",
+          rpId: "localhost",
+          allowCredentials: [],
+          userVerification: "required",
+          timeout: 300000,
+        });
+      case "/api/auth/passkey/list":
+        if (!user) return error(route, [401, "unauthorized", "Please sign in"]);
+        return json(route, { passkeys, fresh, rpId: "localhost" });
+      case "/api/auth/passkey/generate-register-options":
+        if (!user) return error(route, [401, "unauthorized", "Please sign in"]);
+        if (!fresh) {
+          return error(route, [403, "SESSION_NOT_FRESH", "Session is not fresh"]);
+        }
+        return error(route, [500, "internal", "Not mocked"]);
+      case "/api/auth/passkey/rename": {
+        const found = passkeys.find((p) => p.id === b.id);
+        if (!user || !found) return error(route, [404, "not_found", "Not found"]);
+        const renamed = { ...found, name: String(b.name) };
+        passkeys = passkeys.map((p) => (p.id === found.id ? renamed : p));
+        return json(route, { passkey: renamed });
+      }
+      case "/api/auth/passkey/delete": {
+        const found = passkeys.find((p) => p.id === b.id);
+        if (!user || !found) return error(route, [404, "not_found", "Not found"]);
+        passkeys = passkeys.filter((p) => p.id !== found.id);
+        return json(route, {
+          ok: true,
+          credentialId: found.credentialId,
+          userHandle: found.userHandle,
+        });
+      }
       case "/api/continue":
         continued = url.searchParams.get("return_to");
         if (options.holdContinue) return; // never answered: the page stays put

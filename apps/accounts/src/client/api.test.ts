@@ -128,6 +128,80 @@ describe("httpClient (plan 16.8)", () => {
   });
 });
 
+describe("httpClient passkeys", () => {
+  it("fetches options and signs in without a token in sight", async () => {
+    const calls = stubFetch((call) =>
+      call.url === ENDPOINTS.passkeyAuthOptions
+        ? json({ challenge: "c", rpId: "localhost" })
+        : json({ email: "ada@example.com" }),
+    );
+    await expect(httpClient.passkeyAuthenticationOptions()).resolves.toMatchObject({
+      challenge: "c",
+    });
+    await expect(httpClient.passkeySignIn({ id: "x" })).resolves.toEqual({
+      email: "ada@example.com",
+    });
+    expect(calls[0]?.init.method).toBeUndefined();
+    expect(calls[1]?.url).toBe("/api/auth/passkey/sign-in");
+    expect(bodyOf(calls[1] as Call)).toEqual({ response: { id: "x" } });
+    expect(calls[1]?.init.credentials).toBe("same-origin");
+  });
+
+  it("surfaces the sign-in failure codes", async () => {
+    stubFetch(() => json({ error: { code: "PASSKEY_NOT_FOUND", message: "x" } }, 400));
+    await expect(httpClient.passkeySignIn({})).rejects.toMatchObject({
+      status: 400,
+      code: "PASSKEY_NOT_FOUND",
+    });
+  });
+
+  it("registers, lists, renames and deletes", async () => {
+    const view = {
+      id: "p1",
+      name: "Chrome on macOS",
+      createdAt: 1,
+      lastUsedAt: null,
+      synced: true,
+      credentialId: "c1",
+      userHandle: "h1",
+    };
+    const calls = stubFetch((call) => {
+      switch (call.url) {
+        case ENDPOINTS.passkeys:
+          return json({ passkeys: [view], fresh: true, rpId: "localhost" });
+        case ENDPOINTS.passkeyDelete:
+          return json({ ok: true, credentialId: "c1", userHandle: "h1" });
+        case ENDPOINTS.passkeyRename:
+          return json({ passkey: { ...view, name: "Work" } });
+        default:
+          return json({ passkey: view });
+      }
+    });
+    await expect(httpClient.passkeyRegister({ id: "c1" })).resolves.toEqual(view);
+    await expect(httpClient.passkeys()).resolves.toMatchObject({ fresh: true, rpId: "localhost" });
+    await expect(httpClient.renamePasskey("p1", "Work")).resolves.toMatchObject({ name: "Work" });
+    await expect(httpClient.deletePasskey("p1")).resolves.toEqual({
+      credentialId: "c1",
+      userHandle: "h1",
+    });
+    expect(calls.map((c) => c.url)).toEqual([
+      "/api/auth/passkey/verify-registration",
+      "/api/auth/passkey/list",
+      "/api/auth/passkey/rename",
+      "/api/auth/passkey/delete",
+    ]);
+    expect(bodyOf(calls[2] as Call)).toEqual({ id: "p1", name: "Work" });
+  });
+
+  it("calls an old session not fresh", async () => {
+    stubFetch(() => json({ code: "SESSION_NOT_FRESH", message: "Session is not fresh" }, 403));
+    await expect(httpClient.passkeyRegistrationOptions()).rejects.toMatchObject({
+      status: 403,
+      code: "SESSION_NOT_FRESH",
+    });
+  });
+});
+
 describe("errorFrom", () => {
   it("accepts better-auth's bare { code, message }", () => {
     expect(errorFrom(403, { code: "TOO_MANY_ATTEMPTS", message: "x" })).toMatchObject({

@@ -50,6 +50,14 @@ export function Privacy({ boot }: { boot: BootData | null }) {
             Turnstile may check that a person is asking, without a puzzle.
           </li>
           <li>Resend delivers the sign-in emails. It sees your address and the email's text.</li>
+          <li>
+            Google, only if you choose Sign in with Google or connect it on your account page.
+            Google tells us your Google account's ID, its email address, whether Google has verified
+            that address, and your name. We keep the ID and the address so that Google can sign you
+            in next time; we don't keep Google's access tokens or your photo, and we don't ask
+            Google for anything else. Disconnecting Google on your account page deletes what we
+            kept.
+          </li>
         </ul>
         <p>Nothing is sold or shared with anyone else.</p>
 

@@ -192,6 +192,50 @@ email sign-in.
   to every `deskdrawer.work` host. It is signed and only the login origin
   reads it.
 
+## Sign in with Google
+
+Google (milestone M6; plan 3.3, 16.10, 17.1) is on only when the accounts
+Worker has both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (secrets).
+Otherwise the button isn't shown, `/api/config` says `google: false` and
+every Google route is 404. Apps need nothing: a Google sign-in ends in the
+same session cookie and the same `/api/continue` hand-off.
+
+- **Code.** `src/server/google.ts` configures better-auth's Google
+  provider (scopes `openid email profile`, Google's account chooser every
+  time, the profile from Google's userinfo endpoint); `src/central/google.ts`
+  has the routes. The only redirect URI is
+  `${BETTER_AUTH_URL}/api/auth/callback/google`.
+- **Flow.** `POST /api/auth/sign-in/social { returnTo }` (same-origin,
+  rate-limited) validates the destination and builds better-auth's
+  callback URLs from it, so only our own relative paths end up in
+  better-auth's server-side state row; the page never supplies a URL.
+  PKCE and state are better-auth's (state row plus a signed state cookie).
+  `GET /api/auth/callback/google` lets better-auth check the state,
+  exchange the code and sign in, then rewrites its redirect: success goes to
+  the SPA's handoff (`/continue?return_to=…&after=google`, which may offer
+  a passkey) with the destination validated against the registry again;
+  any failure goes to `/login?return_to=…&error=<code>`, where `<code>` is
+  one of `access_denied`, `email_not_verified`, `domain_restricted`,
+  `google_expired`, `google_in_use` or `google_failed`.
+- **Linking.** An existing account with the same address is linked only
+  when Google says the address is verified; Google is not a trusted
+  provider. An unverified address is refused the same way whether or not
+  it has an account (checked before the domain allowlist), so nothing is
+  revealed. New accounts take Google's name. `ALLOWED_EMAIL_DOMAINS`
+  applies as for email. Linking to an existing account emails it ("Google
+  sign-in was added…").
+- **Account page.** `GET /api/auth/google` (the linked account and its
+  address), `POST /api/auth/google/link` (needs a session under a day old,
+  like adding a passkey; may link a different verified address), and
+  `POST /api/auth/google/unlink` (always allowed: email sign-in remains).
+- **Stored.** One `accounts` row per linked Google account: Google's `sub`
+  and the address it reported (`accounts.email`, migration
+  `0004_google_accounts`, with a unique index on provider and account ID).
+  Access, refresh and ID tokens are never stored.
+- **Tests.** `GOOGLE_OAUTH_ORIGIN` points the provider at a fake Google,
+  and only when both it and `BETTER_AUTH_URL` are plain-http localhost
+  origins, so it can never apply to a deployed Worker.
+
 Local development: without `RESEND_API_KEY` on a plain-http origin, emails
 are printed to the console. With `DEV_MAILBOX=1` as well, the last email per
 address is served at `GET /api/auth/dev-mailbox?to=…` (used by the

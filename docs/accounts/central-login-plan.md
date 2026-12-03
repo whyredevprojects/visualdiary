@@ -36,8 +36,9 @@ milestone M0.
 6. **Google sign-in is switched on by configuration**: present when
    `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set on the accounts
    Worker, absent otherwise. One redirect URI.
-7. **No D1 schema change** for central login or Google. Passkeys will add
-   one table (their plan). A later, optional milestone moves the identity
+7. **No D1 schema change** for central login. Google (M6) adds one column
+   and one index to `accounts` (`0004_google_accounts`); passkeys add one
+   table (`0003_passkeys`). A later, optional milestone moves the identity
    tables into their own database.
 
 A new app then needs: an entry in the registry, a service binding, and
@@ -203,11 +204,15 @@ its cutover still works on the central confirm page.
   about the destination is in the email.
 - Email code: same browser, same page. After the code is accepted the page
   navigates to `/api/continue?return_to=…`.
-- Google: better-auth's `callbackURL` is the relative
-  `/api/continue?return_to=…`. better-auth keeps it in its own state row in
-  `verifications` (`auth-state:…`); Google only sees the opaque `state`.
-  better-auth never handles a cross-origin URL, so `trustedOrigins` on the
-  accounts Worker stays just its own origin.
+- Google: the page sends only `{ returnTo }`; the Worker validates it and
+  builds better-auth's `callbackURL` (`/continue?return_to=…&after=google`,
+  the SPA's handoff) and `errorCallbackURL` (`/login?return_to=…`) from the
+  validated value. better-auth keeps both in its own state row in
+  `verifications`; Google only sees the opaque `state`. On the way back the
+  Worker rewrites better-auth's redirect and validates the destination
+  against the registry again (16.10). better-auth never handles a
+  cross-origin URL, so `trustedOrigins` on the accounts Worker stays just
+  its own origin.
 - Exit: `/api/continue` is the only code that redirects off the login
   origin, and it validates every time.
 
@@ -308,19 +313,21 @@ S   GET /api/continue: session ok, return_to in registry -> 302 to it
 ### 3.3 Google (when configured)
 
 ```
-L   POST /api/auth/sign-in/social { provider: "google", callbackURL: "/api/continue?return_to=…",
-                                    errorCallbackURL: "/login?return_to=…" }
-S     state row auth-state:<state> (callbackURL, PKCE verifier) + signed state cookie
-S     200 { url: https://accounts.google.com/o/oauth2/v2/auth?…state… }
+L   POST /api/auth/sign-in/social { provider: "google", returnTo }     (same-origin, rate-limited)
+S     validate returnTo; callbackURL = /continue?return_to=…&after=google,
+S       errorCallbackURL = /login?return_to=…  (both built here, relative)
+S     state row (callbackURL, errorCallbackURL, PKCE verifier) + signed state cookie
+S     200 { url: https://accounts.google.com/o/oauth2/v2/auth?…state…&code_challenge=… }
 L   location = url
-G   user consents; 302 https://accounts.deskdrawer.work/api/auth/callback/google?code=…&state=…
-S     check state row + cookie, exchange code, verify ID token
-S     email_verified false -> refuse
-S     existing user with that email -> link an `accounts` row; else create the user
-S     Set-Cookie session; 302 /api/continue?return_to=…
-S   GET /api/continue -> 302 to the app
+G   user picks an account; 302 https://accounts.deskdrawer.work/api/auth/callback/google?code=…&state=…
+S     check state row + cookie, exchange code (PKCE), read Google's userinfo
+S     email_verified false -> refuse (email_not_verified), before anything else
+S     address outside ALLOWED_EMAIL_DOMAINS -> refuse (domain_restricted)
+S     existing user with that email -> link an `accounts` row; else create the user (Google's name)
+S     Set-Cookie session; 302 /continue?return_to=<validated again>&after=google
+L   handoff page: maybe the passkey offer, then /api/continue -> 302 to the app
+S   on any failure: 302 /login?return_to=<validated>&error=<code>
 ```
-
 ### 3.4 Sign-out
 
 ```
@@ -422,9 +429,9 @@ shared cookie. Mitigation is keeping XSS out: the apps already ship
   still checked against the request hostname.
 - OAuth: PKCE and state are better-auth's; state is stored server-side.
   Google is not added to `trustedProviders`, so linking to an existing
-  account needs Google's `email_verified`. A `databaseHooks.account.create`
-  hook blanks the stored access, refresh and ID tokens, since nothing uses
-  them. Scopes: `openid email profile`.
+  account needs Google's `email_verified`. `databaseHooks.account.create`
+  and `.update` blank the access, refresh and ID tokens, since nothing uses
+  them. Scopes: `openid email profile`. Details in 16.10.
 
 ## 6. Identity data ownership
 
@@ -917,18 +924,7 @@ Resend:
 - `mail.deskdrawer.work` verified (rename work). Turn off click tracking and
   open tracking for the domain.
 
-Google Cloud (M6 only):
-
-- APIs & Services → OAuth consent screen: external, app name, support email,
-  authorised domain `deskdrawer.work`, scopes `openid`, `email`, `profile`;
-  publish (these scopes need no verification review).
-- Credentials → Create OAuth client ID → Web application. Authorised
-  redirect URI: `https://accounts.deskdrawer.work/api/auth/callback/google`
-  (and `http://localhost:5176/api/auth/callback/google` on a separate dev
-  client). No JavaScript origins are needed for the redirect flow.
-- Put the client ID in `GOOGLE_CLIENT_ID` (wrangler var) and run
-  `wrangler secret put GOOGLE_CLIENT_SECRET` in `apps/accounts`. The button
-  appears on the next deploy; removing the secret removes it.
+Google Cloud (M6 only): the console steps are in section 17.1.
 
 ## 14. Passkeys
 
@@ -1242,6 +1238,60 @@ registry's `http://localhost:<devPort>` origins (16.7).
 - **Account page endpoints** (16.8): `update-user` and `revoke-sessions`
   joined the API at B's request. `email-otp` already accepted `name`.
 
+### 16.10 M6 notes (Sign in with Google)
+
+- **Switch.** `googleConfigured(env)`: both `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET` set and non-blank (both are secrets). Otherwise
+  the provider isn't registered, `/api/config` says `google: false`, and
+  every Google route below is 404. Code: `packages/accounts/src/server/google.ts`
+  (provider) and `src/central/google.ts` (routes).
+- **Routes** (login origin, under `/api/auth`):
+
+  | Request                                                    | Success                                                                                   | Errors                                                              |
+  | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+  | `POST /sign-in/social` `{ provider?: "google", returnTo }` | 200 `{ url }` (Google's consent page) + state cookie. Only `returnTo` is read.            | 404 (off, or another provider); 403 `forbidden` (cross-origin); 429 |
+  | `GET /callback/google?code&state` (Google's redirect)      | 302 `/continue?return_to=…&after=google` + session cookie                                 | 302 `/login?return_to=…&error=<code>`                               |
+  | `GET /google`                                              | 200 `{ account: { email, connectedAt } \| null, fresh }`                                  | 401                                                                 |
+  | `POST /google/link` (same-origin; session under a day old) | 200 `{ url }`; Google comes back to `/account?google=connected` or `?google_error=<code>` | 403 `SESSION_NOT_FRESH`; 409 `google_linked`; 401; 429              |
+  | `POST /google/unlink` (same-origin)                        | 200 `{ ok: true }`. Email sign-in always remains.                                         | 404 (none linked); 401                                              |
+
+  `<code>` is one of `access_denied` (cancelled on Google's page),
+  `email_not_verified`, `domain_restricted`, `google_expired` (state
+  missing, mismatched, replayed or started in another browser),
+  `google_in_use` (Connect: that Google account signs in to another
+  account) and `google_failed`. Nothing from Google's query string is
+  passed on.
+- **The destination.** Never sent to better-auth by the page: the Worker
+  validates `returnTo` and builds the callback URLs, which live only in
+  better-auth's server-side state row; better-auth's own `callbackURL`
+  parameter can't be supplied by a client. On the way back the Worker reads
+  only the path and `error` of better-auth's redirect and validates the
+  destination against the registry again before redirecting. A state
+  mismatch still lands on `/login` with the validated destination.
+- **Linking.** An existing account with the same address is linked only
+  when Google says `email_verified` (Google isn't a trusted provider). An
+  unverified address is refused the same way whether or not it has an
+  account, and before the domain check, so the answer reveals nothing.
+  New accounts take Google's name (trimmed, at most 80 characters; from the
+  address when Google has none). `ALLOWED_EMAIL_DOMAINS` applies to Google
+  sign-ins and sign-ups (better-auth's `validateUserInfo`, with a backstop
+  before the session is created). Connect on the account page may link a
+  different verified address (`allowDifferentEmails`); linking emails the
+  account ("Google sign-in was added…"), except for an account Google just
+  created.
+- **Stored.** One `accounts` row per linked Google account: `account_id`
+  is Google's `sub`, and the new `email` column holds the address Google
+  reported (refreshed at each Google sign-in, shown on the account page).
+  A unique index on (`provider_id`, `account_id`) keeps one Google identity
+  to one user. Tokens are never stored. The profile comes from Google's
+  userinfo endpoint with the access token.
+- **Tests.** `apps/accounts/test/api/google.test.ts` (workerd) answers the
+  Worker's calls to Google with `e2e/fake-google-core.ts`; the Playwright
+  suite runs the same fake as a server (`e2e/fake-google.ts`, port 5195)
+  that `.dev.vars.e2e` points the Worker at with `GOOGLE_OAUTH_ORIGIN`,
+  honoured only when both it and `BETTER_AUTH_URL` are plain-http
+  localhost.
+
 ## 17. Deploy checklist
 
 The manual steps from section 13, in the order the owner runs them for the
@@ -1280,7 +1330,7 @@ in step 1.
    - `pnpm exec wrangler secret put TURNSTILE_SECRET_KEY`, if step 3 set a
      site key.
    - `BETTER_AUTH_SECRET` is CI's; don't set it by hand.
-   - `GOOGLE_CLIENT_SECRET` only with M6.
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` only with M6 (17.1).
 6. **Deploy, accounts first.** Merge to `main`. CI's `deploy-accounts` job
    runs after `check` and `e2e` and before the product matrix, because every
    product's `ACCOUNTS` binding needs the `AccountsService` entrypoint to
@@ -1345,3 +1395,51 @@ the user can no longer manage from the new origin: delete push
 subscriptions created before the cutover (or tell users to turn
 notifications off on the old origin first), then tell users to
 re-enable reminders.
+
+### 17.1 Sign in with Google (M6)
+
+Optional: until both secrets exist, the Google button isn't shown and every
+Google route is 404 (16.10).
+
+1. **Migration first.** The identity migration `0004_google_accounts` (a
+   column and a unique index on `accounts`) must be applied to
+   `visualdiary` before the accounts Worker with Google is deployed. CI's
+   `deploy-accounts` applies the identity migrations first; by hand, run
+   `pnpm exec wrangler d1 migrations apply DB --remote` in `apps/accounts`,
+   then `pnpm --filter accounts run deploy`. It only adds a column and an
+   index, so the running version is unaffected.
+2. **Google Cloud project.** At `https://console.cloud.google.com/`,
+   create a project (say "Desk Drawer") or pick one.
+3. **OAuth consent screen** (Google Auth Platform → Branding, Audience and
+   Data access; older consoles: APIs & Services → OAuth consent screen).
+   User type **External**. App name **Desk Drawer**; user support email and
+   developer contact: an address you read. App home page
+   `https://deskdrawer.work`, privacy policy
+   `https://deskdrawer.work/privacy`. Authorised domain
+   **`deskdrawer.work`**. Scopes: only `openid`, `.../auth/userinfo.email`
+   and `.../auth/userinfo.profile` (non-sensitive, so no verification
+   review). No logo: a logo makes Google ask for brand verification.
+4. **OAuth client** (Clients, or Credentials → Create credentials → OAuth
+   client ID). Type **Web application**, name "accounts Worker".
+   Authorised redirect URI, exactly
+   `https://accounts.deskdrawer.work/api/auth/callback/google`. No
+   JavaScript origins: it's a redirect flow. For local development, make a
+   second client with `http://localhost:5176/api/auth/callback/google` and
+   put it in `apps/accounts/.dev.vars`; never add localhost to the
+   production client.
+5. **Secrets** on the accounts Worker, from the client's page, in
+   `apps/accounts`: `pnpm exec wrangler secret put GOOGLE_CLIENT_ID`, then
+   `pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET`. Secrets take effect
+   without a redeploy; `/api/config` then answers `google: true`.
+6. **Publish.** Audience → **Publish app** (status "In production").
+   While it is "Testing", only the listed test users can sign in.
+7. **Check.** On `https://accounts.deskdrawer.work/login`, "Sign in with
+   Google" opens Google's account chooser naming Desk Drawer, then returns
+   to the app you came from. The account page's Sign-in methods shows
+   "Connected as …" for Google, and Disconnect removes it. Connecting
+   Google to an existing account sends that account an email ("Google
+   sign-in was added to your Desk Drawer account").
+8. **Turning it off.** `pnpm exec wrangler secret delete GOOGLE_CLIENT_SECRET`
+   hides the button and 404s the routes; linked accounts stay, and work
+   again when the secret is back. To rotate the secret, add a new one in
+   Google Cloud, put it, then delete the old one there.

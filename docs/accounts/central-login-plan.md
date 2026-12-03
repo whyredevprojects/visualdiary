@@ -1158,3 +1158,40 @@ Changes from sections 2.1, 2.2, 2.4 and 10, all in `packages/accounts`:
 - Additive only: `./server`'s `requireUser`, `./client/vanilla` and
   `./client` stay until the last app is cut over (M4), so no app breaks in
   between.
+
+### 16.8 The login origin's HTTP API (M2, frozen for the login SPA)
+
+What the login pages in `apps/accounts/src/client` call. All on the
+accounts origin (`https://accounts.deskdrawer.work`, locally
+`http://localhost:5176`), same-origin `fetch`, JSON bodies. Every error is
+`{ "error": { "code": string, "message": string } }` (the Worker rewrites
+better-auth's own `{ code, message }` into this shape); `message` is
+written for people and safe to show. A 429 is always
+`{ code: "rate_limited" }`.
+
+| Request                                                                                                    | Success                                                                                                                                                                                                           | Errors (status, code)                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/config?return_to=<absolute URL>`                                                                 | 200 `{ turnstileSiteKey: string \| null, google: boolean, app: { id, name, accent, accentText }, returnTo: string }`                                                                                              | none. An invalid or missing `return_to` gives the home app and its URL.                                                                                                        |
+| `POST /api/auth/sign-in/magic-link` `{ email, name?, metadata: { returnTo } }`, header `X-Turnstile-Token` | 200 `{ status: true }`, the same whether or not the address has an account. Sends one email (link + code) branded for `returnTo`'s app.                                                                           | 400 `domain_restricted`; 400 `VALIDATION_ERROR` (bad email); 403 `captcha_failed`; 503 `captcha_unavailable`; 429                                                              |
+| `POST /api/auth/sign-in/email-otp` `{ email, otp }`                                                        | 200 `{ email }` + session cookie. Then `location.replace("/api/continue?return_to=" + encodeURIComponent(returnTo))`.                                                                                             | 400 `INVALID_OTP` (wrong, or used up); 400 `OTP_EXPIRED`; 403 `TOO_MANY_ATTEMPTS`; 400 `domain_restricted`; 429. `signInCodeErrorMessage()` in `./client/core` words these.    |
+| `POST /api/auth/confirm-link` `{ token }` (same-origin only)                                               | 200 `{ email, redirect }` + session cookie. `redirect` is the validated destination stored with the link (home if none). `location.replace(redirect)` unless `email` differs from the one this browser asked for. | 400 `INVALID_TOKEN` and other link codes, all with the message "This link has already been used or has expired."; 400 `domain_restricted`; 403 `forbidden` (cross-origin); 429 |
+| `GET /api/continue?return_to=<absolute URL>` (a navigation, not `fetch`)                                   | 302 to the validated destination when signed in; else 302 to `/login?return_to=…`.                                                                                                                                |                                                                                                                                                                                |
+| `GET /api/auth/session`                                                                                    | 200 `{ user: { id, email, name } \| null }`                                                                                                                                                                       |                                                                                                                                                                                |
+| `POST /api/auth/sign-out` (same-origin only)                                                               | 200 `{ ok: true }` + expiring cookies (suite-wide)                                                                                                                                                                | 403 `forbidden`                                                                                                                                                                |
+| `GET /api/auth/magic-link/verify?token=…`                                                                  | 302 to `/auth/confirm#token=…` (old-style links)                                                                                                                                                                  |                                                                                                                                                                                |
+| `GET /api/auth/dev-mailbox?to=<email>` (local and e2e only)                                                | 200 `{ to, subject, html, text }`, the last email to that address                                                                                                                                                 | 404 elsewhere, or no email                                                                                                                                                     |
+
+Pages the SPA serves: `/login?return_to=…[&mode=signup]` (with
+`mode=signup` it asks for a name and sends it as `name`) and
+`/auth/confirm#token=…` (the emailed link; strips the fragment with
+`takeLinkToken()`, requests nothing until **Sign in** is pressed). The
+login page keeps `{ email, next: returnTo }` with `rememberPendingSignIn()`
+for the confirm page; on the accounts origin `next` holds the absolute
+`returnTo`, so read it back from storage directly rather than through
+`readPendingSignIn()`'s `safeNext`. The Turnstile widget is shown only when
+`turnstileSiteKey` is non-null; its hostname is the accounts origin's.
+
+Local dev: `pnpm --filter accounts dev` serves on port 5176 with the
+login SPA and this API. Playwright (`.dev.vars.e2e`, `DEV_MAILBOX=1`)
+reads emails from the dev mailbox. Valid local destinations are the
+registry's `http://localhost:<devPort>` origins (16.7).

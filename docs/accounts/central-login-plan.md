@@ -1104,8 +1104,8 @@ driven by Playwright's Chromium:
 
 - RPC overhead on a deployed pair, and the cookie checks in Firefox and
   Safari: on the first deploy (M5), before any app is cut over.
-- The home app's dev port: `5172` in the registry is a placeholder until the
-  home app's Vite config says otherwise (a one-line change in `apps.ts`).
+- ~~The home app's dev port~~: settled in M4 as 5172 (dev server) and 5197
+  (Playwright); the registry lists both.
 
 ### 16.7 The contract as frozen in M1
 
@@ -1239,3 +1239,89 @@ registry's `http://localhost:<devPort>` origins (16.7).
   `/login` or `/auth/*`. Apps validating their own redirects don't accept it.
 - **Account page endpoints** (16.8): `update-user` and `revoke-sessions`
   joined the API at B's request. `email-otp` already accepted `name`.
+
+## 17. Deploy checklist
+
+The manual steps from section 13, in the order the owner runs them for the
+first deploy of central login (which ships with the domain rename, 16.1).
+Commands run from the repo root unless a directory is given; `wrangler`
+needs a login (`wrangler login`) or `CLOUDFLARE_API_TOKEN` with the scope
+in step 1.
+
+1. **Cloudflare API token** (the `CLOUDFLARE_API_TOKEN` secret of the
+   GitHub `production` environment). Template "Edit Cloudflare Workers",
+   plus **Account → D1 → Edit** and, with the zone resource including
+   `deskdrawer.work`, **Zone → DNS → Edit**. The accounts and home custom
+   domains (`accounts.deskdrawer.work`, `deskdrawer.work`,
+   `www.deskdrawer.work`) are created by their first deploys with it.
+   `CLOUDFLARE_ACCOUNT_ID` sits beside it.
+2. **Resend.** Add the domain `mail.deskdrawer.work` and create the DNS
+   records Resend lists for it (SPF and DKIM `TXT`, the bounce `MX`) in the
+   `deskdrawer.work` zone, DNS only (not proxied). Wait for "Verified". In
+   the domain's settings turn **click tracking off** and open tracking off
+   (5.4: a tracking CNAME under `deskdrawer.work` would receive the session
+   cookie, and tracking rewrites the sign-in link). Create an API key with
+   sending access limited to that domain.
+3. **Turnstile.** On the existing widget (site key
+   `0x4AAAAAAFw-N10SYlcMKbpl`), add the hostname `accounts.deskdrawer.work`,
+   or create a widget for it. Put its site key in `TURNSTILE_SITE_KEY` in
+   `apps/accounts/wrangler.jsonc` (a commit; empty means no Turnstile).
+   Keep the old app hostnames until step 9.
+4. **Review the zone.** Every host under `deskdrawer.work` that answers HTTP
+   must be one of the Workers; no third-party CNAMEs, nothing dangling
+   (5.4).
+5. **Secrets for the accounts Worker** (in `apps/accounts`). Before its
+   first deploy, `wrangler secret put` offers to create the `accounts`
+   Worker; accept.
+   - `pnpm exec wrangler secret put RESEND_API_KEY` (the key from step 2).
+     Sign-in emails fail until it is set.
+   - `pnpm exec wrangler secret put TURNSTILE_SECRET_KEY`, if step 3 set a
+     site key.
+   - `BETTER_AUTH_SECRET` is CI's; don't set it by hand.
+   - `GOOGLE_CLIENT_SECRET` only with M6.
+6. **Deploy, accounts first.** Merge to `main`. CI's `deploy-accounts` job
+   runs after `check` and `e2e` and before the product matrix, because every
+   product's `ACCOUNTS` binding needs the `AccountsService` entrypoint to
+   exist. It creates `BETTER_AUTH_SECRET` if missing and warns if
+   `RESEND_API_KEY` is. The matrix then deploys Sprint Diary
+   (and the identity migrations), Tidemark, Sandglass, Planning Poker and
+   home. Deploying by hand instead: `pnpm --filter accounts run deploy`
+   first, then each app's `deploy`.
+7. **Check** (13, step 2, and 16.6): `https://accounts.deskdrawer.work/login`
+   loads; an email arrives from `noreply@mail.deskdrawer.work` with a link
+   and a code; the link opens `/auth/confirm` and signs in; you land on the
+   app you came from, and the home page and a second app show you signed
+   in; signing out in one app signs you out of all. Then the open items in
+   16.6: RPC latency on the deployed pair, and the cookie in Firefox and
+   Safari.
+8. **Old-domain redirects.** If the old custom domains
+   (`sprintdiary.`, `tidemark.`, `sandglass.`, `poker.yehudardevelopment.com`)
+   are still attached to the Workers (Workers & Pages → each Worker →
+   Settings → Domains & Routes), remove them. Then, in the
+   `yehudardevelopment.com` zone, give each old host a proxied DNS record
+   (`AAAA` to `100::`) and one Single Redirect rule: when the hostname is
+   `<app>.yehudardevelopment.com`, 301 to
+   `https://<app>.deskdrawer.work` with the path, preserving the query
+   string. Browsers keep a `#token=…` fragment across the redirect, so a
+   sign-in link emailed just before the switch still reaches the central
+   confirm page.
+9. **Delete the old per-app secrets** after a few days of stable running
+   (13, step 6: they are what a rollback would need). CI never deletes
+   secrets. In each app directory, `pnpm exec wrangler secret delete <NAME>`:
+   - `apps/sprint-diary`: `BETTER_AUTH_SECRET`, `RESEND_API_KEY`,
+     `TURNSTILE_SECRET_KEY`
+   - `apps/tidemark`, `apps/sandglass`, `apps/planning-poker`:
+     `BETTER_AUTH_SECRET`, `RESEND_API_KEY`
+
+   Optionally drop the per-app sessions nobody can reach any more, keeping
+   the central ones: `pnpm exec wrangler d1 execute visualdiary --remote
+   --command "DELETE FROM sessions WHERE created_at < <ms>"` in
+   `apps/sprint-diary`, with `<ms>` the first central deploy's time in
+   milliseconds since the epoch. Remove the old app hostnames from the
+   Turnstile widget, and the old `email.yehudardevelopment.com` domain from
+   Resend once nothing sends from it.
+10. **Re-enable push deploys.** If deploys on push to `main` were paused for
+    the rollout (the CI workflow disabled under Actions, or the
+    `production` environment's secrets withheld so the deploy jobs skip
+    with a notice), turn them back on, so every merge deploys again with
+    accounts first.

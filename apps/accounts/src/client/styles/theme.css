@@ -1,0 +1,151 @@
+/* =============================================================================
+   Desk Drawer theme for Web Awesome 3.15 (the login origin)
+   -----------------------------------------------------------------------------
+   Tokens from docs/home/design.md section 4: manila paper, graphite ink and
+   one brass pull. The page owns no hue; the only strong colour is a tool's
+   own mark.
+
+   <html class="wa-theme-default wa-light">; theme-init.js swaps wa-light and
+   wa-dark before first paint (key "dd-scheme"). No palette or brand class:
+   this file maps Web Awesome's roles onto the --dd-* tokens itself.
+
+   Everything sits in `wa-theme-overrides`, Web Awesome's last layer, so it
+   beats the base theme; unlayered app CSS (app.css) can still override it.
+   ============================================================================= */
+
+@layer wa-theme-overrides {
+  /* Scheme-independent tokens. */
+  :where(:root),
+  .wa-light,
+  .wa-dark,
+  .wa-invert {
+    --dd-font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+    --dd-font-body: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+    --dd-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+    --dd-space-1: 0.25rem;
+    --dd-space-2: 0.5rem;
+    --dd-space-3: 0.75rem;
+    --dd-space-4: 1rem;
+    --dd-space-5: 1.5rem;
+    --dd-space-6: 2rem;
+    --dd-space-7: 3rem;
+    --dd-space-8: 4rem;
+    --dd-space-9: 6rem;
+
+    --dd-radius-s: 6px;
+    --dd-radius-m: 10px;
+    --dd-radius-l: 16px;
+
+    --dd-dur-fast: 120ms;
+    --dd-dur: 200ms;
+    --dd-dur-slow: 360ms;
+    --dd-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+    /* Tool identity colours (4.2). `mark` in both schemes. */
+    --dd-poker: #4f46e5;
+    --dd-tidemark: #487a5a;
+    --dd-sandglass: #f86505;
+    --dd-sprint: #1f9e8c;
+
+    --wa-font-family-body: var(--dd-font-body);
+    --wa-font-family-heading: var(--dd-font-display);
+    --wa-font-family-code: var(--dd-font-mono);
+    --wa-font-family-longform: var(--dd-font-body);
+    --wa-border-radius-scale: 1;
+    --wa-focus-ring-width: 2px;
+    --wa-focus-ring-offset: 2px;
+  }
+
+  /* Light: "manila". */
+  :where(:root),
+  .wa-light,
+  .wa-dark .wa-invert {
+    --dd-paper: #f6f1e7;
+    --dd-tray: #ebe3d3;
+    --dd-card: #fffdf8;
+    --dd-line: #d9cfbc;
+    --dd-line-strong: #857966;
+    --dd-ink: #1f1b16;
+    --dd-ink-2: #5a5247;
+    --dd-ink-3: #675d4f;
+    --dd-on-ink: #fffdf8;
+    --dd-brass: #b5832a;
+    --dd-brass-text: #7d5510;
+    --dd-focus: #1f5fbf;
+    --dd-ok: #1e6b45;
+    --dd-danger: #b3261e;
+    --dd-danger-wash: #fbe9e6;
+    --dd-ok-wash: #e6f3ea;
+    --dd-shadow-raised: 0 1px 0 rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.18);
+    --dd-shadow-recessed:
+      inset 0 2px 0 rgb(0 0 0 / 0.06), inset 0 12px 16px -12px rgb(0 0 0 / 0.18);
+
+    --dd-poker-text: #4f46e5;
+    --dd-tidemark-text: #356246;
+    --dd-sandglass-text: #a83c00;
+    --dd-sprint-text: #0a6f61;
+
+    color-scheme: light;
+  }
+
+  /* Dark: "drawer shut". */
+  .wa-dark,
+  .wa-invert {
+    --dd-paper: #17140f;
+    --dd-tray: #0f0d09;
+    --dd-card: #231f18;
+    --dd-line: #352f25;
+    --dd-line-strong: #7d7361;
+    --dd-ink: #f3ede1;
+    --dd-ink-2: #c9c0b0;
+    --dd-ink-3: #a39a88;
+    --dd-on-ink: #17140f;
+    --dd-brass: #d9a441;
+    --dd-brass-text: #d9a441;
+    --dd-focus: #7fb2f5;
+    --dd-ok: #7cc79e;
+    --dd-danger: #f2877e;
+    --dd-danger-wash: #3a1c19;
+    --dd-ok-wash: #16301f;
+    --dd-shadow-raised: 0 1px 0 rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+    --dd-shadow-recessed: inset 0 2px 0 rgb(0 0 0 / 0.4), inset 0 12px 16px -12px rgb(0 0 0 / 0.6);
+
+    --dd-poker-text: #a5a0fa;
+    --dd-tidemark-text: #8fba9d;
+    --dd-sandglass-text: #ff8f57;
+    --dd-sprint-text: #4cc4b2;
+
+    color-scheme: dark;
+  }
+
+  /* Web Awesome roles mapped onto the tokens (both schemes). */
+  :where(:root),
+  .wa-light,
+  .wa-dark,
+  .wa-invert {
+    --wa-color-surface-default: var(--dd-paper);
+    --wa-color-surface-raised: var(--dd-card);
+    --wa-color-surface-lowered: var(--dd-tray);
+    --wa-color-surface-border: var(--dd-line);
+    --wa-color-text-normal: var(--dd-ink);
+    --wa-color-text-quiet: var(--dd-ink-2);
+    --wa-color-text-link: var(--dd-focus);
+    --wa-color-focus: var(--dd-focus);
+    --wa-color-brand-fill-loud: var(--dd-ink);
+    --wa-color-brand-on-loud: var(--dd-on-ink);
+    --wa-color-brand-border-loud: var(--dd-ink);
+    --wa-color-neutral-border-loud: var(--dd-line-strong);
+    --wa-color-neutral-on-quiet: var(--dd-ink);
+    --wa-color-danger-on-quiet: var(--dd-danger);
+    --wa-color-danger-fill-loud: var(--dd-danger);
+    --wa-color-danger-on-loud: var(--dd-on-ink);
+    --wa-form-control-border-color: var(--dd-line-strong);
+    --wa-form-control-background-color: var(--dd-card);
+    --wa-form-control-value-color: var(--dd-ink);
+    --wa-form-control-label-color: var(--dd-ink);
+    --wa-form-control-hint-color: var(--dd-ink-3);
+    --wa-form-control-placeholder-color: var(--dd-ink-3);
+    --wa-panel-border-color: var(--dd-line);
+  }
+}

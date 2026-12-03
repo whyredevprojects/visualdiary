@@ -1,0 +1,145 @@
+import type { Page, Route } from "@playwright/test";
+
+/**
+ * A stand-in for the accounts Worker's HTTP API (plan 16.8), answering from
+ * the page's own requests so the login pages can be tested alone.
+ */
+export interface MockUser {
+  id: string;
+  email: string;
+  name: string;
+}
+
+export interface MockOptions {
+  user?: MockUser | null;
+  /** The code verifyCode accepts; anything else is INVALID_OTP. */
+  code?: string;
+  /** Error for the next send: [status, code, message]. */
+  sendError?: [number, string, string] | null;
+  /** confirm-link's answer. */
+  confirm?: { email: string; redirect: string } | [number, string, string];
+  google?: boolean;
+  passkeys?: boolean;
+  turnstileSiteKey?: string | null;
+  /** Never answer /api/auth/session (the handoff waits). */
+  holdSession?: boolean;
+  /** Hold /api/continue (the handoff stays on screen) until released. */
+  holdContinue?: boolean;
+}
+
+export interface MockApi {
+  requests: { method: string; path: string; body: unknown }[];
+  /** The last /api/continue navigation's return_to, if any. */
+  continuedTo(): string | null;
+  setUser(user: MockUser | null): void;
+}
+
+const APPS: Record<string, { id: string; name: string; accent: string; accentText: string }> = {
+  "http://localhost:5174": {
+    id: "tidemark",
+    name: "Tidemark",
+    accent: "#487a5a",
+    accentText: "#356246",
+  },
+  "https://tidemark.deskdrawer.work": {
+    id: "tidemark",
+    name: "Tidemark",
+    accent: "#487a5a",
+    accentText: "#356246",
+  },
+  "https://poker.deskdrawer.work": {
+    id: "poker",
+    name: "Planning Poker",
+    accent: "#4f46e5",
+    accentText: "#4f46e5",
+  },
+};
+const HOME = { id: "home", name: "Desk Drawer", accent: "#b5832a", accentText: "#7d5510" };
+
+function json(route: Route, body: unknown, status = 200) {
+  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+}
+
+function error(route: Route, [status, code, message]: [number, string, string]) {
+  return json(route, { error: { code, message } }, status);
+}
+
+export async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> {
+  let user = options.user ?? null;
+  let continued: string | null = null;
+  const requests: MockApi["requests"] = [];
+
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const body = request.postData() ? (JSON.parse(request.postData() ?? "{}") as unknown) : null;
+    requests.push({ method: request.method(), path: url.pathname, body });
+    const b = (body ?? {}) as Record<string, unknown>;
+
+    switch (url.pathname) {
+      case "/api/config": {
+        const returnTo = url.searchParams.get("return_to");
+        let app = HOME;
+        try {
+          app = (returnTo && APPS[new URL(returnTo).origin]) || HOME;
+        } catch {}
+        return json(route, {
+          turnstileSiteKey: options.turnstileSiteKey ?? null,
+          google: options.google ?? false,
+          passkeys: options.passkeys ?? false,
+          app,
+          returnTo: app === HOME ? "http://localhost:5172/" : returnTo,
+        });
+      }
+      case "/api/auth/session":
+        if (options.holdSession) return;
+        return json(route, { user });
+      case "/api/auth/sign-in/magic-link":
+        if (options.sendError) return error(route, options.sendError);
+        return json(route, { status: true });
+      case "/api/auth/sign-in/email-otp":
+        if (b.otp === (options.code ?? "419237")) {
+          user = { id: "u1", email: String(b.email), name: "" };
+          return json(route, { email: b.email });
+        }
+        return error(route, [400, "INVALID_OTP", "Invalid OTP"]);
+      case "/api/auth/confirm-link": {
+        const answer = options.confirm ?? {
+          email: "ada@example.com",
+          redirect: "https://tidemark.deskdrawer.work/",
+        };
+        if (Array.isArray(answer)) return error(route, answer);
+        user = { id: "u1", email: answer.email, name: "Ada" };
+        return json(route, answer);
+      }
+      case "/api/auth/sign-out":
+        user = null;
+        return json(route, { ok: true });
+      case "/api/auth/revoke-sessions":
+        user = null;
+        return json(route, { status: true });
+      case "/api/auth/update-user":
+        if (!user) return error(route, [401, "unauthorized", "Please sign in"]);
+        user = { ...user, name: String(b.name) };
+        return json(route, { user });
+      case "/api/continue":
+        continued = url.searchParams.get("return_to");
+        if (options.holdContinue) return; // never answered: the page stays put
+        return route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: "<!doctype html><title>Arrived</title><h1>Arrived</h1>",
+        });
+      default:
+        return error(route, [404, "not_found", "Not found"]);
+    }
+  });
+
+  return {
+    requests,
+    continuedTo: () => continued,
+    setUser(next) {
+      user = next;
+    },
+  };
+}

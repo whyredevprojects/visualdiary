@@ -1,0 +1,93 @@
+import { mkdirSync } from "node:fs";
+import { expect, type Page, test } from "@playwright/test";
+import { mockApi } from "./mock-api";
+
+/**
+ * Screenshots of the main login pages for design review (docs/home/design.md),
+ * light and dark, desktop and phone, at 2x. Written to docs/screenshots/.
+ */
+const OUT = "docs/screenshots";
+const POKER = "https://poker.deskdrawer.work/t/team-standup";
+const ada = { id: "u1", email: "ada@example.com", name: "Ada Lovelace" };
+
+const VIEWPORTS = [
+  { name: "desktop", width: 1280, height: 860 },
+  { name: "mobile", width: 390, height: 844 },
+] as const;
+const SCHEMES = ["light", "dark"] as const;
+
+async function settle(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  // Icons are web components that load their SVGs after first paint.
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("wa-icon")].every((icon) =>
+      icon.shadowRoot?.querySelector("svg"),
+    ),
+  );
+}
+
+const PAGES: { name: string; open: (page: Page) => Promise<void> }[] = [
+  {
+    name: "sign-in",
+    open: async (page) => {
+      await mockApi(page);
+      await page.goto(`/login?return_to=${encodeURIComponent(POKER)}`);
+      await page.getByLabel("Email address").fill("ada@example.com");
+      await page.getByLabel("Email address").blur();
+    },
+  },
+  {
+    name: "code-entry",
+    open: async (page) => {
+      await mockApi(page);
+      await page.goto(`/login?return_to=${encodeURIComponent(POKER)}`);
+      await page.getByLabel("Email address").fill("ada@example.com");
+      await page.getByRole("button", { name: "Continue with email" }).click();
+      await page.getByLabel("6-digit code").fill("419");
+      await page.getByLabel("6-digit code").blur();
+    },
+  },
+  {
+    name: "returning",
+    open: async (page) => {
+      await mockApi(page, { user: ada, holdContinue: true });
+      await page.goto(`/continue?return_to=${encodeURIComponent(POKER)}`);
+    },
+  },
+  {
+    name: "account",
+    open: async (page) => {
+      await mockApi(page, { user: ada });
+      await page.goto("/account");
+      await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+    },
+  },
+];
+
+mkdirSync(OUT, { recursive: true });
+
+for (const scheme of SCHEMES) {
+  for (const viewport of VIEWPORTS) {
+    test.describe(`${scheme} ${viewport.name}`, () => {
+      test.use({
+        colorScheme: scheme,
+        viewport: { width: viewport.width, height: viewport.height },
+        deviceScaleFactor: 2,
+        // Freezes the handoff's lift so the mark is in the picture.
+        reducedMotion: "reduce",
+        hasTouch: viewport.name === "mobile",
+        isMobile: viewport.name === "mobile",
+      });
+      for (const shot of PAGES) {
+        test(shot.name, async ({ page }) => {
+          await shot.open(page);
+          await settle(page);
+          await page.screenshot({
+            path: `${OUT}/${shot.name}-${scheme}-${viewport.name}.png`,
+            fullPage: true,
+          });
+        });
+      }
+    });
+  }
+}

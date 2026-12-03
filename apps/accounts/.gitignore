@@ -1,0 +1,4 @@
+# Playwright output and the e2e suite's throwaway local state.
+test-results/
+playwright-report/
+e2e/.state/

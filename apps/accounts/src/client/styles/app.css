@@ -1,0 +1,1078 @@
+/* Login pages: layout and the dd-* components from docs/home/design.md 5.
+   Plain HTML with these classes; Web Awesome supplies native-element base
+   styles, icons, the spinner and the dialog. Logical properties throughout. */
+
+:root {
+  font-family: var(--dd-font-body);
+  background: var(--dd-paper);
+  color: var(--dd-ink);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--dd-paper);
+  color: var(--dd-ink);
+  font-family: var(--dd-font-body);
+  font-size: 1rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--dd-font-display);
+  color: var(--dd-ink);
+  margin: 0;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--dd-focus);
+  text-underline-offset: 0.18em;
+}
+
+a:hover {
+  text-decoration-color: var(--dd-brass-text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--dd-focus);
+  outline-offset: 2px;
+}
+
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.dd-noscript {
+  padding: var(--dd-space-5);
+  text-align: center;
+}
+
+.dd-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dd-skip {
+  position: absolute;
+  inset-inline-start: var(--dd-space-4);
+  inset-block-start: var(--dd-space-2);
+  z-index: 10;
+  padding: var(--dd-space-2) var(--dd-space-3);
+  background: var(--dd-card);
+  border-radius: var(--dd-radius-s);
+  transform: translateY(-200%);
+}
+
+.dd-skip:focus {
+  transform: none;
+}
+
+/* ── Page frame ─────────────────────────────────────────────────────────── */
+
+.dd-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding-inline: 16px;
+}
+
+@media (min-width: 480px) {
+  .dd-page {
+    padding-inline: 24px;
+  }
+}
+
+@media (min-width: 960px) {
+  .dd-page {
+    padding-inline: 32px;
+  }
+}
+
+.dd-header {
+  block-size: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.dd-header--start {
+  justify-content: space-between;
+  max-inline-size: 640px;
+  inline-size: 100%;
+  margin-inline: auto;
+}
+
+.dd-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: var(--dd-space-5) var(--dd-space-7);
+}
+
+@media (min-width: 480px) {
+  .dd-main--auth {
+    padding-block-start: min(18vh, 160px);
+  }
+}
+
+.dd-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dd-space-4);
+  padding-block: var(--dd-space-5);
+  font-size: 0.875rem;
+  color: var(--dd-ink-3);
+}
+
+.dd-footer a {
+  color: var(--dd-ink-2);
+  text-decoration: none;
+  min-block-size: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ── Wordmark ───────────────────────────────────────────────────────────── */
+
+.dd-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dd-ink);
+  text-decoration: none;
+  font-family: var(--dd-font-display);
+  font-size: 1.125rem;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  word-spacing: -0.1em;
+  min-block-size: 44px;
+}
+
+.dd-wordmark span {
+  font-weight: 400;
+}
+
+.dd-wordmark strong {
+  font-weight: 700;
+}
+
+.dd-mark {
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 7px;
+  flex: none;
+}
+
+.wa-dark .dd-mark {
+  box-shadow: 0 0 0 1px var(--dd-line);
+}
+
+/* ── Auth card ──────────────────────────────────────────────────────────── */
+
+.dd-card {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 400px;
+  box-sizing: border-box;
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-l);
+  box-shadow: var(--dd-shadow-raised);
+  padding: var(--dd-space-7) var(--dd-space-5) var(--dd-space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-5);
+}
+
+.dd-card--plain {
+  padding-block-start: var(--dd-space-5);
+}
+
+@media (min-width: 480px) {
+  .dd-card {
+    padding: var(--dd-space-7) var(--dd-space-6) var(--dd-space-6);
+  }
+  .dd-card--plain {
+    padding-block-start: var(--dd-space-6);
+  }
+}
+
+/* The brass drawer pull (4.7): decorative. */
+.dd-pull {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: 50%;
+  inline-size: 56px;
+  block-size: 6px;
+  margin-inline-start: -28px;
+  border-radius: 3px;
+  background: var(--dd-brass);
+  box-shadow: 0 1px 0 color-mix(in oklab, var(--dd-brass) 70%, black);
+}
+
+.dd-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-2);
+}
+
+.dd-card-head--center {
+  align-items: center;
+  text-align: center;
+}
+
+.dd-title {
+  font-size: 1.5rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.dd-lede {
+  color: var(--dd-ink-2);
+}
+
+.dd-lede strong {
+  color: var(--dd-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dd-small {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--dd-ink-3);
+}
+
+.dd-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-4);
+}
+
+.dd-stack--tight {
+  gap: var(--dd-space-2);
+}
+
+.dd-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dd-space-3);
+}
+
+.dd-row > .dd-btn {
+  flex: 1 1 140px;
+}
+
+.dd-below {
+  margin-block-start: var(--dd-space-5);
+  text-align: center;
+}
+
+/* Fades between the card's states (4.5). */
+.dd-swap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-5);
+  animation: dd-fade-in var(--dd-dur) var(--dd-ease);
+}
+
+@keyframes dd-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── Tool chip ──────────────────────────────────────────────────────────── */
+
+.dd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dd-space-2);
+  align-self: flex-start;
+  padding: 4px 8px;
+  background: var(--dd-paper);
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-s);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.2;
+}
+
+.dd-chip img {
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 5px;
+}
+
+.dd-chip--poker img,
+.dd-tool-mark--poker {
+  background: var(--dd-card);
+}
+
+/* ── Fields ─────────────────────────────────────────────────────────────── */
+
+.dd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dd-label {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.dd-input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 48px;
+  padding-inline: 14px;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--dd-ink);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line-strong);
+  border-radius: var(--dd-radius-s);
+  transition: border-color var(--dd-dur-fast);
+}
+
+.dd-input:focus-visible {
+  outline: 2px solid var(--dd-focus);
+  outline-offset: 2px;
+}
+
+.dd-input[aria-invalid="true"] {
+  border-color: var(--dd-danger);
+}
+
+.dd-input[readonly] {
+  background: var(--dd-paper);
+  color: var(--dd-ink-2);
+}
+
+.dd-hint {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--dd-ink-3);
+}
+
+.dd-error {
+  display: flex;
+  gap: var(--dd-space-2);
+  align-items: flex-start;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--dd-danger);
+}
+
+.dd-error wa-icon {
+  flex: none;
+  margin-block-start: 2px;
+}
+
+.dd-error--info {
+  color: var(--dd-ink-2);
+}
+
+.dd-error:empty {
+  display: none;
+}
+
+/* The 6-digit code: one real input drawn over six cells (5.4). */
+/* Cells are 48 × 56 when there is room, and shrink with the card. */
+.dd-code {
+  --cell: 48px;
+  --gap: 6px;
+  --mid: 14px;
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: calc(6 * var(--cell) + 4 * var(--gap) + var(--mid));
+  block-size: 56px;
+}
+
+.dd-code-cells {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: var(--gap);
+  pointer-events: none;
+}
+
+.dd-code-cells span {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: var(--cell);
+  block-size: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--dd-line-strong);
+  border-radius: var(--dd-radius-s);
+  background: var(--dd-card);
+  display: grid;
+  place-items: center;
+  font-family: var(--dd-font-mono);
+  font-size: 1.5rem;
+  font-weight: 500;
+  color: var(--dd-ink);
+}
+
+.dd-code-cells span:nth-child(4) {
+  margin-inline-start: calc(var(--mid) - var(--gap));
+}
+
+.dd-code-cells span[data-current] {
+  border-color: var(--dd-ink);
+  box-shadow: inset 0 0 0 1px var(--dd-ink);
+}
+
+.dd-code[data-invalid] .dd-code-cells span {
+  border-color: var(--dd-danger);
+}
+
+.dd-code[data-shake] {
+  animation: dd-shake 240ms linear;
+}
+
+@keyframes dd-shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-4px);
+  }
+}
+
+.dd-code-input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  /* The real characters stay transparent; the cells show the digits. */
+  color: transparent;
+  caret-color: transparent;
+  font-family: var(--dd-font-mono);
+  font-size: 1.5rem;
+  border-radius: var(--dd-radius-s);
+}
+
+.dd-code-input::selection {
+  background: transparent;
+}
+
+.dd-code-input:focus-visible {
+  outline: 2px solid var(--dd-focus);
+  outline-offset: 4px;
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────── */
+
+.dd-btn {
+  box-sizing: border-box;
+  block-size: auto;
+  vertical-align: baseline;
+  white-space: normal;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dd-space-2);
+  min-block-size: 44px;
+  padding: 10px 18px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  border-radius: var(--dd-radius-s);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    transform 80ms,
+    background-color var(--dd-dur-fast),
+    border-color var(--dd-dur-fast);
+}
+
+.dd-btn:active {
+  transform: scale(0.98);
+}
+
+.dd-btn--primary {
+  background: var(--dd-ink);
+  color: var(--dd-on-ink);
+}
+
+.dd-btn--primary:hover {
+  background: color-mix(in oklab, var(--dd-ink) 88%, var(--dd-paper));
+}
+
+.dd-btn--outlined {
+  background: transparent;
+  color: var(--dd-ink);
+  border-color: var(--dd-line-strong);
+}
+
+.dd-btn--outlined:hover {
+  background: color-mix(in oklab, var(--dd-ink) 5%, transparent);
+}
+
+.dd-btn--danger {
+  background: transparent;
+  color: var(--dd-danger);
+  border-color: var(--dd-line-strong);
+}
+
+.dd-btn--danger:hover {
+  border-color: var(--dd-danger);
+}
+
+.dd-btn--danger-fill {
+  background: var(--dd-danger);
+  color: var(--dd-on-ink);
+}
+
+.dd-btn--plain {
+  background: none;
+  border: 0;
+  padding-inline: 4px;
+  color: var(--dd-focus);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.18em;
+}
+
+.dd-btn--plain:hover {
+  text-decoration-color: currentColor;
+}
+
+.dd-btn--inline {
+  display: inline;
+  min-block-size: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+  /* Pads the hit area to 44 px without moving the text. */
+  position: relative;
+  vertical-align: baseline;
+}
+
+.dd-btn--inline::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+
+.dd-btn--full {
+  inline-size: 100%;
+}
+
+.dd-btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+.dd-btn[aria-disabled="true"] {
+  cursor: default;
+  color: var(--dd-ink-3);
+  text-decoration: none;
+}
+
+.dd-btn wa-icon,
+.dd-btn img {
+  font-size: 1.125rem;
+  inline-size: 18px;
+  block-size: 18px;
+  flex: none;
+}
+
+.dd-btn wa-spinner {
+  font-size: 1rem;
+  --track-width: 2px;
+  --indicator-color: currentColor;
+  --track-color: color-mix(in oklab, currentColor 25%, transparent);
+}
+
+.dd-btn--provider {
+  justify-content: flex-start;
+  inline-size: 100%;
+}
+
+.dd-btn--provider .dd-tag {
+  margin-inline-start: auto;
+}
+
+/* ── Divider, notices, tags ─────────────────────────────────────────────── */
+
+.dd-or {
+  display: flex;
+  align-items: center;
+  gap: var(--dd-space-3);
+  color: var(--dd-ink-3);
+  font-size: 0.875rem;
+}
+
+.dd-or::before,
+.dd-or::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px solid var(--dd-line);
+}
+
+.dd-notice {
+  display: flex;
+  gap: var(--dd-space-3);
+  align-items: flex-start;
+  padding: 12px 16px;
+  border-radius: var(--dd-radius-m);
+  background: var(--dd-tray);
+  color: var(--dd-ink);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.dd-notice wa-icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--dd-ink-2);
+}
+
+.dd-notice--ok {
+  background: var(--dd-ok-wash);
+}
+
+.dd-notice--ok wa-icon {
+  color: var(--dd-ok);
+}
+
+.dd-notice--danger {
+  background: var(--dd-danger-wash);
+}
+
+.dd-notice--danger wa-icon {
+  color: var(--dd-danger);
+}
+
+.dd-main > .dd-notice {
+  inline-size: 100%;
+  max-inline-size: 400px;
+  box-sizing: border-box;
+  margin-block-end: var(--dd-space-4);
+}
+
+.dd-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius-s);
+  font-family: var(--dd-font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dd-ink-2);
+  white-space: nowrap;
+}
+
+.dd-tag--brass {
+  color: var(--dd-brass-text);
+}
+
+.dd-turnstile {
+  min-block-size: 65px;
+}
+
+/* ── Handoff (3.4, 4.5) ─────────────────────────────────────────────────── */
+
+.dd-handoff {
+  inline-size: 100%;
+  max-inline-size: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--dd-space-5);
+  padding-block-start: var(--dd-space-6);
+}
+
+.dd-handoff-stage {
+  position: relative;
+  inline-size: 72px;
+  block-size: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.dd-tool-mark {
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 14px;
+}
+
+.dd-tool-mark--poker {
+  box-shadow: 0 0 0 1px var(--dd-line);
+}
+
+.dd-handoff-stage .dd-tool-mark {
+  animation: dd-lift var(--dd-dur-slow) var(--dd-ease) 400ms both;
+}
+
+.dd-handoff[data-slow] .dd-handoff-stage .dd-tool-mark {
+  animation: dd-lift-loop 1200ms var(--dd-ease) 3;
+}
+
+.dd-lip {
+  inline-size: 72px;
+  block-size: 2px;
+  border-radius: 1px;
+  margin-block-start: 8px;
+  background: var(--dd-line);
+  flex: none;
+}
+
+@keyframes dd-lift {
+  to {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+}
+
+@keyframes dd-lift-loop {
+  0%,
+  33% {
+    transform: none;
+    opacity: 1;
+  }
+  63%,
+  100% {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+}
+
+.dd-handoff-text {
+  font-size: 1.125rem;
+  color: var(--dd-ink-2);
+}
+
+.dd-handoff-text strong {
+  color: var(--dd-ink);
+}
+
+/* ── Account (3.6) ──────────────────────────────────────────────────────── */
+
+.dd-account {
+  inline-size: 100%;
+  max-inline-size: 640px;
+}
+
+.dd-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dd-space-2);
+  min-block-size: 44px;
+  color: var(--dd-ink-2);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.dd-back:hover {
+  color: var(--dd-ink);
+}
+
+.dd-h1 {
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-block: var(--dd-space-2) var(--dd-space-5);
+}
+
+@media (min-width: 720px) {
+  .dd-h1 {
+    font-size: 2.25rem;
+    line-height: 1.12;
+  }
+}
+
+.dd-section {
+  border-block-start: 1px solid var(--dd-line);
+  padding-block: var(--dd-space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-4);
+}
+
+.dd-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-1);
+}
+
+.dd-h2 {
+  font-size: 1.25rem;
+  line-height: 1.25;
+  font-weight: 650;
+}
+
+.dd-h3 {
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  font-weight: 650;
+}
+
+.dd-desc {
+  color: var(--dd-ink-2);
+}
+
+.dd-name-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dd-space-3);
+  align-items: flex-end;
+}
+
+.dd-name-form .dd-field {
+  flex: 1 1 240px;
+}
+
+.dd-name-form .dd-btn {
+  block-size: 48px;
+}
+
+.dd-readonly {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dd-readonly-value {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dd-methods {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dd-method {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 4px var(--dd-space-3);
+  padding-block: var(--dd-space-3);
+  align-items: start;
+}
+
+.dd-method + .dd-method {
+  border-block-start: 1px solid var(--dd-line);
+}
+
+.dd-method > wa-icon,
+.dd-method > img {
+  inline-size: 20px;
+  block-size: 20px;
+  font-size: 1.25rem;
+  margin-block-start: 2px;
+  color: var(--dd-ink-2);
+}
+
+.dd-method-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--dd-space-2);
+}
+
+.dd-method-title {
+  font-weight: 600;
+  inline-size: 100%;
+}
+
+.dd-method-detail {
+  color: var(--dd-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.dd-method-empty {
+  grid-column: 2;
+  color: var(--dd-ink-3);
+  font-size: 0.875rem;
+}
+
+.dd-scheme {
+  display: inline-flex;
+  border: 1px solid var(--dd-line-strong);
+  border-radius: var(--dd-radius-s);
+  padding: 3px;
+  gap: 3px;
+  align-self: flex-start;
+  margin: 0;
+}
+
+.dd-scheme label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 38px;
+  padding-inline: 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--dd-ink-2);
+}
+
+.dd-scheme input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dd-scheme label:has(input:checked) {
+  background: var(--dd-ink);
+  color: var(--dd-on-ink);
+}
+
+.dd-scheme label:has(input:focus-visible) {
+  outline: 2px solid var(--dd-focus);
+  outline-offset: 2px;
+}
+
+.dd-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dd-space-2) var(--dd-space-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dd-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dd-space-2);
+  min-block-size: 44px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--dd-ink);
+}
+
+.dd-links a:hover {
+  text-decoration: underline;
+}
+
+.dd-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.dd-dialog::part(dialog) {
+  max-inline-size: min(420px, calc(100vw - 32px));
+  border-radius: var(--dd-radius-l);
+  background: var(--dd-card);
+}
+
+.dd-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dd-space-3);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 479px) {
+  .dd-dialog-actions {
+    flex-direction: column-reverse;
+  }
+  .dd-dialog-actions .dd-btn {
+    inline-size: 100%;
+  }
+}
+
+/* ── Status pages ───────────────────────────────────────────────────────── */
+
+.dd-status-icon {
+  font-size: 2rem;
+  color: var(--dd-ok);
+}
+
+.dd-empty-slot {
+  inline-size: 200px;
+  block-size: 120px;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in oklab, var(--dd-line-strong) 50%, transparent);
+  border-radius: var(--dd-radius-m);
+  display: grid;
+  place-items: center;
+  font-family: var(--dd-font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--dd-ink-3);
+}
+
+.dd-loading {
+  display: grid;
+  place-items: center;
+  min-block-size: 200px;
+  font-size: 1.5rem;
+  color: var(--dd-ink-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dd-swap {
+    animation-duration: 120ms;
+  }
+  .dd-btn {
+    transition-duration: 120ms;
+  }
+  .dd-handoff .dd-handoff-stage .dd-tool-mark,
+  .dd-handoff[data-slow] .dd-handoff-stage .dd-tool-mark,
+  .dd-field .dd-code[data-shake] {
+    animation: none;
+  }
+  .dd-btn:active {
+    transform: none;
+  }
+}
+
+.dd-status-icon--danger {
+  color: var(--dd-danger);
+}
+
+.dd-footer a:hover {
+  text-decoration: underline;
+}
+
+.dd-methods > li,
+.dd-links > li {
+  margin: 0;
+}

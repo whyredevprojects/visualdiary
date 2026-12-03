@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { signInEmail } from "../src/server/email-templates";
 
-const brand = { productName: "Tidemark", accountName: "Yehudar Development" };
+const brand = { productName: "Tidemark", accountName: "Desk Drawer" };
 const LINK = "https://t.example/api/auth/magic-link/verify?token=abc";
 
 describe("sign-in email", () => {
@@ -26,7 +26,7 @@ describe("sign-in email", () => {
   });
 
   it("mentions the shared account only when there is one", () => {
-    expect(email.text).toContain("Yehudar Development account works in all of its apps");
+    expect(email.text).toContain("Desk Drawer account works in all of its apps");
     const plain = signInEmail({ productName: "Sprint Diary" }, "a@example.com", LINK, "123456");
     expect(plain.text).not.toContain("account works");
   });

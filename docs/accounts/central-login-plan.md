@@ -1,8 +1,10 @@
 # Central login for deskdrawer.work
 
-Status: plan, not yet implemented. Written against the repo at the start of
-the `*.yehudardevelopment.com` → `*.deskdrawer.work` rename and
-better-auth 1.7.15 (the version in `pnpm-lock.yaml`).
+Status: M0 (spikes) and M1 (contract) done; findings, owner decisions and
+the frozen app-side API are in section 16, which wins where it differs from
+the sections above. Written against the repo at the start of the
+`*.yehudardevelopment.com` → `*.deskdrawer.work` rename and better-auth
+1.7.15; the repo is now on 1.7.29, and section 16 re-checks what changed.
 
 How this was checked: by reading the repo and the published better-auth
 1.7.15 tarball. `node_modules` was not installed, so nothing here was run.
@@ -963,3 +965,196 @@ Google Cloud (M6 only):
 3. Ship central login close enough to the rename that people sign in once,
    or accept two sign-ins?
 4. Should the home app offer `deskdrawer.work/login` as a redirect?
+
+## 16. M0 findings
+
+Run on 2026-12-03 against better-auth 1.7.29, wrangler 4.156.2,
+`@cloudflare/vite-plugin` 1.67.0 (miniflare 5.20261101), `@cloudflare/vitest-plugin`
+1.4.12, workerd 1.20261101, Chromium 1243 (Playwright 1.63). Nothing was
+deployed, so the deployed RPC latency and the Firefox/Safari cookie checks
+are still open (16.6).
+
+### 16.1 Owner decisions (section 15)
+
+1. The suite is called **Desk Drawer** (`SUITE_NAME`; the home app's
+   registry name). It replaces "Yehudar Development" in the accounts
+   package. Accent colours are the tool identity colours from
+   `docs/home/design.md` 4.2; the home app uses the brass pull.
+2. Suite-wide sign-out is accepted.
+3. Central login ships with the domain rename. Nothing is deployed yet, so
+   section 13's per-app coexistence is only a safety net, not a phase.
+4. The home app redirects `deskdrawer.work/login` to the accounts origin and
+   is in the registry as `https://deskdrawer.work`.
+
+### 16.2 Service bindings between dev servers (spike 1)
+
+- **Vite ↔ Vite works** through the dev registry. A call made while the
+  other server is still starting fails once with "Network connection lost".
+- **`wrangler dev` ↔ Vite does not work out of the box.** wrangler 4.156
+  keeps its registry in `~/.config/.wrangler/registry`; the Vite plugin's
+  miniflare uses `~/.config/cloudflare/dev-registry/v5`. Each side answers
+  `Worker "accounts" not found. Make sure it is running locally.` Setting
+  `CLOUDFLARE_DEV_REGISTRY_PATH=$HOME/.config/cloudflare/dev-registry/v5`
+  (honoured by both) or `WRANGLER_REGISTRY_PATH` (wrangler only) to that
+  directory fixes it; both directions were checked (Poker's `wrangler dev`
+  calling an accounts Vite server, and the reverse).
+- A missing service fails the RPC call with the "not found" error above.
+  `requireUser` and `sessionFor` turn any RPC failure into 503
+  `accounts_unavailable`, never into "signed out".
+- An auxiliary Worker named `accounts` inside an app's Vite server stays
+  local: the Vite plugin registers only its entry Worker, and a local Worker
+  wins over a registered one. So every app can run its own fake without
+  colliding with other apps or with a running real accounts server.
+  `wrangler dev -c app -c fake` (Poker's solo mode) does register both
+  Workers, in wrangler's own registry; harmless today, since nothing else
+  uses that registry once the path above is set for suite mode.
+- Local RPC between two dev processes took 3–8 ms per call. That is the
+  local proxy, not a production figure.
+
+**Change to section 9:** the solo/suite switch can't live in `.dev.vars`
+(`ACCOUNTS_FAKE=0`): the auxiliary fake is chosen in `vite.config.ts` when
+Vite starts, and Vite's config doesn't read `.dev.vars`. Use a process
+environment variable read by `vite.config.ts`, e.g. a `dev:suite` script
+that sets `ACCOUNTS_MODE=suite` (no auxiliary fake), with `ACCOUNTS_URL` in
+`.dev.vars` as before. Poker's `dev:suite` runs `wrangler dev` without the
+fake's `-c` and with `CLOUDFLARE_DEV_REGISTRY_PATH` set as above.
+
+### 16.3 The fake as an auxiliary Worker (spike 2)
+
+- vitest-pool-workers 1.4.12: `cloudflareTest({ wrangler: { configPath },
+  miniflare: { workers: [fakeAccountsWorker()] } })` works, and the app's
+  own wrangler `services` entry (`service: "accounts"`, `entrypoint:
+  "AccountsService"`) resolves to it. `packages/accounts`' tests now run
+  this way (`test/wrangler.test.jsonc`).
+- The Vite plugin (`auxiliaryWorkers: [{ configPath:
+  FAKE_ACCOUNTS_WRANGLER_CONFIG }]`) and `wrangler dev -c wrangler.jsonc -c
+  <fake config>` both serve the fake's entrypoint to the app's binding.
+- A Worker module may export only handlers and entrypoints: exporting a
+  string constant from the fake made workerd refuse to start the whole test
+  pool.
+- An RPC method that throws: `await expect(stub.method()).rejects` leaves
+  workerd's RpcPromise unhandled, and vitest reports an unhandled rejection
+  (tests still pass). Await it in `try`/`catch` instead. workerd also logs
+  the callee's throw as "uncaught exception" locally. So the real
+  `AccountsService` should return error results (like `updateName`) and
+  throw only on programming errors (`getUsers` over the cap).
+- Typing: `Service<typeof AccountsService>` would make every app import the
+  class from `apps/accounts`, and workers-types v5's `Service<T>` only
+  accepts WorkerEntrypoint-branded types. Apps declare
+  `ACCOUNTS: AccountsApi` (from `./service`, types only) instead; every
+  method takes and returns plain data, so the stub matches structurally.
+  Planning Poker's party build (TypeScript 6.0.3) compiles
+  `@workspace/accounts/app` and `./service` used that way. Poker's own
+  vitest 4.1.12 worker tests with the auxiliary fake were not run (M3).
+
+### 16.4 `crossSubDomainCookies` in better-auth 1.7.29 (spike 3)
+
+Run in workerd against the identity migrations with `cookiePrefix:
+"deskdrawer"`, `useSecureCookies`, `crossSubDomainCookies: { enabled: true,
+domain: "deskdrawer.work" }`. The section 8 config is valid as written; the
+option only sets `Domain` on every auth cookie (no other behaviour in
+1.7.29). The server API option is `returnHeaders: true` (section 2.1 says
+"asResponse-style"): `auth.api.getSession({ headers, returnHeaders: true })`
+returns `{ headers, response }`.
+
+Production (`https://accounts.deskdrawer.work`):
+
+```
+sign-in:  __Secure-deskdrawer.session_token=<token>.<sig>; Max-Age=2592000; Domain=deskdrawer.work; Path=/; HttpOnly; Secure; SameSite=Lax
+renewal:  (identical to sign-in: same token, Max-Age restarted)
+sign-out: __Secure-deskdrawer.session_token=; Max-Age=0; Domain=deskdrawer.work; Path=/; HttpOnly; Secure; SameSite=Lax
+          __Secure-deskdrawer.session_data=; Max-Age=0; Domain=deskdrawer.work; Path=/; HttpOnly; Secure; SameSite=Lax
+          __Secure-deskdrawer.dont_remember=; Max-Age=0; Domain=deskdrawer.work; Path=/; HttpOnly; Secure; SameSite=Lax
+```
+
+Local dev (`http://localhost:5176`, no `COOKIE_DOMAIN`): the same names
+without `__Secure-`, and no `Domain` or `Secure`.
+
+- `getSession` sends a cookie only on renewal (session `updatedAt` older
+  than `updateAge`, one day); otherwise none.
+- `auth.api.signOut({ headers, returnHeaders: true })` server-side returns
+  the same three expiring cookies, with or without a session, and deletes
+  the session row. The RPC `signOut` returns all three; apps relay all.
+
+### 16.5 Relaying in Chromium (spike 3, browser half)
+
+A local HTTPS server answering as `deskdrawer.work`, `accounts.`,
+`tidemark.` and `sandglass.` (self-signed certificate, host-resolver rules),
+driven by Playwright's Chromium:
+
+- The cookie set by `accounts.` on a same-origin `fetch` is stored for
+  `.deskdrawer.work` and sent to the apex, both apps and back to `accounts.`.
+- The renewal header relayed verbatim by `sandglass.` from its own `fetch`
+  response updated the cookie's expiry (600 s → 30 days).
+- The sign-out header relayed by `tidemark.` removed the cookie; the next
+  request to `sandglass.` carried none.
+- `tidemark./api/auth/login` → `accounts./login?return_to=…` and
+  `accounts./api/continue` → `tidemark./entries/7` kept the destination.
+- **A 302 whose `Location` has no fragment keeps the original fragment**:
+  `tidemark./api/auth/confirm#token=abc123` landed on
+  `accounts./auth/confirm#token=abc123`. So an app's old `/auth/confirm`
+  page can forward with `location.replace("/api/auth/confirm" + hash)` and
+  needs no build-time `ACCOUNTS_URL` (16.7).
+- A POST from `sandglass.` to `tidemark.` arrived with `Sec-Fetch-Site:
+  same-site` and the session cookie: exactly what `sameOriginOnly` refuses.
+- On `localhost`, a cookie set by port 5176 was sent to port 5174 (cookies
+  ignore ports), as section 9 assumes.
+
+### 16.6 Still open
+
+- RPC overhead on a deployed pair, and the cookie checks in Firefox and
+  Safari: on the first deploy (M5), before any app is cut over.
+- The home app's dev port: `5172` in the registry is a placeholder until the
+  home app's Vite config says otherwise (a one-line change in `apps.ts`).
+
+### 16.7 The contract as frozen in M1
+
+Changes from sections 2.1, 2.2, 2.4 and 10, all in `packages/accounts`:
+
+- **Registry** (`./apps`): `devPort` became `devPorts` (Tidemark and
+  Sandglass also list their Playwright ports, Poker lists 4200 and 8787),
+  and each app has `accentText` (≥ 4.5:1 against white, for text and
+  white-label buttons) next to `accent` (the mark colour). Also exported:
+  `SUITE_NAME`, `HOME_APP`, `appById`, `appForOrigin`, `homeUrl`,
+  `RETURN_TO_MAX_LENGTH`, and `validateReturnTo` returning `{ app, url,
+  valid }`.
+- **RPC** (`./service`): `AccountsApi` gained `kind(): "accounts" | "fake"`,
+  which is how `appAuthRoutes()` decides whether to serve the dev sign-in
+  form. `updateName` returns `{ ok: true, user } | { ok: false, error:
+  "unauthorized" | "invalid_name", message }`. `getUsers` dedupes, leaves
+  out unknown ids and rejects more than 100. `FakeAccountsApi` adds
+  `devSignIn(email, { name?, renew? })` returning `{ user, setCookie,
+  cookie }`; `renew: true` makes every `getSession` return a cookie, to test
+  relaying.
+- **App routes** (`./app`, `appAuthRoutes()` at `/api/auth`): besides
+  `GET /session`, `POST /sign-out`, `POST /update-user` and `GET /login`,
+  there are `GET /confirm` (302 to `${ACCOUNTS_URL}/auth/confirm`; the
+  browser carries `#token`) and `GET|POST /dev-login` (fake only, 404
+  otherwise). With the fake bound, `/login` and `/confirm` go to
+  `/dev-login`. If `kind()` fails, the routes behave as for the real
+  service.
+- **Middleware**: `requireUser` relays renewal cookies on every response
+  (including error responses from the app's `onError`) and answers 503
+  `accounts_unavailable` when the service fails. `sessionFor(accounts,
+  requestOrHeaders)` is the same check outside Hono (Poker's WebSocket
+  gate). `loginUrl(env, next, { mode })` and `withSetCookies(response,
+  values)` are exported too.
+- **Browser** (`./client/core`): `fetchSession()` (throws
+  `AccountsRequestError` when it can't tell, status 0 offline), `signOut()`,
+  `updateName(name)`, `loginPath(next, { mode })`, `goToLogin(next?, {
+  mode })` (defaults to the current page), `forwardConfirmLink()` and
+  `noteSignedInUser(id)` (true when another user was last signed in on this
+  origin: clear local caches, section 4).
+- **Testing** (`./testing`): `fakeAccountsWorker()`,
+  `FAKE_ACCOUNTS_WORKER_PATH`, `FAKE_ACCOUNTS_WRANGLER_CONFIG`,
+  `ACCOUNTS_SERVICE_BINDING`, `FAKE_COOKIE_NAME`. The fake's cookie is
+  `deskdrawer-fake.session_token`, never mistaken for a real one.
+- **App tsconfigs** (M3): the React apps' composite projects list the
+  package directories they compile, or `tsc -b` fails with TS6307. A worker
+  tsconfig using `./app` needs `packages/accounts/src/app`,
+  `src/service`, `src/server` (for `errors.ts` and `encoding.ts`) and
+  `src/client/safe-next.ts`; `src/client/session.ts` imports nothing outside
+  `src/client`, so browser tsconfigs need no change.
+- Additive only: `./server`'s `requireUser`, `./client/vanilla` and
+  `./client` stay until the last app is cut over (M4), so no app breaks in
+  between.

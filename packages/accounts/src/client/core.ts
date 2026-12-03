@@ -2,6 +2,7 @@
 // `vanilla.ts` (other frameworks, e.g. Planning Poker's Angular app) re-export all of these.
 import { safeNext } from "./safe-next";
 
+export * from "./session";
 export { safeNext };
 
 /** Where every product's better-auth browser client talks to: /api/auth on the same origin. */

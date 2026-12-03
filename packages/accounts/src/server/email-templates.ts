@@ -8,7 +8,7 @@ export interface Branding {
   productName: string;
   /**
    * The shared account's name, mentioned so people know the same sign-in
-   * works in every product, e.g. "Yehudar Development".
+   * works in every product, e.g. "Desk Drawer" (SUITE_NAME in ../apps.ts).
    */
   accountName?: string;
 }

@@ -3,13 +3,22 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The shared account system: better-auth config, identity schema, auth middleware and email.",
+  "description": "The shared account system: the app registry, the accounts service contract, app-side helpers, and (for the accounts Worker) better-auth config, identity schema and email.",
   "exports": {
+    "./apps": "./src/apps.ts",
+    "./service": "./src/service/api.ts",
+    "./app": "./src/app/index.ts",
     "./server": "./src/server/index.ts",
     "./schema": "./src/server/schema.ts",
     "./client": "./src/client/index.ts",
     "./client/core": "./src/client/core.ts",
-    "./client/vanilla": "./src/client/vanilla.ts"
+    "./client/vanilla": "./src/client/vanilla.ts",
+    "./testing": {
+      "types": "./testing/index.d.mts",
+      "default": "./testing/index.mjs"
+    },
+    "./testing/fake-accounts-worker.mjs": "./testing/fake-accounts-worker.mjs",
+    "./testing/wrangler.fake.jsonc": "./testing/wrangler.fake.jsonc"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",

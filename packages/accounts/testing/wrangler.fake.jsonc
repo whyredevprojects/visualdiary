@@ -1,0 +1,12 @@
+// The fake accounts service as a Worker of its own, named like the real one
+// so an app's `"services": [{ "binding": "ACCOUNTS", "service": "accounts",
+// "entrypoint": "AccountsService" }]` resolves to it:
+// - Vite apps: `cloudflare({ auxiliaryWorkers: [{ configPath: <this file> }] })`
+// - Planning Poker: `wrangler dev -c wrangler.jsonc -c <this file>`
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "accounts",
+  "main": "fake-accounts-worker.mjs",
+  "compatibility_date": "2026-10-15",
+  "compatibility_flags": ["nodejs_compat"]
+}

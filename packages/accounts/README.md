@@ -3,6 +3,33 @@
 The account system every product in this monorepo shares. See the root
 README's "One account, every product" for the design.
 
+**Central login (in progress).** `docs/accounts/central-login-plan.md`
+moves sign-in to one accounts Worker (`accounts.deskdrawer.work`) that apps
+reach over a service binding. Its app-side contract is in place (M1); the
+entries below it are what apps use after their cutover, and the rest of this
+README describes the per-app sign-in that still runs until then.
+
+- `@workspace/accounts/apps`: the app registry (`APPS`, `SUITE_NAME`,
+  `appForUrl`, `validateReturnTo`), which drives the login origin's
+  `return_to` allowlist and branding.
+- `@workspace/accounts/service`: the `AccountsApi` RPC contract
+  (`kind`, `getSession`, `signOut`, `updateName`, `getUsers`) and the fake's
+  `FakeAccountsApi` (`devSignIn`). Types only.
+- `@workspace/accounts/app`: for app Workers, no better-auth:
+  `requireUser`, `sameOriginOnly`, `appAuthRoutes()` (mount at
+  `/api/auth`), `sessionFor`, `loginUrl`, `withSetCookies`, the `HttpError`
+  helpers and `describeError`. Bindings: `ACCOUNTS` (service binding to
+  `accounts`, entrypoint `AccountsService`), `APP_ORIGIN`, `ACCOUNTS_URL`.
+- `@workspace/accounts/client/core` adds `fetchSession`, `signOut`,
+  `updateName`, `goToLogin`, `loginPath`, `forwardConfirmLink` and
+  `noteSignedInUser` (plain `fetch`, for the app's own `/api/auth/*`).
+- `@workspace/accounts/testing`: the fake accounts service
+  (`testing/fake-accounts-worker.mjs`, in-memory) and its wiring:
+  `fakeAccountsWorker()` for `cloudflareTest({ miniflare: { workers } })`,
+  `FAKE_ACCOUNTS_WRANGLER_CONFIG` for Vite's `auxiliaryWorkers` or a second
+  `wrangler dev -c`. With the fake bound, `/api/auth/login` goes to the app's
+  own `/api/auth/dev-login` form.
+
 - `@workspace/accounts/server`: `createAccountsAuth(env, { db, branding })`
   builds better-auth for passwordless sign-in: one email carries a magic
   link and a 6-digit code, and either signs you in (or creates the account).

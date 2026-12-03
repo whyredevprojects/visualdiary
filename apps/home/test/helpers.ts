@@ -12,7 +12,7 @@ export const PAGE_HTML = `<!doctype html>
 <body><div id="root"><h1>Small tools for the working day.</h1></div></body></html>`;
 
 /**
- * Stands in for the assets binding: `/`, `/about` and `/privacy` are pages,
+ * Stands in for the assets binding: `/`, `/about`, `/privacy` and `/terms` are pages,
  * `/favicon.svg` is a file, anything else is the 404 page.
  */
 export const fakeAssets = {
@@ -22,7 +22,7 @@ export const fakeAssets = {
     if (pathname === "/favicon.svg") {
       return new Response("<svg/>", { headers: { "Content-Type": "image/svg+xml" } });
     }
-    const known = ["/", "/about", "/privacy"].includes(pathname);
+    const known = ["/", "/about", "/privacy", "/terms"].includes(pathname);
     if (known && request.headers.get("If-None-Match") === '"v1"') {
       return new Response(null, { status: 304, headers: { ETag: '"v1"' } });
     }

@@ -2,7 +2,7 @@ import { TOOLS } from "../../shared/tools";
 import { MarkMono } from "./Mark";
 import { SchemeToggle } from "./SchemeToggle";
 
-/** Every page: who makes it, the four tools, About · Privacy · Appearance. */
+/** Every page: who makes it, the four tools, About · Privacy · Terms · Appearance. */
 export function SiteFooter() {
   return (
     <footer className="dd-footer">
@@ -34,6 +34,9 @@ export function SiteFooter() {
               </li>
               <li>
                 <a href="/privacy">Privacy</a>
+              </li>
+              <li>
+                <a href="/terms">Terms</a>
               </li>
             </ul>
           </nav>

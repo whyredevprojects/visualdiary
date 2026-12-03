@@ -62,6 +62,9 @@ test.describe("home, signed out", () => {
     await expect(page.getByRole("heading", { level: 1, name: "About Desk Drawer" })).toBeVisible();
     await page.getByRole("link", { name: "Privacy" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
+    await page.getByRole("link", { name: "Terms", exact: true }).click();
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Terms of service" })).toBeVisible();
 
     const res = await page.goto("/no-such-drawer");
     expect(res?.status()).toBe(404);

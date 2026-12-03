@@ -6,7 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "assets": {
-    // Prerendered pages (/, /about, /privacy), fonts and icons. Unknown paths
+    // Prerendered pages (/, /about, /privacy, /terms), fonts and icons. Unknown paths
     // get 404.html with a 404 status. The Worker runs first for every request
     // so it can redirect www, send /login to the accounts Worker and serve
     // each page in its signed-in form (src/worker/app.ts).

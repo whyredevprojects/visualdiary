@@ -6,7 +6,7 @@
  *   - the page's signed-out markup inside #root (the client hydrates it),
  *   - its own <title> and description,
  *   - preloads for the two latin variable fonts.
- * So `/`, `/about`, `/privacy` and the 404 page paint with no JavaScript.
+ * So `/`, `/about`, `/privacy`, `/terms` and the 404 page paint with no JavaScript.
  *
  * Runs with Node's built-in type stripping: `node scripts/prerender.ts`.
  */
@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-type PageId = "home" | "about" | "privacy" | "not-found";
+type PageId = "home" | "about" | "privacy" | "terms" | "not-found";
 interface PageMeta {
   file: string;
   title: string;

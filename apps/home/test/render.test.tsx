@@ -71,17 +71,20 @@ describe("home, signed in", () => {
 });
 
 describe("other pages", () => {
-  it("renders About, Privacy and the 404 with the footer", () => {
+  it("renders About, Privacy, Terms and the 404 with the footer", () => {
     const about = renderToString(<App page="about" boot={null} />);
     expect(about).toContain("About Desk Drawer");
     expect(about).toContain("How the account works");
     const privacy = renderToString(<App page="privacy" boot={null} />);
     expect(privacy).toContain("What do you store about me?");
+    const terms = renderToString(<App page="terms" boot={null} />);
+    expect(terms).toContain("Terms of service");
+    expect(links(terms)).toContain("/privacy");
     const notFound = renderToString(<App page="not-found" boot={null} />);
     expect(notFound).toContain("Nothing in this compartment");
-    for (const page of [about, privacy, notFound]) {
+    for (const page of [about, privacy, terms, notFound]) {
       expect(page).toContain("Made by Yehudar Development");
-      expect(links(page)).toEqual(expect.arrayContaining(["/about", "/privacy", "/"]));
+      expect(links(page)).toEqual(expect.arrayContaining(["/about", "/privacy", "/terms", "/"]));
     }
   });
 });

@@ -74,6 +74,7 @@ describe("pages", () => {
     expect(pageFor("/about")).toBe("about");
     expect(pageFor("/about/")).toBe("about");
     expect(pageFor("/privacy")).toBe("privacy");
+    expect(pageFor("/terms")).toBe("terms");
     expect(pageFor("/login/x")).toBe("not-found");
   });
 

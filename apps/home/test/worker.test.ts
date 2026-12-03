@@ -49,6 +49,7 @@ describe("pages", () => {
     for (const [path, status] of [
       ["/about", 200],
       ["/privacy", 200],
+      ["/terms", 200],
       ["/no-such-page", 404],
     ] as const) {
       const res = await send(path, { headers });

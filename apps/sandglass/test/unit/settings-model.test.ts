@@ -19,7 +19,7 @@ describe("pay period copy", () => {
     expect(nextPayday(DEFAULT_PAY_PERIOD, "2026-11-24")).toBe("2026-11-26");
     expect(nextPayday(DEFAULT_PAY_PERIOD, "2026-12-02")).toBe("2026-12-10");
     expect(payPeriodSummary(DEFAULT_PAY_PERIOD, "2026-12-02")).toBe(
-      "This period: Mon 23 Nov – Sun 6 Dec, paid Thu 10 Dec. Next payday: Thu 10 Dec.",
+      "This period: Mon 23 Nov – Sun 6 Dec, due Thu 10 Dec. Next timesheet due: Thu 10 Dec.",
     );
   });
 });

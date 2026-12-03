@@ -67,11 +67,11 @@ const COPY: Record<ToolId, ToolCopy> = {
   },
   sandglass: {
     label: "Timer",
-    blurb: "Clock in, count the day down, timesheet filled in.",
+    blurb: "Clock in, make the day count, timesheet filled in.",
     mark: "/tools/sandglass.svg",
     textDark: "#ff8f57",
     about:
-      "A personal attendance log. Clock in, see how much of the day is left, and get a pay-period timesheet that is already filled in, with your week's balance kept as you go.",
+      "A personal attendance log. Clock in, see how much of the day is left, and get a timesheet that is already filled in, with your week's balance kept as you go.",
     stores: "Your work days, the times you clocked in and out, absences, tags and your schedule.",
   },
   sprintdiary: {

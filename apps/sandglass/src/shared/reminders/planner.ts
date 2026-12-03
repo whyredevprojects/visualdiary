@@ -302,7 +302,7 @@ function candidatesFor(input: ReminderPlanInput): Candidate[] {
       expiresAt: window.end,
       payload: {
         title: "Timesheet due",
-        body: "Today is the last working day of the pay period. Your hours are ready to copy.",
+        body: "Today is the last working day of this timesheet. Your hours are ready to copy.",
         url: `/timesheet/${period.start}`,
         tag: "sg-timesheet",
       },

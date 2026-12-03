@@ -12,7 +12,7 @@ export function About({ boot }: { boot: BootData | null }) {
         <h1 className="dd-h1">About Desk Drawer</h1>
         <p>
           Desk Drawer is where a few small work tools are kept. Each one does one job: run a
-          planning poker round, reflect on the day, count the working day down, keep a sprint diary.
+          planning poker round, reflect on the day, make the working day count, keep a sprint diary.
           None of them is a system, and none needs the others.
         </p>
         <p>

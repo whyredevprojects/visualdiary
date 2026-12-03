@@ -263,8 +263,8 @@ function Calendar({
           if (credited > 0) labelParts.push(`${formatHours(msToMinutes(credited), display)} hours`);
           if (entry?.dto.override) labelParts.push(OVERRIDE_LABELS[entry.dto.override.type]);
           if (t?.needsReview) labelParts.push("needs review");
-          if (periodStarts.has(date)) labelParts.push("pay period starts");
-          if (paydays.has(date)) labelParts.push("payday");
+          if (periodStarts.has(date)) labelParts.push("timesheet period starts");
+          if (paydays.has(date)) labelParts.push("timesheet due");
           return (
             <li key={date} className={classes.join(" ")}>
               <Link to={paths.day(date)} aria-label={labelParts.join(", ")}>
@@ -273,7 +273,7 @@ function Calendar({
                   {t?.needsReview ? (
                     <wa-icon name="circle-exclamation" className="sg-timesheet-cal-flag"></wa-icon>
                   ) : paydays.has(date) ? (
-                    <wa-icon name="money-bill" className="sg-timesheet-cal-pay"></wa-icon>
+                    <wa-icon name="file-signature" className="sg-timesheet-cal-pay"></wa-icon>
                   ) : null}
                 </span>
                 <span className="sg-timesheet-cal-hours">
@@ -293,9 +293,9 @@ function Calendar({
         })}
       </ol>
       <p className="wa-caption-s sg-quiet wa-cluster wa-gap-m">
-        <span className="sg-timesheet-legend-period">Pay period starts</span>
+        <span className="sg-timesheet-legend-period">Period starts</span>
         <span className="wa-cluster wa-gap-2xs">
-          <wa-icon name="money-bill"></wa-icon> Payday
+          <wa-icon name="file-signature"></wa-icon> Timesheet due
         </span>
       </p>
     </section>

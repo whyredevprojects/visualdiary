@@ -16,8 +16,8 @@ test.describe("onboarding", () => {
     await page.getByRole("button", { name: "Next" }).click();
 
     // 2. Pay period: asked, not guessed.
-    await expect(page.getByRole("heading", { name: "Your pay period" })).toBeVisible();
-    await expect(page.getByText(/This period: .*, paid Thu/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your timesheet period" })).toBeVisible();
+    await expect(page.getByText(/This period: .*, due Thu/)).toBeVisible();
     await page.getByRole("button", { name: "Next" }).click();
 
     // 3. Reminders: the permission prompt only follows a tap.

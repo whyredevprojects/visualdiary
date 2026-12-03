@@ -312,7 +312,7 @@ export function PayPeriodFields({
         ></wa-input>
       ) : null}
       <NumberSelect
-        label="Payday"
+        label="Timesheet due"
         value={value.paydayOffsetDays}
         options={OFFSET_OPTIONS}
         hint="4 days after a period that ends on Sunday is the Thursday after."

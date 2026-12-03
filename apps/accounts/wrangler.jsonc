@@ -55,7 +55,7 @@
     "EMAIL_FROM_ADDRESS": "noreply@mail.deskdrawer.work",
     // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
     // (whose widget lists accounts.deskdrawer.work) is filled in.
-    "TURNSTILE_SITE_KEY": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFw-N10SYlcMKbpl",
     "ALLOWED_EMAIL_DOMAINS": ""
   }
   // Secrets (scripts/ensure-secrets.ts in CI creates the first if missing):

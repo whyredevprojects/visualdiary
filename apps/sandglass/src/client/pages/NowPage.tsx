@@ -194,7 +194,7 @@ function NowScreen({ server, tags }: { server: NowDto; tags: readonly TagDto[] }
     const before = today;
     const lunchPaid = lunchAvailableOn(todayDto);
     const shortMs = before.remainingMs;
-    // Done with time in hand but past the scheduled end: no "Leaving early?",
+    // Done with time in hand but within five minutes of the end: no "Leaving early?",
     // the toast says how much was left instead.
     const afterHours =
       action === "done" &&

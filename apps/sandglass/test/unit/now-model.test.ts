@@ -408,12 +408,19 @@ describe("after-hours done", () => {
   const msg = (shortMs: number, weekAfterMs: number | null = null, date = TUE) =>
     shortDayMessage({ date, shortMs, targetMs: T, weekAfterMs });
 
-  it("is after hours from the scheduled end on, only with time left on a working day", () => {
+  it("is after hours from five minutes before the scheduled end on, only with time left on a working day", () => {
     expect(isAfterHours(END, END, T, 42 * M)).toBe(true);
     expect(isAfterHours(END + M, END, T, 42 * M)).toBe(true);
-    expect(isAfterHours(END - 1, END, T, 42 * M)).toBe(false);
+    expect(isAfterHours(END - 5 * M, END, T, 42 * M)).toBe(true);
+    expect(isAfterHours(END - 5 * M - 1, END, T, 42 * M)).toBe(false);
     expect(isAfterHours(END, END, 0, 42 * M)).toBe(false);
     expect(isAfterHours(END, END, T, 0)).toBe(false);
+  });
+
+  it("is after hours with five minutes or less left in the glass, whatever the clock", () => {
+    expect(isAfterHours(END - H(1), END, T, 5 * M)).toBe(true);
+    expect(isAfterHours(END - H(1), END, T, 5 * M + 1)).toBe(false);
+    expect(isAfterHours(END - H(1), END, 0, 5 * M)).toBe(false);
   });
 
   it("finds the end of a night shift that starts after midnight", () => {
@@ -424,7 +431,8 @@ describe("after-hours done", () => {
     // 02:00 is before the 04:00 rollover, so TUE's shift runs 02:00-11:00 on WED.
     const end = scheduledEndAt(night, TUE, ZONE, 540, 4);
     expect(end).toBe(at("2026-12-02", "11:00"));
-    expect(isAfterHours(at("2026-12-02", "10:59"), end, T, 30 * M)).toBe(false);
+    expect(isAfterHours(at("2026-12-02", "10:54"), end, T, 30 * M)).toBe(false);
+    expect(isAfterHours(at("2026-12-02", "10:55"), end, T, 30 * M)).toBe(true);
     expect(isAfterHours(at("2026-12-02", "11:00"), end, T, 30 * M)).toBe(true);
     expect(isAfterHours(at(TUE, "18:00"), end, T, 30 * M)).toBe(false);
   });

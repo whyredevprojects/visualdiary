@@ -38,7 +38,7 @@ export function hourNow(): number {
 /**
  * The same day every weekday, starting `hoursAgo` whole hours before the
  * current hour, so a spec reads the same whatever the time it runs.
- * Done for today asks "Leaving early?" only before the scheduled end.
+ * Done for today asks "Leaving early?" only until five minutes before the scheduled end.
  */
 export function everyDayFrom(hoursAgo: number, targetMinutes: number): UpdateSettingsInput {
   const start = `${String((hourNow() - hoursAgo + 24) % 24).padStart(2, "0")}:00`;

@@ -10,6 +10,7 @@ import { normalizeName } from "../server/auth";
 import { CONFIRM_PAGE_PATH, confirmLinkUrl } from "../server/confirm-link";
 import { devMailboxEnabled, readDevMailbox } from "../server/email";
 import { HttpError, notFound, unauthorized } from "../server/errors";
+import { googleConfigured } from "../server/google";
 import { type AccountsEnv, authRateLimit } from "../server/middleware";
 import { passkeysEnabled } from "../server/passkeys";
 import {
@@ -22,6 +23,7 @@ import {
 import { requireTurnstile } from "../server/turnstile";
 import type { SessionUser } from "../service/api";
 import { returnToOptions } from "./auth";
+import { googleRoutes } from "./google";
 import { passkeyRoutes } from "./passkeys";
 import { consumeReturnTo } from "./return-to";
 
@@ -52,6 +54,7 @@ const forwardNormalized = async (c: Context<AccountsEnv>) => normalizeError(awai
 /** Public configuration for the login page, for the app `returnTo` belongs to. */
 export interface CentralLoginConfig {
   turnstileSiteKey: string | null;
+  /** Sign in with Google (M6): on only with GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET set. */
   google: boolean;
   /** Passkey sign-in (M8): on whenever the login origin is configured. */
   passkeys: boolean;
@@ -68,7 +71,7 @@ export function centralLoginConfig(
   const { id, name, accent, accentText } = destination.app;
   return {
     ...publicAccountsConfig(env),
-    google: false,
+    google: googleConfigured(env),
     passkeys: passkeysEnabled(env),
     app: { id, name, accent, accentText },
     returnTo: destination.url,
@@ -162,6 +165,9 @@ export function centralAccountsRoutes() {
         await c.var.auth.api.revokeSessions({ headers: c.req.raw.headers });
         return c.json({ ok: true }, 200, { "Cache-Control": "no-store" });
       })
+      // Sign in with Google and the account page's Google row (./google.ts).
+      // Every route there is 404 unless Google is configured.
+      .route("/", googleRoutes())
       // Passkey ceremonies and the account page's list (./passkeys.ts).
       .route("/passkey", passkeyRoutes())
       .get("/dev-mailbox", (c) => {

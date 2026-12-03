@@ -8,6 +8,7 @@
   "include": [
     "src/worker",
     "test",
+    "e2e/fake-google-core.ts",
     "../../packages/accounts/src/server",
     "../../packages/accounts/src/central",
     "../../packages/accounts/src/service",

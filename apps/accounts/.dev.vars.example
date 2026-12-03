@@ -19,3 +19,9 @@ COOKIE_DOMAIN=
 # TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 # Passkeys need nothing here: on http://localhost the WebAuthn RP ID is
 # always "localhost" (wrangler.jsonc's PASSKEY_RP_ID applies on https only).
+# Optional: Sign in with Google. Both values on, Google is on; either one
+# missing, the button and every Google route are gone. Use a separate dev
+# OAuth client whose authorised redirect URI is exactly
+# http://localhost:5176/api/auth/callback/google (plan section 17).
+# GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+# GOOGLE_CLIENT_SECRET=GOCSPX-...

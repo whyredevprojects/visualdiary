@@ -24,6 +24,14 @@ import { confirmLinkUrl } from "./confirm-link";
 import { type Email, type EmailBindings, sendEmail } from "./email";
 import { type Branding, signInEmail } from "./email-templates";
 import {
+  blankProviderTokens,
+  GOOGLE_EMAIL_NOT_VERIFIED_CODE,
+  type GoogleBindings,
+  googleConfigured,
+  googleEndpointsPlugin,
+  googleProviderOptions,
+} from "./google";
+import {
   type PasskeyBindings,
   passkeyConfig,
   passkeyPlugin,
@@ -89,7 +97,10 @@ export const DISABLED_AUTH_PATHS = [
   "/delete-user/callback",
   "/send-verification-email",
   "/verify-email",
-  // Social sign-in and linked accounts (none configured).
+  // Social sign-in and linked accounts. Google (M6) is reached only through
+  // the login origin's own routes (src/central/google.ts), which call these
+  // through auth.api with server-built callback URLs. The OAuth callback
+  // (/callback/:id) is forwarded only when Google is configured.
   "/sign-in/social",
   "/link-social",
   "/unlink-account",
@@ -168,11 +179,14 @@ const tooManyGuesses = () =>
 /** Requests that prove control of the mailbox (and may create the user). */
 const EMAIL_PROOF_PATHS = new Set(["/magic-link/verify", "/sign-in/email-otp"]);
 
+/** better-auth's OAuth callback endpoint (`/callback/google`), as hooks see its path. */
+export const OAUTH_CALLBACK_PATH = "/callback/:id";
+
 /** Requests that name an email address to sign in as. */
 const SIGN_IN_PATHS = new Set(["/sign-in/magic-link", "/sign-in/email-otp"]);
 
 /** The Worker bindings every product needs for accounts. */
-export interface AccountsBindings extends EmailBindings, PasskeyBindings {
+export interface AccountsBindings extends EmailBindings, PasskeyBindings, GoogleBindings {
   /** Secret: signs this product's session cookies (32+ random bytes). */
   BETTER_AUTH_SECRET: string;
   /** Public origin, e.g. https://diary.example.com. Recommended in production. */
@@ -205,6 +219,17 @@ export type SignInLinkHook = (link: {
   expiresAt: Date;
 }) => Promise<Branding>;
 
+/**
+ * Central login: a provider account (Google) was just linked to an account
+ * that already existed (never called for an account created by that sign-in).
+ */
+export type AccountLinkedHook = (linked: {
+  user: { id: string; email: string };
+  providerId: string;
+  /** The address the provider reported for its account. */
+  providerEmail: string | null;
+}) => void;
+
 export type AccountsOptions = {
   /** The shared identity database (holds the tables in ./schema.ts). */
   db: D1Database;
@@ -224,6 +249,8 @@ export type AccountsOptions = {
       central: SignInLinkHook;
       /** The name passkey managers show for the account (the suite's). */
       rpName: string;
+      /** Tells the account owner about a new linked sign-in method. */
+      onAccountLinked?: AccountLinkedHook;
       branding?: undefined;
     }
 );
@@ -333,6 +360,11 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
   // a bad RP ID fails the deploy's first request instead of binding
   // passkeys to the wrong one. (No BETTER_AUTH_URL, no passkeys.)
   const passkeys = central && passkeysEnabled(env) ? passkeyConfig(env) : null;
+  // Google (M6), only on the login origin and only with both secrets set.
+  const google = !!central && googleConfigured(env);
+  const googleEndpoints = google ? googleEndpointsPlugin(env) : null;
+  // Requests that created a user: their provider account isn't a new link.
+  const creatingUser = new WeakSet<object>();
   const auth = betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     // When unset, better-auth derives the base URL from each request.
@@ -409,7 +441,45 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
         db: options.db,
         domains,
       }),
+      ...(googleEndpoints ? [googleEndpoints] : []),
     ],
+    ...(google ? { socialProviders: { google: googleProviderOptions(env) } } : {}),
+    account: {
+      accountLinking: {
+        // A Google sign-in whose address matches an existing account links
+        // to it only when Google says the address is verified (Google is not
+        // a trusted provider, so better-auth checks email_verified). The
+        // account page's explicit "Connect" may link a Google account with
+        // a different address; it needs a fresh session (src/central/google.ts).
+        enabled: true,
+        allowDifferentEmails: true,
+        updateUserInfoOnLink: false,
+      },
+      additionalFields: {
+        // accounts.email: the provider's address, for the account page.
+        email: { type: "string", required: false },
+      },
+    },
+    user: {
+      // Every OAuth identity (Google) is checked at sign-up, link and each
+      // sign-in, before any user or session exists: Google must have verified
+      // the address, and it must be in ALLOWED_EMAIL_DOMAINS. Unverified comes
+      // first, so its answer never depends on the domain or on whether the
+      // address has an account (an unverified address matching an account is
+      // refused by better-auth as "account not linked", reported the same way).
+      validateUserInfo: ({ user, source }) => {
+        if (source.method !== "oauth") return;
+        if (user.emailVerified !== true) {
+          return {
+            error: GOOGLE_EMAIL_NOT_VERIFIED_CODE,
+            errorDescription: "The provider hasn't verified this address",
+          };
+        }
+        if (typeof user.email !== "string" || !isEmailAllowed(user.email, domains)) {
+          return { error: DOMAIN_RESTRICTED_CODE, errorDescription: DOMAIN_RESTRICTED_MESSAGE };
+        }
+      },
+    },
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
@@ -443,8 +513,17 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
             assertDomainAllowed(user.email, domains);
             // Accounts created by link or code may arrive without a name.
             const provedEmail = EMAIL_PROOF_PATHS.has(ctx?.path ?? "");
-            const name = provedEmail && !user.name?.trim() ? nameFromEmail(user.email) : user.name;
+            let name = provedEmail && !user.name?.trim() ? nameFromEmail(user.email) : user.name;
+            // A Google account brings its own name; it's cut to our limit,
+            // and an empty one falls back like an email sign-in's.
+            if (ctx?.path === OAUTH_CALLBACK_PATH) {
+              name =
+                user.name?.trim().slice(0, ACCOUNT_LIMITS.nameMax) || nameFromEmail(user.email);
+            }
             return { data: { ...user, name: normalizeName(name), image: null } };
+          },
+          after: async (_user, ctx) => {
+            if (ctx) creatingUser.add(ctx);
           },
         },
         update: {
@@ -456,6 +535,36 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
               return { data: { ...data, name: normalizeName(data.name) } };
             }
             return { data };
+          },
+        },
+      },
+      // Provider tokens are never kept: nothing uses Google's APIs later.
+      account: {
+        create: {
+          before: async (account) => ({ data: blankProviderTokens(account) }),
+          after: async (account, ctx) => {
+            const notify = "onAccountLinked" in options ? options.onAccountLinked : undefined;
+            if (!notify || !ctx || creatingUser.has(ctx)) return;
+            const user = await ctx.context.internalAdapter.findUserById(account.userId);
+            if (!user) return;
+            const providerEmail = (account as { email?: unknown }).email;
+            notify({
+              user: { id: user.id, email: user.email },
+              providerId: account.providerId,
+              providerEmail: typeof providerEmail === "string" ? providerEmail : null,
+            });
+          },
+        },
+        update: { before: async (account) => ({ data: blankProviderTokens(account) }) },
+      },
+      session: {
+        create: {
+          // Backstop for an OAuth sign-in into an existing account whose own
+          // address (not the provider's) is outside ALLOWED_EMAIL_DOMAINS.
+          before: async (session, ctx) => {
+            if (ctx?.path !== OAUTH_CALLBACK_PATH || domains.length === 0) return;
+            const found = await ctx.context.internalAdapter.findUserById(session.userId);
+            assertDomainAllowed(found?.email ?? "", domains);
           },
         },
       },

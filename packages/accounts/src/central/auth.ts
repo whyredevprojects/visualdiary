@@ -4,14 +4,15 @@
  * to, with the link's destination kept server-side (./return-to.ts).
  */
 
-import { type App, type AppMatchOptions, SUITE_NAME, validateReturnTo } from "../apps";
+import { type App, type AppMatchOptions, HOME_APP, SUITE_NAME, validateReturnTo } from "../apps";
 import {
   type AccountsAuth,
   type AccountsBindings,
   createAccountsAuth,
   secureCookiesFor,
+  sendInBackground,
 } from "../server/auth";
-import type { Branding } from "../server/email-templates";
+import { type Branding, googleConnectedEmail } from "../server/email-templates";
 import { storeReturnTo } from "./return-to";
 
 /** How an app names itself in central-login sign-in emails. */
@@ -38,11 +39,25 @@ export function returnToOptions(env: Pick<AccountsBindings, "BETTER_AUTH_URL">):
   }
 }
 
+/** The account page on the login origin, for links in account emails. */
+export function accountPageUrl(env: Pick<AccountsBindings, "BETTER_AUTH_URL">): string {
+  return `${env.BETTER_AUTH_URL ? new URL(env.BETTER_AUTH_URL).origin : ""}/account`;
+}
+
 export function createCentralAuth(env: AccountsBindings, db: D1Database): AccountsAuth {
   const options = returnToOptions(env);
   return createAccountsAuth(env, {
     db,
     rpName: SUITE_NAME,
+    onAccountLinked: ({ user, providerEmail }) => {
+      sendInBackground(env, {
+        ...googleConnectedEmail(brandingFor(HOME_APP), user.email, {
+          googleEmail: providerEmail,
+          accountUrl: accountPageUrl(env),
+        }),
+        fromName: SUITE_NAME,
+      });
+    },
     central: async ({ token, metadata, adapter, expiresAt }) => {
       // The browser names a destination, never the app or any text: the
       // app (and so the branding) follows from the validated URL.

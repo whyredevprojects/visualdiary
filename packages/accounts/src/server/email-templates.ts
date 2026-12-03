@@ -134,3 +134,39 @@ export function passkeyAddedEmail(
     text: `${lead}\n\n${ifNot}\n\nYour account: ${accountUrl}\n`,
   };
 }
+
+/**
+ * Sent when a Google account is linked to an existing account (the account
+ * page's "Connect", or a first Google sign-in whose verified address matches
+ * the account): like a new passkey, a new way in the owner should hear about.
+ * `googleEmail` is the address Google reported for that Google account.
+ */
+export function googleConnectedEmail(
+  branding: Branding,
+  to: string,
+  details: { googleEmail: string | null; accountUrl: string },
+): Email {
+  const account = branding.accountName ?? branding.productName;
+  const { googleEmail, accountUrl } = details;
+  const subject = `Google sign-in was added to your ${account} account`;
+  const lead = googleEmail
+    ? `The Google account ${googleEmail} can now sign in to your ${account} account.`
+    : `A Google account can now sign in to your ${account} account.`;
+  const ifNot =
+    "If this was you, there's nothing to do. If it wasn't, open your account, disconnect Google and sign out everywhere.";
+  const safeUrl = escapeHtml(accountUrl);
+  const html = emailFrame(
+    branding.productName,
+    `<h1 style="margin:0 0 12px;font-size:20px">${escapeHtml(subject)}</h1>
+          <p style="margin:0 0 16px;line-height:1.5;color:#52514e">${escapeHtml(lead)}</p>
+          <p style="margin:0 0 24px;line-height:1.5;color:#52514e">${escapeHtml(ifNot)}</p>
+          <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:${safeAccent(branding.accent)};color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Review your sign-in methods</a></p>
+          <p style="margin:0;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>`,
+  );
+  return {
+    to,
+    subject,
+    html,
+    text: `${lead}\n\n${ifNot}\n\nYour account: ${accountUrl}\n`,
+  };
+}

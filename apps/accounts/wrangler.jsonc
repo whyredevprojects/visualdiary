@@ -60,5 +60,8 @@
   }
   // Secrets (scripts/ensure-secrets.ts in CI creates the first if missing):
   //   BETTER_AUTH_SECRET    signs the suite's session cookie
-  // Set by hand: RESEND_API_KEY; optionally TURNSTILE_SECRET_KEY.
+  // Set by hand: RESEND_API_KEY; optionally TURNSTILE_SECRET_KEY; optionally
+  // GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, which together switch on
+  // "Sign in with Google" (redirect URI
+  // https://accounts.deskdrawer.work/api/auth/callback/google; plan section 17).
 }

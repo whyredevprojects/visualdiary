@@ -91,7 +91,7 @@ const handleIdentifier = (challenge: string) => `passkey-user-handle:${challenge
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 /** auth.api with `asResponse`, with a thrown APIError turned into its response. */
-async function apiResponse(call: () => Promise<Response>): Promise<Response> {
+export async function apiResponse(call: () => Promise<Response>): Promise<Response> {
   try {
     return await call();
   } catch (error) {

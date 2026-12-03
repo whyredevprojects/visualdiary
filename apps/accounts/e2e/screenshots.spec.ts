@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { mockApi } from "./mock-api";
+import { mockApi, samplePasskeys } from "./mock-api";
 
 /**
  * Screenshots of the main login pages for design review (docs/home/design.md),
@@ -30,8 +30,9 @@ const PAGES: { name: string; open: (page: Page) => Promise<void> }[] = [
   {
     name: "sign-in",
     open: async (page) => {
-      await mockApi(page);
+      await mockApi(page, { passkeys: true });
       await page.goto(`/login?return_to=${encodeURIComponent(POKER)}`);
+      await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
       await page.getByLabel("Email address").fill("ada@example.com");
       await page.getByLabel("Email address").blur();
     },
@@ -57,9 +58,32 @@ const PAGES: { name: string; open: (page: Page) => Promise<void> }[] = [
   {
     name: "account",
     open: async (page) => {
-      await mockApi(page, { user: ada });
+      await mockApi(page, { user: ada, passkeys: true, passkeyList: samplePasskeys() });
       await page.goto("/account");
       await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(
+        2,
+      );
+    },
+  },
+  {
+    name: "passkey-offer",
+    open: async (page) => {
+      // The offer needs a device that can make a passkey.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("WebAuthn.enable");
+      await cdp.send("WebAuthn.addVirtualAuthenticator", {
+        options: {
+          protocol: "ctap2",
+          transport: "internal",
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+        },
+      });
+      await mockApi(page, { user: ada, passkeys: true, holdContinue: true });
+      await page.goto(`/continue?return_to=${encodeURIComponent(POKER)}&after=email`);
+      await expect(page.getByRole("heading", { name: "Sign in faster next time?" })).toBeVisible();
     },
   },
 ];

@@ -4,7 +4,8 @@ import { type APIRequestContext, expect, type Page, test } from "@playwright/tes
  * One account across the suite, against real local servers
  * (playwright.suite.config.ts): sign in once on the login origin, be signed
  * in on Tidemark, Sandglass and the Desk Drawer home page, sign out in one
- * app, be signed out everywhere.
+ * app, be signed out everywhere; then back in with the passkey added after
+ * the first sign-in.
  *
  * Locally every dev server is on `localhost`, and cookies ignore ports, so
  * the accounts Worker's host-only session cookie reaches every app, as the
@@ -43,10 +44,27 @@ function get(page: Page, url: string) {
   return page.request.get(url, { failOnStatusCode: false });
 }
 
-test("sign in once, signed in everywhere; sign out in one app, signed out everywhere", async ({
+test("sign in once, signed in everywhere; sign out in one app, signed out everywhere; passkey back in", async ({
   page,
 }) => {
   const email = `suite-${Date.now()}@example.com`;
+  // A platform authenticator (Touch ID, say), so the login page offers a passkey.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  // It would answer passkey autofill by itself; this test presses the button.
+  await page.addInitScript(() => {
+    PublicKeyCredential.isConditionalMediationAvailable = async () => false;
+  });
 
   // Signed out everywhere to begin with.
   expect((await get(page, `${TIDEMARK}/api/me`)).status()).toBe(401);
@@ -65,6 +83,10 @@ test("sign in once, signed in everywhere; sign out in one app, signed out everyw
   await page.getByRole("button", { name: "Continue with email" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
   await page.getByLabel("6-digit code").fill(await signInCode(page.request, email));
+
+  // After an email sign-in the login origin offers a passkey; take it.
+  await expect(page.getByRole("heading", { name: "Sign in faster next time?" })).toBeVisible();
+  await page.getByRole("button", { name: "Add a passkey" }).click();
 
   // Back on Tidemark (it may route a new account through its onboarding first).
   await page.waitForURL((url) => url.origin === TIDEMARK);
@@ -104,4 +126,10 @@ test("sign in once, signed in everywhere; sign out in one app, signed out everyw
   ).toBeVisible();
   await page.goto(`${TIDEMARK}/journal`);
   await expect(page).toHaveURL(/^http:\/\/localhost:5176\/login\?return_to=/);
+
+  // Back in with the passkey: no email, same hand-off, every app signed in.
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await page.waitForURL((url) => url.origin === TIDEMARK);
+  expect(((await (await get(page, `${TIDEMARK}/api/me`)).json()) as Me).user).toEqual(user);
+  expect(((await (await get(page, `${SANDGLASS}/api/me`)).json()) as Me).user).toEqual(user);
 });

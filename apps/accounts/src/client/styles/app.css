@@ -1118,6 +1118,23 @@ a:hover {
   overflow-wrap: anywhere;
 }
 
+/* A method row with actions at its right (Google), and room below for a
+   confirmation step or a status line. */
+.dd-method--google {
+  grid-template-columns: 20px 1fr auto;
+}
+
+.dd-method-more {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dd-space-2);
+}
+
+.dd-method-more:not(:has(> :not(:empty))) {
+  display: none;
+}
+
 .dd-method-actions {
   display: flex;
   gap: var(--dd-space-1);
@@ -1163,6 +1180,12 @@ a:hover {
   }
   .dd-passkey > wa-icon {
     margin-block-start: 2px;
+  }
+  .dd-method--google .dd-method-actions {
+    grid-column: 2;
+  }
+  .dd-method--google .dd-method-actions > .dd-btn--plain {
+    margin-inline-start: -4px;
   }
   .dd-passkey .dd-method-actions {
     grid-column: 2;

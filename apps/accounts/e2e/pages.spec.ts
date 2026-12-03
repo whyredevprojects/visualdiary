@@ -41,6 +41,43 @@ test.describe("sign-in page", () => {
     await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
   });
 
+  test("Sign in with Google sends only the destination, then leaves for Google", async ({
+    page,
+  }) => {
+    const api = await mockApi(page, { google: true });
+    await page.goto(login());
+    await page.getByRole("button", { name: "Sign in with Google" }).click();
+    await expect(page.getByRole("heading", { name: "Choose an account" })).toBeVisible();
+    expect(api.requests.find((r) => r.path === "/api/auth/sign-in/social")?.body).toEqual({
+      provider: "google",
+      returnTo: TIDEMARK,
+    });
+  });
+
+  test("a cancelled Google sign-in says so under the button", async ({ page }) => {
+    await mockApi(page, { google: true });
+    await page.goto(`${login()}&error=access_denied`);
+    const button = page.getByRole("button", { name: "Sign in with Google" });
+    await expect(button).toBeVisible();
+    await expect(page.getByText("Google sign-in was cancelled.")).toBeVisible();
+    await expect(page.getByText("to continue to Tidemark.")).toBeVisible();
+  });
+
+  for (const [code, words] of [
+    ["email_not_verified", "Google hasn't verified that address"],
+    ["domain_restricted", "That Google account's address can't sign in here."],
+    ["google_expired", "took too long or was started elsewhere"],
+    ["<script>", "That sign-in didn't work. Try again."],
+  ] as const) {
+    test(`a Google sign-in refused with ${code} explains it`, async ({ page }) => {
+      await mockApi(page, { google: true });
+      await page.goto(`${login()}&error=${encodeURIComponent(code)}`);
+      await expect(page.getByText(words)).toBeVisible();
+      // The destination survived the round trip.
+      await expect(page.getByText("to continue to Tidemark.")).toBeVisible();
+    });
+  }
+
   test("checks the address before sending", async ({ page }) => {
     const api = await mockApi(page);
     await page.goto(login());
@@ -211,6 +248,29 @@ test.describe("handoff", () => {
     await expect(page).toHaveURL(/\/login\?return_to=/);
   });
 
+  test("after a Google sign-in, offers a passkey like after email", async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+      },
+    });
+    await mockApi(page, {
+      user: { id: "u1", email: "ada@example.com", name: "Ada" },
+      google: true,
+      passkeys: true,
+    });
+    await page.goto(`/continue?return_to=${encodeURIComponent(TIDEMARK)}&after=google`);
+    await expect(page.getByRole("heading", { name: "Sign in faster next time?" })).toBeVisible();
+    // Remembered for the sign-in page's "Last used" tag.
+    expect(await page.evaluate(() => localStorage.getItem("dd:last-method"))).toBe("google");
+  });
+
   test("offers a button when the redirect is slow", async ({ page }) => {
     await mockApi(page, { holdSession: true });
     await page.goto(`/continue?return_to=${encodeURIComponent(TIDEMARK)}`);
@@ -301,6 +361,61 @@ test.describe("account page", () => {
     await page.getByLabel("6-digit code").fill("419237");
     await expect(page.getByText("Confirmed. You can add a passkey now.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Add a passkey" })).toBeFocused();
+  });
+
+  test("Google: not connected, then Connect leaves for Google", async ({ page }) => {
+    const api = await mockApi(page, { user: ada, google: true });
+    await page.goto("/account");
+    const row = page.locator('[data-method="google"]');
+    await expect(row).toContainText("Not connected");
+    await row.getByRole("button", { name: "Connect" }).click();
+    await expect(page.getByRole("heading", { name: "Choose an account" })).toBeVisible();
+    expect(api.requests.map((r) => r.path)).toContain("/api/auth/google/link");
+  });
+
+  test("Google: an old session confirms by email code before connecting", async ({ page }) => {
+    await mockApi(page, { user: ada, google: true, fresh: false });
+    await page.goto("/account");
+    const row = page.locator('[data-method="google"]');
+    await row.getByRole("button", { name: "Connect" }).click();
+    await expect(row.getByText("For your security, confirm it's you.")).toBeVisible();
+    await row.getByRole("button", { name: "Email me a code" }).click();
+    await page.getByLabel("6-digit code").fill("419237");
+    await expect(row.getByText("Confirmed. You can connect Google now.")).toBeVisible();
+    await expect(row.getByRole("button", { name: "Connect" })).toBeFocused();
+  });
+
+  test("Google: connected as its address, and Disconnect asks first", async ({ page }) => {
+    const api = await mockApi(page, {
+      user: ada,
+      google: true,
+      googleAccount: { email: "ada@gmail.com", connectedAt: Date.now() },
+    });
+    await page.goto("/account?google=connected");
+    const row = page.locator('[data-method="google"]');
+    await expect(row).toContainText("Connected as ada@gmail.com");
+    await expect(row.getByText("Google connected.")).toBeVisible();
+    await expect(page).toHaveURL(/\/account$/);
+    await row.getByRole("button", { name: "Disconnect" }).click();
+    const dialog = page.getByRole("dialog", { name: "Disconnect Google?" });
+    await expect(dialog).toBeVisible();
+    await expect(page.getByText("You'll still be able to sign in by email.")).toBeVisible();
+    await page
+      .locator("wa-dialog[open] .dd-dialog-actions")
+      .getByRole("button", { name: "Disconnect" })
+      .click();
+    await expect(row).toContainText("Not connected");
+    await expect(row.getByText("Google disconnected.")).toBeVisible();
+    expect(api.requests.map((r) => r.path)).toContain("/api/auth/google/unlink");
+  });
+
+  test("Google: says why a Connect came back without connecting", async ({ page }) => {
+    await mockApi(page, { user: ada, google: true });
+    await page.goto("/account?google_error=google_in_use");
+    await expect(
+      page.getByText("That Google account already signs in to another Desk Drawer account."),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/account$/);
   });
 
   test("sign out everywhere asks first", async ({ page }) => {

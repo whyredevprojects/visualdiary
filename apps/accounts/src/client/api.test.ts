@@ -202,6 +202,51 @@ describe("httpClient passkeys", () => {
   });
 });
 
+describe("httpClient Google (M6)", () => {
+  it("sends only the destination, never callback URLs", async () => {
+    const calls = stubFetch(() => json({ url: "https://accounts.google.com/o/oauth2/v2/auth?x" }));
+    await expect(
+      httpClient.googleSignIn({ returnTo: "https://tidemark.deskdrawer.work/entries/7" }),
+    ).resolves.toEqual({ url: "https://accounts.google.com/o/oauth2/v2/auth?x" });
+    expect(calls[0]?.url).toBe("/api/auth/sign-in/social");
+    expect(bodyOf(calls[0] as Call)).toEqual({
+      provider: "google",
+      returnTo: "https://tidemark.deskdrawer.work/entries/7",
+    });
+  });
+
+  it("reads, connects and disconnects the account page's Google row", async () => {
+    const calls = stubFetch((call) =>
+      call.url === ENDPOINTS.google
+        ? json({ account: { email: "ada@gmail.com", connectedAt: 1 }, fresh: true })
+        : call.url === ENDPOINTS.googleLink
+          ? json({ url: "https://accounts.google.com/o/oauth2/v2/auth?y" })
+          : json({ ok: true }),
+    );
+    await expect(httpClient.googleStatus()).resolves.toEqual({
+      account: { email: "ada@gmail.com", connectedAt: 1 },
+      fresh: true,
+    });
+    await expect(httpClient.connectGoogle()).resolves.toEqual({
+      url: "https://accounts.google.com/o/oauth2/v2/auth?y",
+    });
+    await httpClient.disconnectGoogle();
+    expect(calls.map((c) => [c.url, c.init.method])).toEqual([
+      ["/api/auth/google", undefined],
+      ["/api/auth/google/link", "POST"],
+      ["/api/auth/google/unlink", "POST"],
+    ]);
+  });
+
+  it("calls an old session not fresh when connecting", async () => {
+    stubFetch(() => json({ error: { code: "SESSION_NOT_FRESH", message: "x" } }, 403));
+    await expect(httpClient.connectGoogle()).rejects.toMatchObject({
+      status: 403,
+      code: "SESSION_NOT_FRESH",
+    });
+  });
+});
+
 describe("errorFrom", () => {
   it("accepts better-auth's bare { code, message }", () => {
     expect(errorFrom(403, { code: "TOO_MANY_ATTEMPTS", message: "x" })).toMatchObject({

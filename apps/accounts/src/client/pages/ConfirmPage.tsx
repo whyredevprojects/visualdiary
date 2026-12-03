@@ -67,7 +67,7 @@ export function ConfirmPage() {
     forgetPending();
     // The handoff page re-validates the destination; anything the registry
     // refuses lands on the home app.
-    navigate(handoffPath(redirect, { afterEmail: true }), { replace: true });
+    navigate(handoffPath(redirect, { after: "email" }), { replace: true });
   }
 
   async function confirm() {

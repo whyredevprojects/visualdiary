@@ -27,8 +27,10 @@ export interface MockOptions {
   holdContinue?: boolean;
   /** The account's passkeys (GET /api/auth/passkey/list). */
   passkeyList?: MockPasskey[];
-  /** False: adding a passkey first needs an email code. */
+  /** False: adding a passkey or connecting Google first needs an email code. */
   fresh?: boolean;
+  /** The connected Google account (GET /api/auth/google); needs `google`. */
+  googleAccount?: { email: string | null; connectedAt: number } | null;
 }
 
 export interface MockPasskey {
@@ -110,7 +112,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Mo
   let passkeys = [...(options.passkeyList ?? [])];
   // A sign-in code starts a fresh session.
   let fresh = options.fresh ?? true;
+  let googleAccount = options.googleAccount ?? null;
   const requests: MockApi["requests"] = [];
+  /** Where "Google" is: a page of the mock that says so. */
+  const googlePage = (from: string) => `${from}/api/__google`;
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -200,6 +205,30 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Mo
           userHandle: found.userHandle,
         });
       }
+      case "/api/auth/sign-in/social":
+        if (!options.google) return error(route, [404, "not_found", "Not found"]);
+        return json(route, { url: googlePage(url.origin) });
+      case "/api/auth/google":
+        if (!options.google) return error(route, [404, "not_found", "Not found"]);
+        if (!user) return error(route, [401, "unauthorized", "Please sign in"]);
+        return json(route, { account: googleAccount, fresh });
+      case "/api/auth/google/link":
+        if (!options.google) return error(route, [404, "not_found", "Not found"]);
+        if (!user) return error(route, [401, "unauthorized", "Please sign in"]);
+        if (!fresh) return error(route, [403, "SESSION_NOT_FRESH", "Confirm it's you first."]);
+        return json(route, { url: googlePage(url.origin) });
+      case "/api/auth/google/unlink":
+        if (!options.google || !user || !googleAccount) {
+          return error(route, [404, "not_found", "Not found"]);
+        }
+        googleAccount = null;
+        return json(route, { ok: true });
+      case "/api/__google":
+        return route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: "<!doctype html><title>Google</title><h1>Choose an account</h1>",
+        });
       case "/api/continue":
         continued = url.searchParams.get("return_to");
         if (options.holdContinue) return; // never answered: the page stays put

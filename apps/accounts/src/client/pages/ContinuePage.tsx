@@ -2,9 +2,10 @@
  * /continue?return_to=…: the handoff after any sign-in (design 3.4). Shows
  * "Returning you to Planning Poker…" while the browser goes through
  * /api/continue, which re-validates the destination and redirects. A new
- * account without a name is asked for one first, once. After an email
- * sign-in (`&after=email`), an account without a passkey may be offered one
- * first, unless "Not now" was chosen here in the last 90 days.
+ * account without a name is asked for one first, once. After an email or
+ * Google sign-in (`&after=email`, `&after=google`; the Worker's Google
+ * callback sends people here), an account without a passkey may be offered
+ * one first, unless "Not now" was chosen here in the last 90 days.
  */
 import type { App } from "@workspace/accounts/apps";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
@@ -13,8 +14,9 @@ import { continueUrl, type SessionUser } from "../api";
 import { AuthCard, AuthLayout, CardTitle } from "../components/layout";
 import { Button, FieldMessage, Icon, TextField, ToolMark } from "../components/ui";
 import { browser, useClient, useDocumentTitle, useSession } from "../hooks";
-import { loginPath, resolveDestination } from "../lib/destination";
+import { loginPath, resolveDestination, signedInWith } from "../lib/destination";
 import { addPasskeyProblem, type Problem } from "../lib/messages";
+import { rememberMethod } from "../lib/methods";
 import {
   addPasskey,
   dismissOffer,
@@ -56,11 +58,14 @@ export function ContinuePage() {
   const [askedName, setAskedName] = useState(false);
 
   const user = session.state === "ready" ? session.value : null;
+  const after = signedInWith(params.get("after"));
+  // A Google sign-in only shows it worked here: the login page left for Google.
+  useEffect(() => {
+    if (after === "google" && user) rememberMethod("google");
+  }, [after, user]);
   const askName = !!user && !user.name.trim() && !nameAsked(user.id) && !nameDone;
   // Never stacked with the name question: a passkey waits for a later visit.
-  const offer = usePasskeyOffer(
-    params.get("after") === "email" && !askName && !askedName ? user : null,
-  );
+  const offer = usePasskeyOffer(after && !askName && !askedName ? user : null);
   const signedOut = session.state === "ready" && session.value === null;
   // An unknown session (offline, server error) still goes on: /api/continue
   // decides, and sends anyone signed out back to the login page.

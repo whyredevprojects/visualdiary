@@ -48,6 +48,7 @@ import {
   type Problem,
   passkeySignInProblem,
   sendEmailProblem,
+  startGoogleProblem,
 } from "../lib/messages";
 import { lastMethod, rememberMethod } from "../lib/methods";
 import {
@@ -94,11 +95,15 @@ export function LoginPage() {
   /**
    * Signed in: on to the handoff (or the local page that sent us here).
    * After an email sign-in the handoff may offer a passkey (design 3.4).
+   * (A Google sign-in reaches the handoff from the Worker's callback.)
    */
   function finish(how: "email" | "passkey" | "session" = "session") {
     forgetPending();
     if (next) navigate(next, { replace: true });
-    else navigate(handoffPath(destination.url, { afterEmail: how === "email" }), { replace: true });
+    else
+      navigate(handoffPath(destination.url, how === "email" ? { after: "email" } : {}), {
+        replace: true,
+      });
   }
 
   // Already signed in? Then there is nothing to do here (design 2, routes).
@@ -116,7 +121,12 @@ export function LoginPage() {
     };
   }, []);
 
-  const errorNotice = loginErrorNotice(params.get("error"));
+  const errorCode = params.get("error");
+  const errorNotice = loginErrorNotice(errorCode);
+  // A cancelled Google sign-in is a quiet note under the Google button
+  // (design 3.5); every other outcome is the notice strip.
+  const googleOn = config.state === "ready" && config.value.google;
+  const googleCancelled = googleOn && errorCode === "access_denied" ? errorNotice : null;
   const notice = NOTICES[params.get("notice") ?? ""];
   const cookiesBlocked = typeof navigator !== "undefined" && navigator.cookieEnabled === false;
 
@@ -151,7 +161,7 @@ export function LoginPage() {
             </Notice>
           ) : null}
           {notice ? <Notice>{notice}</Notice> : null}
-          {errorNotice && !sent ? (
+          {errorNotice && !sent && !googleCancelled ? (
             <Notice tone={errorNotice.tone}>{errorNotice.message}</Notice>
           ) : null}
         </>
@@ -191,6 +201,7 @@ export function LoginPage() {
             captcha={captcha}
             returnTo={destination.url}
             defaultEmail={readPending()?.email ?? lastEmail()}
+            googleNote={googleCancelled}
             onPasskeySignedIn={() => finish("passkey")}
             onSend={async (to) => {
               const problem = await send(to);
@@ -219,6 +230,7 @@ function EmailStep({
   captcha,
   returnTo,
   defaultEmail,
+  googleNote,
   onSend,
   onPasskeySignedIn,
 }: {
@@ -233,6 +245,8 @@ function EmailStep({
   captcha: ReturnType<typeof useTurnstile>;
   returnTo: string;
   defaultEmail: string;
+  /** Said under the Google button (a cancelled Google sign-in). */
+  googleNote: Problem | null;
   onSend: (to: Sent) => Promise<Problem | null>;
   onPasskeySignedIn: () => void;
 }) {
@@ -243,6 +257,9 @@ function EmailStep({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleProblem, setGoogleProblem] = useState<Problem | null>(null);
+  // The note from the last round trip (config arrives after the first render).
+  const googleShown = googleProblem ?? (googleBusy ? null : googleNote);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyProblem, setPasskeyProblem] = useState<Problem | null>(null);
   const inFlight = useRef(false);
@@ -349,15 +366,17 @@ function EmailStep({
     else rememberMethod("email");
   }
 
+  /** A full-page redirect to Google; the handoff remembers the method once it worked. */
   async function google() {
+    if (googleBusy) return;
     setGoogleBusy(true);
+    setGoogleProblem(null);
     try {
       const { url } = await client.googleSignIn({ returnTo });
-      rememberMethod("google");
       browser.assign(url);
     } catch (error) {
       setGoogleBusy(false);
-      setProblem(sendEmailProblem(error));
+      setGoogleProblem(startGoogleProblem(error));
     }
   }
 
@@ -446,6 +465,14 @@ function EmailStep({
               Sign in with Google
               {last === "google" ? <Tag brass>Last used</Tag> : null}
             </Button>
+          ) : null}
+          {showGoogle ? (
+            <>
+              <p className="dd-small dd-note" role="status">
+                {googleShown?.tone === "info" ? googleShown.message : null}
+              </p>
+              <FieldMessage message={googleShown?.tone === "danger" ? googleShown.message : null} />
+            </>
           ) : null}
           {showPasskey ? (
             <>

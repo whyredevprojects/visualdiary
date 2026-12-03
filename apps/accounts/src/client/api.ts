@@ -78,6 +78,14 @@ export interface PasskeyList {
   rpId: string | null;
 }
 
+/** The account page's Google row (GET /api/auth/google). */
+export interface GoogleStatus {
+  /** The connected Google account, or null. */
+  account: { email: string | null; connectedAt: number } | null;
+  /** False when connecting first needs an email code (session older than a day). */
+  fresh: boolean;
+}
+
 export interface AccountsClient {
   config(returnTo: string | null): Promise<PublicConfig>;
   sendSignInEmail(input: SendEmailInput): Promise<void>;
@@ -88,8 +96,16 @@ export interface AccountsClient {
   /** Ends every session of this user on every device (and this one). */
   signOutEverywhere(): Promise<void>;
   updateName(name: string): Promise<SessionUser>;
-  /** Google: returns the URL to send the browser to. */
+  /**
+   * Google: returns the URL to send the browser to. Only the destination is
+   * sent; the Worker validates it and builds the callback URLs itself.
+   */
   googleSignIn(input: { returnTo: string }): Promise<{ url: string }>;
+  /** The account page's Google row. */
+  googleStatus(): Promise<GoogleStatus>;
+  /** Connect Google: the URL to send the browser to; 403 SESSION_NOT_FRESH when the session is old. */
+  connectGoogle(): Promise<{ url: string }>;
+  disconnectGoogle(): Promise<void>;
   /** Options for navigator.credentials.get (sets the challenge cookie). */
   passkeyAuthenticationOptions(): Promise<unknown>;
   /** Signs in with an assertion; the page then goes through /api/continue. */
@@ -116,8 +132,11 @@ export const ENDPOINTS = {
   revokeSessions: "/api/auth/revoke-sessions",
   /** Not in 16.8 yet: the account page's name field. */
   updateUser: "/api/auth/update-user",
-  /** M6: only routed when Google is configured. */
+  /** M6: every Google route is 404 unless Google is configured. */
   social: "/api/auth/sign-in/social",
+  google: "/api/auth/google",
+  googleLink: "/api/auth/google/link",
+  googleUnlink: "/api/auth/google/unlink",
   passkeyAuthOptions: "/api/auth/passkey/generate-authenticate-options",
   passkeySignIn: "/api/auth/passkey/sign-in",
   passkeyRegisterOptions: "/api/auth/passkey/generate-register-options",
@@ -234,15 +253,24 @@ export const httpClient: AccountsClient = {
   async googleSignIn({ returnTo }) {
     const body = await request<{ url?: string }>(
       ENDPOINTS.social,
-      post({
-        provider: "google",
-        callbackURL: continueUrl(returnTo),
-        errorCallbackURL: `/login?return_to=${encodeURIComponent(returnTo)}`,
-        disableRedirect: true,
-      }),
+      post({ provider: "google", returnTo }),
     );
     if (!body?.url) throw new ApiError(500, null, "Google sign-in isn't available right now.");
     return { url: body.url };
+  },
+
+  googleStatus() {
+    return request<GoogleStatus>(ENDPOINTS.google);
+  },
+
+  async connectGoogle() {
+    const body = await request<{ url?: string }>(ENDPOINTS.googleLink, post());
+    if (!body?.url) throw new ApiError(500, null, "Google sign-in isn't available right now.");
+    return { url: body.url };
+  },
+
+  async disconnectGoogle() {
+    await request(ENDPOINTS.googleUnlink, post());
   },
 
   passkeyAuthenticationOptions() {

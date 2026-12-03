@@ -40,13 +40,22 @@ export function localNext(value: string | null): string | null {
   return value && LOCAL_PAGES.has(value) ? value : null;
 }
 
+/** How the person just signed in, when the handoff may offer a passkey (design 3.4). */
+export type SignedInWith = "email" | "google";
+
 /**
- * The SPA's handoff page for a destination. `afterEmail`: the person just
- * signed in by email, so the handoff may offer a passkey (design 3.4).
+ * The SPA's handoff page for a destination. `after`: the person just signed
+ * in by email (or Google, whose callback builds the same path on the
+ * Worker), so the handoff may offer a passkey.
  */
-export function handoffPath(returnTo: string, { afterEmail = false } = {}): string {
+export function handoffPath(returnTo: string, { after }: { after?: SignedInWith } = {}): string {
   const path = `/continue?return_to=${encodeURIComponent(returnTo)}`;
-  return afterEmail ? `${path}&after=email` : path;
+  return after ? `${path}&after=${after}` : path;
+}
+
+/** `&after=` on the handoff, if it is one of ours. */
+export function signedInWith(value: string | null): SignedInWith | null {
+  return value === "email" || value === "google" ? value : null;
 }
 
 export function loginPath(

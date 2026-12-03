@@ -38,6 +38,16 @@ const PAGES: { name: string; open: (page: Page) => Promise<void> }[] = [
     },
   },
   {
+    // M6: with Google configured (the button and its note after a cancel).
+    name: "sign-in-google",
+    open: async (page) => {
+      await mockApi(page, { google: true, passkeys: true });
+      await page.goto(`/login?return_to=${encodeURIComponent(POKER)}&error=access_denied`);
+      await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+      await expect(page.getByText("Google sign-in was cancelled.")).toBeVisible();
+    },
+  },
+  {
     name: "code-entry",
     open: async (page) => {
       await mockApi(page);
@@ -64,6 +74,22 @@ const PAGES: { name: string; open: (page: Page) => Promise<void> }[] = [
       await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(
         2,
       );
+    },
+  },
+  {
+    // M6: Google connected, back from Connect.
+    name: "account-google",
+    open: async (page) => {
+      await mockApi(page, {
+        user: ada,
+        google: true,
+        googleAccount: { email: "ada.lovelace@gmail.com", connectedAt: Date.now() },
+        passkeys: true,
+        passkeyList: samplePasskeys(),
+      });
+      await page.goto("/account?google=connected");
+      await expect(page.getByText("Connected as ada.lovelace@gmail.com")).toBeVisible();
+      await expect(page.getByText("Google connected.")).toBeVisible();
     },
   },
   {

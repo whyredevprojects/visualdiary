@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
-import { codeProblem, linkFailure, loginErrorNotice, sendEmailProblem } from "./messages";
+import {
+  codeProblem,
+  connectGoogleProblem,
+  linkFailure,
+  loginErrorNotice,
+  sendEmailProblem,
+} from "./messages";
 
 describe("codeProblem (design 3.2)", () => {
   it.each([
@@ -54,5 +60,21 @@ describe("loginErrorNotice", () => {
     expect(loginErrorNotice("access_denied")).toMatchObject({ tone: "info" });
     expect(loginErrorNotice(null)).toBeNull();
     expect(loginErrorNotice("weird")?.tone).toBe("danger");
+  });
+
+  it("words every code the Google callback sends", () => {
+    expect(loginErrorNotice("email_not_verified")?.message).toMatch(/hasn't verified/);
+    expect(loginErrorNotice("domain_restricted")?.message).toMatch(/can't sign in here/);
+    expect(loginErrorNotice("google_expired")).toMatchObject({ tone: "info" });
+    expect(loginErrorNotice("google_failed")?.message).toMatch(/use email/);
+  });
+});
+
+describe("connectGoogleProblem", () => {
+  it("says why Google wasn't connected", () => {
+    expect(connectGoogleProblem(null)).toBeNull();
+    expect(connectGoogleProblem("access_denied")).toMatchObject({ tone: "info" });
+    expect(connectGoogleProblem("google_in_use")?.message).toMatch(/another Desk Drawer account/);
+    expect(connectGoogleProblem("<b>")?.message).toBe("Couldn't connect Google. Try again.");
   });
 });

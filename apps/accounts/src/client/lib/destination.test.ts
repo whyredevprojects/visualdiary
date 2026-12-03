@@ -10,6 +10,7 @@ import {
   rememberPending,
   resolveDestination,
   secondsLeft,
+  signedInWith,
 } from "./destination";
 
 beforeEach(() => {
@@ -63,9 +64,16 @@ describe("paths", () => {
       "/continue?return_to=https%3A%2F%2Fdeskdrawer.work%2F",
     );
     // After an email sign-in the hand-off may offer a passkey (design 3.4).
-    expect(handoffPath("https://deskdrawer.work/", { afterEmail: true })).toBe(
+    expect(handoffPath("https://deskdrawer.work/", { after: "email" })).toBe(
       "/continue?return_to=https%3A%2F%2Fdeskdrawer.work%2F&after=email",
     );
+    // The Worker builds the same path after a Google sign-in.
+    expect(handoffPath("https://deskdrawer.work/", { after: "google" })).toBe(
+      "/continue?return_to=https%3A%2F%2Fdeskdrawer.work%2F&after=google",
+    );
+    expect(signedInWith("google")).toBe("google");
+    expect(signedInWith("email")).toBe("email");
+    expect(signedInWith("passkey")).toBeNull();
     expect(loginPath({ next: "/account", notice: "session-ended" })).toBe(
       "/login?next=%2Faccount&notice=session-ended",
     );

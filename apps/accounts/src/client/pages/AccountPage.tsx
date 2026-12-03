@@ -13,6 +13,7 @@ import { homeHref, PageLayout } from "../components/layout";
 import { Button, FieldMessage, Icon, Tag, TextField } from "../components/ui";
 import { useClient, useConfig, useDocumentTitle, useSession } from "../hooks";
 import { forgetEmail, isDevOrigin, loginPath } from "../lib/destination";
+import { GoogleMethod } from "./GoogleMethod";
 import { PasskeysSection } from "./PasskeysSection";
 
 const TOOLS = APPS.filter((app) => app.id !== "home");
@@ -120,16 +121,7 @@ function Account({ user, onUser }: { user: SessionUser; onUser: (user: SessionUs
                 <Tag>Always available</Tag>
               </div>
             </li>
-            {flags?.google ? (
-              <li className="dd-method" data-method="google">
-                <img src="/icons/google-g.svg" alt="" width={20} height={20} />
-                <div className="dd-method-body">
-                  <span className="dd-method-title">Google</span>
-                  {/* Linked accounts arrive with M6: connect and disconnect go here. */}
-                  <span className="dd-method-detail">Not connected</span>
-                </div>
-              </li>
-            ) : null}
+            {flags?.google ? <GoogleMethod user={user} /> : null}
           </ul>
           {flags?.passkeys ? <PasskeysSection user={user} /> : null}
         </Section>

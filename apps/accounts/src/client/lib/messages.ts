@@ -91,8 +91,9 @@ export function linkFailure(error: unknown): LinkFailure {
 }
 
 /**
- * `/login?error=…`: where better-auth's `onAPIError.errorURL` (and Google's
- * error callback) send people. Unknown codes get a generic line.
+ * `/login?error=…`: where a Google round trip that didn't sign in comes back
+ * to (the Worker sends only these codes; see GOOGLE_ERRORS in
+ * packages/accounts/src/central/google.ts). Unknown codes get a generic line.
  */
 export function loginErrorNotice(code: string | null): Problem | null {
   if (!code) return null;
@@ -104,11 +105,57 @@ export function loginErrorNotice(code: string | null): Problem | null {
       return { message: "That Google account's address can't sign in here.", tone: "danger" };
     case "email_not_verified":
       return {
-        message: "Google hasn't verified that address. Sign in with email instead.",
+        message: "Google hasn't verified that address, so it can't sign in. Use email instead.",
+        tone: "danger",
+      };
+    case "google_expired":
+      return {
+        message: "That Google sign-in took too long or was started elsewhere. Try again.",
+        tone: "info",
+      };
+    case "google_failed":
+      return {
+        message: "Couldn't sign you in with Google. Try again, or use email.",
         tone: "danger",
       };
     default:
       return { message: "That sign-in didn't work. Try again.", tone: "danger" };
+  }
+}
+
+/** "Sign in with Google" or "Connect" couldn't get the Google URL. */
+export function startGoogleProblem(error: unknown): Problem {
+  const e = asApiError(error);
+  if (e.status === 0) return { message: OFFLINE, tone: "danger" };
+  if (e.status === 429) return { message: RATE_LIMITED, tone: "danger" };
+  return {
+    message: "Google sign-in isn't available right now. Try again, or use email.",
+    tone: "danger",
+  };
+}
+
+/** `/account?google_error=…`: Connect Google came back without connecting. */
+export function connectGoogleProblem(code: string | null): Problem | null {
+  if (!code) return null;
+  switch (code) {
+    case "access_denied":
+      return { message: "Google wasn't connected.", tone: "info" };
+    case "google_in_use":
+      return {
+        message: "That Google account already signs in to another Desk Drawer account.",
+        tone: "danger",
+      };
+    case "email_not_verified":
+      return {
+        message: "Google hasn't verified that account's address, so it can't be connected.",
+        tone: "danger",
+      };
+    case "domain_restricted":
+      return { message: "That Google account's address can't sign in here.", tone: "danger" };
+    case "google_expired":
+      return { message: "That took too long. Try again.", tone: "info" };
+    default:
+      return { message: "Couldn't connect Google. Try again.", tone: "danger" };
   }
 }
 

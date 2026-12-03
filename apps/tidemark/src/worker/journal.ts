@@ -3,7 +3,7 @@
  * scoped by user id: loading through the caller's id is the authorization.
  */
 
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import { and, asc, between, eq, inArray, or } from "drizzle-orm";
 import type { EntryDto, IntentionDto, OpenReviewDto } from "../shared/api";
 import {

@@ -1,6 +1,6 @@
 /** Coach failures as HTTP errors carrying a `coachError` kind (§7.5). */
 
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { CoachErrorKind } from "../../shared/coach";
 import type { ProviderErrorKind } from "./provider";

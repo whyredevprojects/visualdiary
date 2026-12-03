@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
+import { FAKE_ACCOUNTS_WRANGLER_CONFIG } from "@workspace/accounts/testing";
 import { defineConfig, type Plugin } from "vite";
 
 const SW_SOURCE = "src/client/sw/sw.ts";
@@ -46,12 +47,33 @@ function serviceWorker(): Plugin {
  */
 const persistTo = process.env.TIDEMARK_PERSIST_TO;
 
-export default defineConfig({
+/**
+ * The ACCOUNTS service binding, locally. By default (`pnpm dev`, the e2e
+ * suite) the dev server runs the fake accounts Worker beside the app, and
+ * "Sign in" opens a plain form at /api/auth/dev-login. `pnpm dev:suite`
+ * (ACCOUNTS_MODE=suite) runs no fake, so the binding reaches a running
+ * `pnpm --filter accounts dev` through the local dev registry; set
+ * ACCOUNTS_URL=http://localhost:5176 in .dev.vars for that. Never part of a
+ * build: a Worker named "accounts" must not be deployed from here.
+ */
+function accountsWorkers(command: "build" | "serve") {
+  if (command !== "serve" || process.env.ACCOUNTS_MODE === "suite") return [];
+  // Named exactly "accounts" (the binding's service), even under
+  // CLOUDFLARE_ENV=e2e, which would otherwise make it "accounts-e2e".
+  return [{ configPath: FAKE_ACCOUNTS_WRANGLER_CONFIG, config: { name: "accounts" } }];
+}
+
+export default defineConfig(({ command }) => ({
   plugins: [
     serviceWorker(),
     react(),
-    cloudflare(persistTo ? { persistState: { path: persistTo } } : {}),
+    cloudflare({
+      ...(persistTo ? { persistState: { path: persistTo } } : {}),
+      auxiliaryWorkers: accountsWorkers(command),
+    }),
   ],
+  // Sprint Diary has Vite's default (5173); the accounts registry lists 5174 for Tidemark.
+  server: { port: 5174 },
   environments: {
     client: {
       build: {
@@ -65,8 +87,8 @@ export default defineConfig({
     },
   },
   build: {
-    // React, React Router, TanStack Query, zod, better-auth and the Web
-    // Awesome components we use (≈ 210 kB gzipped). Raise deliberately, not casually.
+    // React, React Router, TanStack Query, zod and the Web Awesome
+    // components we use. Raise deliberately, not casually.
     chunkSizeWarningLimit: 800,
   },
-});
+}));

@@ -80,10 +80,8 @@ jobs:
           - app: tidemark
             d1: true
             secrets: >-
-              BETTER_AUTH_SECRET=random32
               COACH_KEY_ENCRYPTION_KEY=random32
               VAPID_PRIVATE_JWK=vapid-jwk
-              RESEND_API_KEY=manual
           # Sandglass's own D1 (`sandglass`) must exist with its real id in
           # wrangler.jsonc before this first runs (see apps/sandglass/README.md).
           - app: sandglass

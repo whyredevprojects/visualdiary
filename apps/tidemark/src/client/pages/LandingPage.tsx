@@ -101,8 +101,8 @@ export function LandingPage() {
         <p className="wa-body-m tm-quiet tm-center">Private by default. No teams, no sharing.</p>
       </main>
       <footer className="tm-landing-footer wa-cluster wa-gap-l wa-justify-content-center wa-caption-m">
-        <span>Tidemark by Yehudar Development</span>
-        <Link to={paths.signIn()}>Sign in</Link>
+        <span>Tidemark, part of Desk Drawer</span>
+        <a href={paths.signIn()}>Sign in</a>
         <Link to={paths.support()}>Need to talk to someone?</Link>
       </footer>
     </div>

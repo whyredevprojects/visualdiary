@@ -1,4 +1,4 @@
-import { badRequest, notFound } from "@workspace/accounts/server";
+import { badRequest, notFound } from "@workspace/accounts/app";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ReviewDetailDto, ReviewDto, ReviewSummaryDto } from "../../shared/api";
@@ -30,7 +30,7 @@ import {
 import { newId } from "../lib/ids";
 import { parseBody, parseValue } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings, parseWorkingDays } from "../settings";
+import { ensureSettings, parseWorkingDays, readSettings } from "../settings";
 
 export function parsePeriod(typeParam: string | undefined, keyParam: string | undefined) {
   const type = parseValue(periodType, typeParam);
@@ -74,7 +74,7 @@ export const reviewRoutes = new Hono<AppEnv>()
   .get("/:type/:key", async (c) => {
     const { db, user } = c.var;
     const { type, key } = parsePeriod(c.req.param("type"), c.req.param("key"));
-    const s = await ensureSettings(db, user.id, c.req.raw);
+    const s = await readSettings(db, user.id, c.req.raw);
     const wd = parseWorkingDays(s.workingDays);
     const now = Date.now();
     const today = localDate(now, s.timeZone);

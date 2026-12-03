@@ -134,9 +134,6 @@ describe("delete all data", () => {
     const me = await c.json<MeDto>("GET", "/api/me");
     expect(me.user.email).toBe(c.email.toLowerCase());
     expect((await c.json<TodayDto>("GET", "/api/today")).firstRun).toBe(true);
-    const user = await env.ACCOUNTS_DB.prepare("select id from users where id = ?")
-      .bind(id)
-      .first();
-    expect(user).not.toBeNull();
+    expect(me.user.id).toBe(id);
   });
 });

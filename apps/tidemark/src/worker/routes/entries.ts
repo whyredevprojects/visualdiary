@@ -1,4 +1,4 @@
-import { badRequest } from "@workspace/accounts/server";
+import { badRequest } from "@workspace/accounts/app";
 import { type AnyColumn, and, desc, eq, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";

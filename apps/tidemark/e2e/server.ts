@@ -3,8 +3,9 @@
  * its webServer, via `pnpm run e2e:server`):
  *
  *   1. deletes the suite's local state directory (default e2e/.state),
- *   2. applies both local D1 migrations into it (Tidemark's DB and the shared
- *      ACCOUNTS_DB, whose migrations live in apps/sprint-diary),
+ *   2. applies Tidemark's local D1 migrations into it (accounts live in the
+ *      fake accounts service the dev server runs beside the app; see
+ *      vite.config.ts),
  *   3. starts `vite dev` on the fixed port with the same directory as the
  *      Cloudflare plugin's persistence root (TIDEMARK_PERSIST_TO, read by
  *      vite.config.ts).
@@ -32,7 +33,7 @@ if (!path.resolve(appDir, stateDir).startsWith(path.join(appDir, "e2e"))) {
 }
 rmSync(path.resolve(appDir, stateDir), { recursive: true, force: true });
 
-for (const binding of ["DB", "ACCOUNTS_DB"]) {
+for (const binding of ["DB"]) {
   const result = spawnSync(
     "pnpm",
     ["exec", "wrangler", "d1", "migrations", "apply", binding, "--local", "--persist-to", stateDir],

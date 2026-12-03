@@ -1,7 +1,7 @@
 /**
  * Creates a Worker's generated secrets if they don't exist yet.
  *
- *   node scripts/ensure-secrets.ts apps/tidemark BETTER_AUTH_SECRET=random32 VAPID_PRIVATE_JWK=vapid-jwk RESEND_API_KEY=manual
+ *   node scripts/ensure-secrets.ts apps/tidemark COACH_KEY_ENCRYPTION_KEY=random32 VAPID_PRIVATE_JWK=vapid-jwk
  *
  * `manual` secrets can't be generated (an API key from another service):
  * a missing one is reported as a CI warning and left alone.

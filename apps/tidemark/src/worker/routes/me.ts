@@ -7,11 +7,11 @@ import { type SettingsRow, settings } from "../db/schema";
 import type { AppEnv } from "../env";
 import { parseBody } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings, toSettingsDto, touchActive } from "../settings";
+import { ensureSettings, readSettings, toSettingsDto, touchActive } from "../settings";
 
 export const meRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c) => {
   const { db, user } = c.var;
-  const row = await touchActive(db, await ensureSettings(db, user.id, c.req.raw));
+  const row = await touchActive(db, await readSettings(db, user.id, c.req.raw), c.req.raw);
   return c.json<MeDto>({
     user,
     settings: toSettingsDto(row),

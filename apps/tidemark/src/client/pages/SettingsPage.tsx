@@ -2,6 +2,7 @@ import type WaRadioGroup from "@awesome.me/webawesome/dist/components/radio-grou
 import type WaSwitch from "@awesome.me/webawesome/dist/components/switch/switch.js";
 import type WaTextarea from "@awesome.me/webawesome/dist/components/textarea/textarea.js";
 import { useQueryClient } from "@tanstack/react-query";
+import { signOut as signOutEverywhere } from "@workspace/accounts/client/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { SettingsDto } from "../../shared/api";
@@ -26,7 +27,6 @@ import {
 import { Dialog, PageHeader, Segmented, TimeSelect } from "../components/ui";
 import { useLocalFlag } from "../hooks/useLocalFlag";
 import { ApiError } from "../lib/api";
-import { authClient } from "../lib/auth-client";
 import { coachPausedCopy, formatCents, TIER_COPY, TOUCHPOINT_COPY } from "../lib/coach-copy";
 import { addDays, formatLongDate } from "../lib/dates";
 import { drafts } from "../lib/local-drafts";
@@ -787,13 +787,17 @@ function AccountSection() {
     setSigningOut(true);
     setSignOutError(null);
     await forgetThisDeviceOnSignOut();
-    const { error } = await authClient.signOut();
+    try {
+      await signOutEverywhere();
+    } catch {
+      setSigningOut(false);
+      return setSignOutError("Couldn't sign you out. Try again.");
+    }
     setSigningOut(false);
-    if (error) return setSignOutError("Couldn't sign you out. Try again.");
     setSignOutOpen(false);
     drafts.removeAll(user.id);
     qc.clear();
-    navigate(paths.signIn(), { replace: true });
+    navigate(paths.landing(), { replace: true });
   }
 
   return (
@@ -806,8 +810,9 @@ function AccountSection() {
         </span>
       </div>
       <p className="wa-body-s tm-quiet">
-        Your account is shared with other Yehudar Development products, such as Sprint Diary.
-        Deleting your Tidemark data doesn't delete the account.
+        This is your Desk Drawer account: it also signs you in to the other Desk Drawer apps, such
+        as Sprint Diary. Signing out here signs this browser out of all of them. Deleting your
+        Tidemark data doesn't delete the account.
       </p>
       <p className="wa-body-s tm-quiet">
         You sign in with a link or code emailed to this address. There's no password to remember.

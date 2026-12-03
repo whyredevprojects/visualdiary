@@ -8,15 +8,11 @@ import {
   getDay,
   getMe,
   getToday,
-  latestEmail,
-  newUser,
   putEntry,
-  requestCodeThroughUi,
-  requestSignInEmail,
   saveStatus,
   setupUser,
   signIn,
-  signInDetails,
+  signInThroughUi,
   test,
 } from "./helpers";
 
@@ -25,118 +21,50 @@ test("sign out, then sign in again", async ({ page }) => {
   await page.goto("/settings");
   await expect(page.getByText(user.email)).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/sign-in$/);
+  // Signed out of every app in the suite; Tidemark shows its landing page.
+  await expect(page).toHaveURL(`${baseURL()}/`);
+  await expect(page.getByRole("link", { name: "Start reflecting" })).toBeVisible();
+  expect((await page.request.get("/api/me")).status()).toBe(401);
 
-  // Signed out: a signed-in page sends you to sign-in and back afterwards.
-  await page.goto("/journal");
-  await expect(page).toHaveURL(/\/sign-in\?next=%2Fjournal$/);
-  const email = await requestCodeThroughUi(page, user);
-  const { code } = signInDetails(email);
-  expect(email.subject).toBe("Sign in to Tidemark");
-  expect(email.text).toContain("click the link, or enter this code");
-
-  // A wrong code is refused in place; six digits submit on their own.
-  await page.getByLabel("Code").fill(code === "000000" ? "111111" : "000000");
-  await expect(page.getByRole("alert")).toHaveText("That code isn't right, or it has expired.");
-  await expect(page).toHaveURL(/\/sign-in\?next=%2Fjournal$/);
-
-  await page.getByLabel("Code").fill(code);
-  await expect(page).toHaveURL(/\/journal$/);
+  // Signed out: a signed-in page sends you to the login page and back afterwards.
+  await page.goto("/journal?from=nav");
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2Fjournal%3Ffrom%3Dnav$/);
+  await signInThroughUi(page, user);
+  await expect(page).toHaveURL(/\/journal\?from=nav$/);
   await expect(page.getByRole("heading", { name: "Journal" })).toBeVisible();
 });
 
-test("signing in with the emailed link creates the account and starts onboarding", async ({
-  page,
-}) => {
-  const user = newUser("link");
-  await page.goto("/sign-in");
-  const email = await requestCodeThroughUi(page, user);
-  const { link, code } = signInDetails(email);
-
-  // The link opens a confirm page that does nothing on its own (link
-  // scanners open links too), and the token leaves the address bar.
-  expect(link).toMatch(/\/auth\/confirm#token=/);
-  await page.goto(link);
-  await expect(page.getByRole("heading", { name: "Sign in to Tidemark" })).toBeVisible();
-  // The link's account isn't claimed before it's used (it may not be ours).
-  await expect(page.getByText(user.email)).toHaveCount(0);
-  await expect(page).toHaveURL(/\/auth\/confirm$/);
-  await page.waitForTimeout(500);
-  expect((await page.request.get("/api/me")).status()).toBe(401);
-
-  // A scanner's GET of the old-style verify URL doesn't use it either.
-  const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token") ?? "";
-  const scanned = await page.request.get(`/api/auth/magic-link/verify?token=${token}`, {
-    maxRedirects: 0,
-  });
-  expect(scanned.status()).toBe(302);
-  expect((await page.request.get("/api/me")).status()).toBe(401);
-
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/welcome$/);
-  expect((await getMe(page.request)).user.email).toBe(user.email);
-
-  // The link works once: the second time, the page offers the code instead.
-  await page.context().clearCookies();
-  await page.goto(link);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("This link has already been used or has expired.")).toBeVisible();
-  // (Signing in cleared the remembered address, so it's typed here.)
-  await page.getByLabel("Email").fill(user.email);
-  // Using the link didn't burn the code.
-  await page.getByLabel("Code").fill(code);
-  await page.getByRole("button", { name: "Sign in with the code" }).click();
-  await expect(page).toHaveURL(/\/welcome$/);
-});
-
-test("a link for someone else's account says whose account you're now in", async ({ page }) => {
-  // This browser asked to sign in as `me`…
-  const me = newUser("me");
-  await page.goto("/sign-in");
-  await requestCodeThroughUi(page, me);
-  // …but opens a link for `other` (say, sent by them: login CSRF).
-  const other = newUser("other");
-  const { link } = signInDetails(await requestSignInEmail(page.request, other));
-  await page.goto(link);
-  await page.getByRole("button", { name: "Sign in" }).click();
-
-  await expect(page.getByRole("alert")).toContainText(`You're now signed in as ${other.email}.`);
-  await expect(page).toHaveURL(/\/auth\/confirm$/);
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/sign-in$/);
-  expect((await page.request.get("/api/me")).status()).toBe(401);
-});
-
-test("signing up with an existing email signs into the original account and keeps its name", async ({
-  page,
-  playwright,
-  clientIp,
-}) => {
-  // The account already exists (say, from Sprint Diary), in another browser.
-  const original = newUser("shared");
-  const elsewhere = await playwright.request.newContext({
-    baseURL: baseURL(),
-    extraHTTPHeaders: { "CF-Connecting-IP": clientIp },
-  });
-  await setupUser(elsewhere, { user: original });
-  const { user: account } = await getMe(elsewhere);
-  await elsewhere.dispose();
-
-  // "Signing up" again is the same email-a-link-and-code flow; it signs in to
-  // the existing account rather than creating another or renaming it.
-  const earlier = await latestEmail(page.request, original.email);
+test("old sign-in URLs and emailed links go to the central login", async ({ page }) => {
+  await page.goto("/sign-in?next=%2Fjournal");
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2Fjournal$/);
   await page.goto("/sign-up");
-  await page.getByLabel("Your name").fill("Someone Else");
-  await page.getByLabel("Email").fill(original.email);
-  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await expect(page.getByText("We sent a link and a 6-digit code to")).toBeVisible();
-  const { code } = signInDetails(await latestEmail(page.request, original.email, earlier));
-  await page.getByLabel("Code").fill(code);
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2F&mode=signup$/);
+  await page.goto("/forgot-password");
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2F$/);
 
-  await expect(page).toHaveURL(/\/today$/);
-  const me = await getMe(page.request);
-  expect(me.user).toEqual(account);
-  expect(me.user.name).toBe(original.name);
+  // A link emailed before the cutover: the token rides along in the fragment
+  // (to the central confirm page in production; the dev form here).
+  await page.goto("/auth/confirm#token=abc123");
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2F#token=abc123$/);
+  await expect(page.getByRole("heading", { name: "Dev sign-in" })).toBeVisible();
+});
+
+test("signing in elsewhere as someone else replaces what this browser showed", async ({ page }) => {
+  const first = await createUser(page);
+  await page.goto("/settings");
+  await expect(page.getByText(first.email)).toBeVisible();
+  const lastUser = () => page.evaluate(() => localStorage.getItem("accounts:last-user-id"));
+  const firstId = (await getMe(page.request)).user.id;
+  expect(await lastUser()).toBe(firstId);
+
+  // Another Desk Drawer app signs this browser in as someone else (same cookie).
+  await page.context().clearCookies();
+  const second = await setupUser(page.request);
+  await page.reload();
+  await expect(page.getByText(second.email)).toBeVisible();
+  await expect(page.getByText(first.email)).toHaveCount(0);
+  expect(await lastUser()).toBe((await getMe(page.request)).user.id);
+  expect(await lastUser()).not.toBe(firstId);
 });
 
 test("another user can't see your days", async ({ page, playwright, clientIp }) => {
@@ -209,7 +137,7 @@ test("signing out warns about unsynced writing, then leaves none of it behind", 
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Sign out anyway" }).click();
-  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page).toHaveURL(`${baseURL()}/`);
   expect(await draftKeys(page)).toEqual([]);
 });
 

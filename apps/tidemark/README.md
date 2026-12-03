@@ -11,8 +11,9 @@ optional AI coach (on your own Anthropic key) adds a margin note: a pattern it
 noticed, one good question, a small experiment to try, or a suggestion to
 talk something through with your manager.
 
-Part of the [work tools monorepo](../../README.md): you sign in with the same
-account as Sprint Diary.
+Part of Desk Drawer ([the monorepo](../../README.md)): you sign in once, with
+your Desk Drawer account, on `accounts.deskdrawer.work`, and are signed in to
+every Desk Drawer app in that browser.
 
 - Product spec: [docs/tidemark/concept.md](../../docs/tidemark/concept.md)
 - AI coaching design (prompts, schemas, safety): [docs/tidemark/ai-coaching.md](../../docs/tidemark/ai-coaching.md)
@@ -20,17 +21,17 @@ account as Sprint Diary.
 
 ## How it works
 
-| Piece          | Where                                              | Notes                                                                          |
-| -------------- | -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| API            | `src/worker/app.ts`, `routes/`                     | Hono under `/api`; every query is scoped by the signed-in user's id            |
-| Accounts       | `src/worker/auth.ts`                               | `@workspace/accounts` against the shared identity DB (`ACCOUNTS_DB`)           |
-| Data           | `src/worker/db/schema.ts`, `migrations/`           | Tidemark's own D1 database (`DB`)                                              |
-| Dates          | `src/shared/dates.ts`, `periods.ts`                | Local dates in the user's IANA zone, day rolls over at 04:00                   |
-| Nudges         | `src/worker/nudges/plan.ts` (pure), `scheduler.ts` | Cron every 5 min; quiet hours, one follow-up, goes quiet if you do             |
-| Web Push       | `src/worker/push/`                                 | VAPID (RFC 8292) + aes128gcm (RFC 8291) on WebCrypto, no dependencies          |
-| Coach          | `src/worker/coach/`                                | Provider-neutral `CoachModel` interface; Anthropic adapter on the official SDK |
-| Client         | `src/client/`                                      | React 19, React Router, TanStack Query, Web Awesome 3                          |
-| Service worker | `src/client/sw/sw.ts` → `/sw.js`                   | Shows nudges, focuses or opens the right page on click                         |
+| Piece          | Where                                              | Notes                                                                            |
+| -------------- | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| API            | `src/worker/app.ts`, `routes/`                     | Hono under `/api`; every query is scoped by the signed-in user's id              |
+| Accounts       | `src/worker/app.ts`, `middleware.ts`               | `@workspace/accounts/app`: the `ACCOUNTS` service binding to the accounts Worker |
+| Data           | `src/worker/db/schema.ts`, `migrations/`           | Tidemark's own D1 database (`DB`)                                                |
+| Dates          | `src/shared/dates.ts`, `periods.ts`                | Local dates in the user's IANA zone, day rolls over at 04:00                     |
+| Nudges         | `src/worker/nudges/plan.ts` (pure), `scheduler.ts` | Cron every 5 min; quiet hours, one follow-up, goes quiet if you do               |
+| Web Push       | `src/worker/push/`                                 | VAPID (RFC 8292) + aes128gcm (RFC 8291) on WebCrypto, no dependencies            |
+| Coach          | `src/worker/coach/`                                | Provider-neutral `CoachModel` interface; Anthropic adapter on the official SDK   |
+| Client         | `src/client/`                                      | React 19, React Router, TanStack Query, Web Awesome 3                            |
+| Service worker | `src/client/sw/sw.ts` → `/sw.js`                   | Shows nudges, focuses or opens the right page on click                           |
 
 ### The AI coach
 
@@ -68,12 +69,17 @@ From the repo root run `pnpm install`, then:
 cd apps/tidemark
 cp .dev.vars.example .dev.vars    # fill in the values it describes
 node scripts/generate-vapid-jwk.mjs   # paste as VAPID_PRIVATE_JWK in .dev.vars
-pnpm db:migrate:local             # Tidemark's DB and the shared identity DB
-pnpm dev
+pnpm db:migrate:local             # Tidemark's DB
+pnpm dev                          # http://localhost:5174
 ```
 
-Push notifications need a secure context: `localhost` counts. Without
-`RESEND_API_KEY`, sign-in emails are printed to the dev server console.
+`pnpm dev` runs a fake accounts service beside the app: **Sign in** opens a
+plain form at `/api/auth/dev-login` that signs in by email alone, with no
+email sent. To use the real login pages instead, run the accounts Worker
+(`pnpm --filter accounts dev`, port 5176) and start Tidemark with
+`pnpm dev:suite`; `ACCOUNTS_URL` in `.dev.vars` points at it.
+
+Push notifications need a secure context: `localhost` counts.
 
 ```bash
 pnpm test        # unit + API tests in workerd with local D1 (fake AI model)
@@ -86,15 +92,15 @@ pnpm run typecheck
 CI deploys `main` (see the root README). One-time setup:
 
 - The `tidemark` D1 database exists; its id is in `wrangler.jsonc`.
-- `ACCOUNTS_DB` points at the shared identity database (`visualdiary`).
+- The `accounts` Worker is deployed first: the `ACCOUNTS` service binding
+  (entrypoint `AccountsService`) must resolve.
 - The custom domain `tidemark.deskdrawer.work` is declared under
   `routes`; the CI token needs **Zone → DNS → Edit** for it.
-- Generated secrets (`BETTER_AUTH_SECRET`, `COACH_KEY_ENCRYPTION_KEY`,
-  `VAPID_PRIVATE_JWK`) are created by CI on first deploy.
-- Set `RESEND_API_KEY` by hand (the same key as Sprint Diary):
-  `pnpm exec wrangler secret put RESEND_API_KEY`.
-- Optional: Turnstile. Add the Tidemark hostname to the widget, put its site
-  key in `TURNSTILE_SITE_KEY` and `wrangler secret put TURNSTILE_SECRET_KEY`.
+- Generated secrets (`COACH_KEY_ENCRYPTION_KEY`, `VAPID_PRIVATE_JWK`) are
+  created by CI on first deploy.
+- After the cutover, delete the secrets Tidemark no longer uses (CI never
+  removes secrets): `pnpm exec wrangler secret delete BETTER_AUTH_SECRET`,
+  then the same for `RESEND_API_KEY` and `TURNSTILE_SECRET_KEY` if set.
 
 **Rotating `COACH_KEY_ENCRYPTION_KEY`** makes every stored Anthropic key
 undecryptable (users would re-enter theirs); records carry a key version so a
@@ -104,16 +110,16 @@ subscription; devices re-subscribe when the user turns nudges on again.
 
 ## Configuration
 
-| Name                       | Where              | Purpose                                     |
-| -------------------------- | ------------------ | ------------------------------------------- |
-| `BETTER_AUTH_SECRET`       | secret (generated) | Signs Tidemark's session cookies            |
-| `COACH_KEY_ENCRYPTION_KEY` | secret (generated) | AES-256 key wrapping users' Anthropic keys  |
-| `VAPID_PRIVATE_JWK`        | secret (generated) | Web Push signing key (P-256 JWK)            |
-| `RESEND_API_KEY`           | secret (manual)    | Sends sign-in emails (link + code)          |
-| `BETTER_AUTH_URL`          | var                | Public origin                               |
-| `EMAIL_FROM`               | var                | Sender on a Resend-verified domain          |
-| `TURNSTILE_SITE_KEY`       | var                | Bot check on sign-in emails (optional)      |
-| `ALLOWED_EMAIL_DOMAINS`    | var                | Restrict sign-up by email domain (optional) |
+| Name                       | Where              | Purpose                                    |
+| -------------------------- | ------------------ | ------------------------------------------ |
+| `COACH_KEY_ENCRYPTION_KEY` | secret (generated) | AES-256 key wrapping users' Anthropic keys |
+| `VAPID_PRIVATE_JWK`        | secret (generated) | Web Push signing key (P-256 JWK)           |
+| `APP_ORIGIN`               | var                | Tidemark's public origin                   |
+| `ACCOUNTS_URL`             | var                | The login origin (accounts Worker)         |
+| `ACCOUNTS`                 | service binding    | The accounts Worker's `AccountsService`    |
+
+Sign-in email, Turnstile, the auth rate limit and `ALLOWED_EMAIL_DOMAINS` are
+the accounts Worker's configuration now (`apps/accounts`).
 
 Icons are [Font Awesome Free](https://fontawesome.com/license/free) (CC BY 4.0),
 self-hosted under `public/icons/fa`.

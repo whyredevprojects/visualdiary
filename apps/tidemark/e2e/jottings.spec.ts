@@ -188,12 +188,12 @@ test("/jot opens Today with the composer, once", async ({ page }) => {
   await expect(composer(page)).toBeHidden();
 });
 
-// Signs in by the emailed code (signInThroughUi reads the dev mailbox); `next` survives it.
+// Signs in on the dev sign-in form (the fake accounts service); `next` survives it.
 test("/jot signed out goes through sign-in, then opens the composer", async ({ page }) => {
   const user = await createUser(page);
   await page.context().clearCookies();
   await page.goto("/jot");
-  await expect(page).toHaveURL(/\/sign-in\?next=%2Fjot$/);
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2Fjot$/);
   await signInThroughUi(page, user);
   await expect(page).toHaveURL(/\/today$/);
   await expect(composer(page)).toBeVisible();

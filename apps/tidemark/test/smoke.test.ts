@@ -14,7 +14,6 @@ describe("smoke", () => {
     const res = await rawFetch("/api/config");
     expect(res.status).toBe(200);
     const body = (await res.json()) as PublicConfigDto;
-    expect(body.turnstileSiteKey).toBeNull();
     expect(body.vapidPublicKey).toMatch(/^B[A-Za-z0-9_-]{86}$/);
   });
 

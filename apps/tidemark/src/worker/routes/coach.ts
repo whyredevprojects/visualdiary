@@ -1,4 +1,4 @@
-import { badRequest, conflict, HttpError, notFound } from "@workspace/accounts/server";
+import { badRequest, conflict, HttpError, notFound } from "@workspace/accounts/app";
 import { and, desc, eq, lt, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import type {
@@ -53,7 +53,7 @@ import { isUniqueViolation } from "../lib/db-errors";
 import { newId } from "../lib/ids";
 import { parseBody } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings } from "../settings";
+import { ensureSettings, readSettings } from "../settings";
 
 async function requireNote(db: Database, userId: string, id: string) {
   const row = await db
@@ -110,7 +110,7 @@ export const coachRoutes = new Hono<AppEnv>()
 
   .get("/", async (c) => {
     const { db, user } = c.var;
-    const s = await ensureSettings(db, user.id, c.req.raw);
+    const s = await readSettings(db, user.id, c.req.raw);
     return c.json<CoachStateDto>(await coachState(db, user.id, s.timeZone));
   })
 
@@ -394,7 +394,7 @@ export const coachRoutes = new Hono<AppEnv>()
 
   .get("/memory", async (c) => {
     const { db, user } = c.var;
-    const s = await ensureSettings(db, user.id, c.req.raw);
+    const s = await readSettings(db, user.id, c.req.raw);
     const today = localDate(Date.now(), s.timeZone);
     const [memoryRows, themeRows, experimentList] = await Promise.all([
       db

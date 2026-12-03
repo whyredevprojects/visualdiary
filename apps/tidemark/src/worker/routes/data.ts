@@ -30,7 +30,7 @@ import { toEntryDto, toJottingDto, toReviewDto } from "../dto";
 import type { AppEnv } from "../env";
 import { parseValue } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings, toSettingsDto } from "../settings";
+import { readSettings, toSettingsDto } from "../settings";
 import { pastUsage } from "./coach";
 
 const formatSchema = z.enum(["json", "markdown"]).default("json");
@@ -141,7 +141,7 @@ export async function deleteAllData(db: Database, userId: string): Promise<void>
 export const exportRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c) => {
   const { db, user } = c.var;
   const format = parseValue(formatSchema, c.req.query("format"));
-  const s = await ensureSettings(db, user.id, c.req.raw);
+  const s = await readSettings(db, user.id, c.req.raw);
   const [entryRows, reviewRows, jottingRows] = await Promise.all([
     db.select().from(entries).where(eq(entries.userId, user.id)).orderBy(asc(entries.date)).all(),
     db

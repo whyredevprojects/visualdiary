@@ -1,20 +1,27 @@
 /**
  * Shared helpers for the end-to-end suite.
  *
- * Signing in: central login isn't wired in yet (src/worker/viewer.ts), so a
- * `dd_stub_viewer=1` cookie stands in for a session on the e2e dev server
- * (STUB_VIEWER=1 in .dev.vars.e2e). Replace with the accounts testing fake
- * when the contract lands.
+ * Signing in: the e2e dev server runs the fake accounts service beside the
+ * app (vite.config.ts), so `/login` leads to the app's own
+ * /api/auth/dev-login form, which signs in by email alone. `signIn` posts
+ * that form with `page.request`, which shares the browser context's
+ * cookies. The real login pages have their own suite (apps/accounts/e2e).
  */
-import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 export { expect };
 
-/** The user the stub signs in as. */
-export const STUB_USER = { name: "Ada Lovelace", email: "ada@example.com" };
+export const USER = { name: "Ada Lovelace", email: "ada@example.com" };
 
-export async function signInAsStub(context: BrowserContext, baseURL: string): Promise<void> {
-  await context.addCookies([{ name: "dd_stub_viewer", value: "1", url: baseURL }]);
+export async function signIn(page: Page, baseURL: string, user = USER): Promise<void> {
+  const res = await page.request.post("/api/auth/dev-login", {
+    headers: { Origin: baseURL },
+    form: { email: user.email, name: user.name, next: "/" },
+    maxRedirects: 0,
+  });
+  if (res.status() !== 303) {
+    throw new Error(`dev sign-in failed: ${res.status()} ${await res.text()}`);
+  }
 }
 
 /**

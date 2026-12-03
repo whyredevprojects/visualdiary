@@ -5,7 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
  * Cloudflare plugin), driven by Playwright in Chromium. CLOUDFLARE_ENV=e2e
  * makes the dev server read the committed, test-only `.dev.vars.e2e`.
  */
-const PORT = 5196;
+const PORT = 5197;
 const baseURL = `http://localhost:${PORT}`;
 
 export default defineConfig({

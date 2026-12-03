@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 
 const appDir = path.resolve(import.meta.dirname, "..");
-const port = process.env.E2E_PORT ?? "5196";
+const port = process.env.E2E_PORT ?? "5197";
 
 const vite = spawn("pnpm", ["exec", "vite", "dev", "--port", port, "--strictPort"], {
   cwd: appDir,

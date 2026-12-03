@@ -1,31 +1,39 @@
+import { APP_AUTH_PATH, loginUrl } from "@workspace/accounts/app";
 import type { Env } from "./env";
 
 /**
- * A same-origin path to come back to after sign-in, or "/". Only plain
- * absolute paths pass: no scheme, no protocol-relative `//host`, no
- * backslashes (browsers treat `/\host` as `//host`), no control characters.
+ * Where `/login` (`/sign-in`, `/sign-up`) sends people: the central login
+ * page on the accounts Worker, returning to `next` on this app
+ * (central-login-plan.md 2.2). The return destination is built from
+ * APP_ORIGIN, never from the request, and the accounts Worker validates it
+ * again against its registry.
+ *
+ * With the fake accounts service bound (solo `pnpm dev`, tests, e2e) there
+ * is no login page to go to, so this goes through `/api/auth/login`, which
+ * sends it on to the dev sign-in form.
  */
-export function safeNext(next: string | null | undefined): string {
-  if (!next || next.length > 512) return "/";
-  if (!next.startsWith("/") || next.startsWith("//")) return "/";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the point
-  if (/[\\\u0000-\u001f\u007f]/.test(next)) return "/";
-  return next;
-}
-
-/**
- * The central sign-in page, returning to `next` on this app afterwards
- * (docs/accounts/central-login-plan.md §2.2–2.3). The return destination is
- * built from this app's configured origin, never from the request, and the
- * accounts Worker validates it again against its registry.
- */
-export function loginUrl(env: Env, next?: string | null): string {
-  const url = new URL("/login", env.ACCOUNTS_URL);
-  url.searchParams.set("return_to", `${env.APP_ORIGIN}${safeNext(next)}`);
-  return url.toString();
+export async function signInUrl(
+  env: Env,
+  next: string | null | undefined,
+  mode: "signup" | undefined,
+): Promise<string> {
+  if (await isFake(env)) {
+    const params = new URLSearchParams({ next: next ?? "/" });
+    if (mode) params.set("mode", mode);
+    return `${APP_AUTH_PATH}/login?${params}`;
+  }
+  return loginUrl(env, next, mode ? { mode } : {});
 }
 
 /** The account page, which lives on the accounts Worker. */
-export function accountUrl(env: Env): string {
+export function accountUrl(env: Pick<Env, "ACCOUNTS_URL">): string {
   return new URL("/account", env.ACCOUNTS_URL).toString();
+}
+
+async function isFake(env: Env): Promise<boolean> {
+  try {
+    return (await env.ACCOUNTS.kind()) === "fake";
+  } catch {
+    return false;
+  }
 }

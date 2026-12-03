@@ -1,17 +1,18 @@
 /**
  * Full-page screenshots of the home page for review: signed-out and
- * signed-in (the dev stub viewer), light and dark, desktop and a 390 px
- * phone, at deviceScaleFactor 2. Written to docs/screenshots/.
+ * signed-in (as Ada Lovelace, through the fake accounts service's dev
+ * sign-in form), light and dark, desktop and a 390 px phone, at
+ * deviceScaleFactor 2. Written to docs/screenshots/.
  *
- * Needs a dev server with STUB_VIEWER=1, e.g. the e2e one:
- *   pnpm run e2e:server        # in one terminal (port 5196)
+ * Needs a dev server running the fake accounts service, e.g. the e2e one:
+ *   pnpm run e2e:server        # in one terminal (port 5197)
  *   node scripts/screenshots.ts [baseURL]
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 
-const baseURL = process.argv[2] ?? "http://localhost:5196";
+const baseURL = process.argv[2] ?? "http://localhost:5197";
 const outDir = path.resolve(import.meta.dirname, "../docs/screenshots");
 mkdirSync(outDir, { recursive: true });
 
@@ -33,7 +34,12 @@ try {
           locale: "en-GB",
         });
         if (signedIn) {
-          await context.addCookies([{ name: "dd_stub_viewer", value: "1", url: baseURL }]);
+          const res = await context.request.post(`${baseURL}/api/auth/dev-login`, {
+            headers: { Origin: baseURL },
+            form: { email: "ada@example.com", name: "Ada Lovelace", next: "/" },
+            maxRedirects: 0,
+          });
+          if (res.status() !== 303) throw new Error(`dev sign-in failed: ${res.status()}`);
         }
         const page = await context.newPage();
         await page.goto(baseURL);

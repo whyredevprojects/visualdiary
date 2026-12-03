@@ -1,4 +1,4 @@
-import { compartments, expect, STUB_USER, signInAsStub, test } from "./helpers";
+import { compartments, expect, signIn, test, USER } from "./helpers";
 
 const TOOLS = [
   ["Planning Poker", "https://poker.deskdrawer.work/"],
@@ -25,20 +25,20 @@ test.describe("home, signed out", () => {
     await expect(page.getByRole("heading", { level: 2, name: "One key" })).toBeVisible();
   });
 
-  test("sign-in goes through /login to the accounts Worker, returning home", async ({
-    page,
-    baseURL,
-  }) => {
+  test("sign-in goes through /login and comes back to your drawer", async ({ page }) => {
+    // With the fake accounts service bound, /login leads to the dev sign-in
+    // form; against the real service it is the accounts Worker's /login
+    // (test/worker.test.ts checks that redirect).
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
-      "href",
-      "/login",
-    );
-    const res = await page.request.get("/login", { maxRedirects: 0 });
-    expect(res.status()).toBe(302);
-    const location = new URL(res.headers().location ?? "");
-    expect(`${location.origin}${location.pathname}`).toBe("http://localhost:5176/login");
-    expect(location.searchParams.get("return_to")).toBe(`${baseURL}/`);
+    const signInLink = page.getByRole("link", { name: "Sign in", exact: true });
+    await expect(signInLink).toHaveAttribute("href", "/login");
+    await signInLink.click();
+    await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2F$/);
+    await page.getByLabel("Email").fill("grace@example.com");
+    await page.getByLabel(/^Name/).fill("Grace Hopper");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Your drawer" })).toBeVisible();
+    await expect(page.getByText("Signed in as grace@example.com")).toBeVisible();
   });
 
   test("the appearance toggle switches scheme and remembers it", async ({ page }) => {
@@ -73,17 +73,17 @@ test.describe("home, signed out", () => {
   });
 });
 
-test.describe("home, signed in (stub viewer)", () => {
+test.describe("home, signed in", () => {
   test("shows your drawer with the account menu, and signs out", async ({
     page,
     context,
     baseURL,
   }) => {
-    await signInAsStub(context, baseURL ?? "");
+    await signIn(page, baseURL ?? "");
     await page.goto("/");
     await expect(page).toHaveTitle("Your drawer · Desk Drawer");
     await expect(page.getByRole("heading", { level: 1, name: "Your drawer" })).toBeVisible();
-    await expect(page.getByText(`Signed in as ${STUB_USER.email}`)).toBeVisible();
+    await expect(page.getByText(`Signed in as ${USER.email}`)).toBeVisible();
     await expect(compartments(page)).toHaveCount(TOOLS.length);
     await expect(page.getByRole("heading", { name: "One key" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
@@ -91,6 +91,7 @@ test.describe("home, signed in (stub viewer)", () => {
     await page.getByRole("button", { name: /Account menu/ }).click();
     const account = page.getByRole("menuitem", { name: "Account" });
     await expect(account).toBeVisible();
+    await expect(account).toHaveAttribute("href", "http://localhost:5176/account");
     await page.getByRole("menuitemcheckbox", { name: "Dark" }).click();
     await expect(page.locator("html")).toHaveClass(/wa-dark/);
 
@@ -100,7 +101,7 @@ test.describe("home, signed in (stub viewer)", () => {
       page.getByRole("heading", { level: 1, name: "Small tools for the working day." }),
     ).toBeVisible();
     expect(await context.cookies()).not.toContainEqual(
-      expect.objectContaining({ name: "dd_stub_viewer" }),
+      expect.objectContaining({ name: "deskdrawer-fake.session_token" }),
     );
   });
 });

@@ -1,3 +1,4 @@
+import { appById } from "@workspace/accounts/apps";
 import { describe, expect, it } from "vitest";
 import pokerSource from "../../planning-poker/public/favicon.svg?raw";
 import sandglassSource from "../../sandglass/public/favicon.svg?raw";
@@ -10,9 +11,27 @@ import tidemarkMark from "../public/tools/tidemark.svg?raw";
 import { pageFor, titleFor } from "../src/shared/pages";
 import { TOOLS } from "../src/shared/tools";
 import { firstName, initial } from "../src/shared/viewer";
-import { safeNext } from "../src/worker/login";
 
 describe("tool registry", () => {
+  it("takes names, origins and colours from the suite's app registry", () => {
+    for (const tool of TOOLS) {
+      const app = appById(tool.id);
+      expect(app, tool.id).not.toBeNull();
+      expect([tool.name, tool.origin, tool.color, tool.textLight]).toEqual([
+        app?.name,
+        app?.origin,
+        app?.accent,
+        app?.accentText,
+      ]);
+    }
+    expect(TOOLS.map((t) => t.name)).toEqual([
+      "Planning Poker",
+      "Tidemark",
+      "Sandglass",
+      "Sprint Diary",
+    ]);
+  });
+
   it("lists the four tools on their own deskdrawer.work subdomains", () => {
     expect(TOOLS.map((t) => [t.id, t.origin])).toEqual([
       ["poker", "https://poker.deskdrawer.work"],
@@ -71,15 +90,5 @@ describe("viewer", () => {
     expect(firstName({ id: "1", name: "  ", email: "grace@example.com" })).toBe("grace");
     expect(initial({ id: "1", name: "ada", email: "x@example.com" })).toBe("A");
     expect(initial({ id: "1", name: "", email: "zoe@example.com" })).toBe("Z");
-  });
-});
-
-describe("safeNext", () => {
-  it("accepts plain paths and rejects everything else", () => {
-    expect(safeNext("/about?x=1")).toBe("/about?x=1");
-    for (const bad of [null, "", "about", "//evil.example", "/\\evil", "https://x.y/", "/a\nb"]) {
-      expect(safeNext(bad)).toBe("/");
-    }
-    expect(safeNext(`/${"a".repeat(600)}`)).toBe("/");
   });
 });

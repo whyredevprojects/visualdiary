@@ -1,5 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import type { AccountsApi, DevSignInOptions, FakeAccountsApi } from "@workspace/accounts/service";
 import { app } from "../src/worker/app";
 import type { Env } from "../src/worker/env";
 
@@ -48,5 +49,36 @@ export async function send(
   return res;
 }
 
-/** The cookie that signs the request in as the dev stub viewer. */
-export const SIGNED_IN = { Cookie: "dd_stub_viewer=1" };
+/** The fake accounts service the test pool binds as ACCOUNTS (vitest.config.ts). */
+export const accounts = (env as unknown as { ACCOUNTS: FakeAccountsApi }).ACCOUNTS;
+
+export const ADA = { name: "Ada Lovelace", email: "ada@example.com" };
+
+/**
+ * Signs in through the fake accounts service and returns the user and a
+ * Cookie header that carries the session.
+ */
+export async function signIn(
+  email = ADA.email,
+  options: DevSignInOptions = { name: ADA.name },
+): Promise<{ user: { id: string; email: string; name: string }; headers: { Cookie: string } }> {
+  const session = await accounts.devSignIn(email, options);
+  return { user: session.user, headers: { Cookie: session.cookie } };
+}
+
+/**
+ * Stands in for the real accounts service (kind "accounts"): no dev
+ * sign-in form, `/login` goes straight to the login origin. `getSession`
+ * answers as given; a thrown error simulates the service being down.
+ */
+export function realAccounts(
+  getSession: AccountsApi["getSession"] = async () => null,
+): AccountsApi {
+  return {
+    kind: async () => "accounts",
+    getSession,
+    signOut: async () => ({ setCookie: [] }),
+    updateName: async () => ({ ok: false, error: "unauthorized", message: "Please sign in" }),
+    getUsers: async () => [],
+  };
+}

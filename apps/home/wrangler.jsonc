@@ -19,12 +19,14 @@
     // Redirected to the apex by the Worker (301, same path and query).
     { "pattern": "www.deskdrawer.work", "custom_domain": true }
   ],
+  // The central accounts service (apps/accounts): who is signed in, sign-out.
+  // Locally, vite.config.ts runs a fake in its place unless ACCOUNTS_MODE=suite.
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
   "vars": {
     "APP_ORIGIN": "https://deskdrawer.work",
     // Central login (docs/accounts/central-login-plan.md): sign-in and the
     // account page live here.
     "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
   }
-  // No D1, no secrets. Once central login lands, add the ACCOUNTS service
-  // binding here (see src/worker/viewer.ts).
+  // No D1, no secrets.
 }

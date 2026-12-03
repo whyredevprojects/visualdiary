@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BOOT_ELEMENT_ID, type BootData } from "../src/shared/viewer";
 import { serializeBoot } from "../src/worker/pages";
-import { STUB_USER } from "../src/worker/viewer";
-import { ORIGIN, SIGNED_IN, send } from "./helpers";
+import { ADA, ORIGIN, realAccounts, send, signIn } from "./helpers";
 
 function bootFrom(html: string): BootData | null {
   const match = html.match(
@@ -23,42 +22,66 @@ describe("pages", () => {
   });
 
   it("turns the page into the signed-in shell with the viewer inlined", async () => {
-    const res = await send("/", { headers: SIGNED_IN });
+    const { user, headers } = await signIn();
+    const res = await send("/", { headers });
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.get("ETag")).toBeNull();
+    expect(res.headers.get("Set-Cookie")).toBeNull();
     const html = await res.text();
     expect(html).toContain('<div id="root"></div>');
     expect(html).not.toContain("Small tools for the working day.");
-    expect(bootFrom(html)).toEqual({ viewer: STUB_USER, accountsUrl: "https://accounts.test" });
+    expect(bootFrom(html)).toEqual({
+      viewer: { id: user.id, name: ADA.name, email: ADA.email },
+      accountsUrl: "https://accounts.test",
+    });
+  });
+
+  it("relays a renewed session cookie on the page", async () => {
+    const { headers } = await signIn("renew@example.com", { renew: true });
+    const res = await send("/", { headers });
+    expect(bootFrom(await res.text())?.viewer.email).toBe("renew@example.com");
+    expect(res.headers.get("Set-Cookie")).toContain("deskdrawer-fake.session_token=");
   });
 
   it("rewrites every HTML page for a signed-in viewer, 404 included", async () => {
+    const { headers } = await signIn();
     for (const [path, status] of [
       ["/about", 200],
       ["/privacy", 200],
       ["/no-such-page", 404],
     ] as const) {
-      const res = await send(path, { headers: SIGNED_IN });
+      const res = await send(path, { headers });
       expect(res.status, path).toBe(status);
       expect(bootFrom(await res.text()), path).not.toBeNull();
     }
   });
 
   it("refetches the page when a signed-in viewer revalidates a signed-out copy", async () => {
-    const res = await send("/", { headers: { ...SIGNED_IN, "If-None-Match": '"v1"' } });
+    const { headers } = await signIn();
+    const res = await send("/", { headers: { ...headers, "If-None-Match": '"v1"' } });
     expect(res.status).toBe(200);
-    expect(bootFrom(await res.text())?.viewer.email).toBe(STUB_USER.email);
+    expect(bootFrom(await res.text())?.viewer.email).toBe(ADA.email);
   });
 
   it("passes files through untouched", async () => {
-    const res = await send("/favicon.svg", { headers: SIGNED_IN });
+    const { headers } = await signIn();
+    const res = await send("/favicon.svg", { headers });
     expect(res.headers.get("Content-Type")).toBe("image/svg+xml");
     expect(await res.text()).toBe("<svg/>");
   });
 
-  it("ignores the stub cookie unless STUB_VIEWER is set", async () => {
-    const res = await send("/", { headers: SIGNED_IN }, { STUB_VIEWER: "" });
+  it("ignores a cookie the accounts service doesn't know", async () => {
+    const res = await send("/", { headers: { Cookie: "deskdrawer-fake.session_token=nope" } });
+    expect(bootFrom(await res.text())).toBeNull();
+  });
+
+  it("serves the signed-out page when the accounts service is down", async () => {
+    const down = realAccounts(async () => {
+      throw new Error("Network connection lost");
+    });
+    const res = await send("/", { headers: { Cookie: "x=1" } }, { ACCOUNTS: down });
+    expect(res.status).toBe(200);
     expect(bootFrom(await res.text())).toBeNull();
   });
 
@@ -80,6 +103,8 @@ describe("pages", () => {
 });
 
 describe("redirects", () => {
+  const real = { ACCOUNTS: realAccounts() };
+
   it("sends www to the apex, keeping the path and query", async () => {
     const res = await send("https://www.home.test/about?x=1");
     expect(res.status).toBe(301);
@@ -87,16 +112,17 @@ describe("redirects", () => {
   });
 
   it("sends /login to central sign-in, returning to the home page", async () => {
-    const res = await send("/login");
+    const res = await send("/login", {}, real);
     expect(res.status).toBe(302);
     const location = new URL(res.headers.get("Location") ?? "");
     expect(location.origin + location.pathname).toBe("https://accounts.test/login");
     expect(location.searchParams.get("return_to")).toBe(`${ORIGIN}/`);
+    expect(location.searchParams.has("mode")).toBe(false);
   });
 
   it("keeps a same-origin next path and drops anything else", async () => {
     const returnTo = async (next: string) => {
-      const res = await send(`/login?next=${encodeURIComponent(next)}`);
+      const res = await send(`/login?next=${encodeURIComponent(next)}`, {}, real);
       return new URL(res.headers.get("Location") ?? "").searchParams.get("return_to");
     };
     expect(await returnTo("/about")).toBe(`${ORIGIN}/about`);
@@ -105,37 +131,72 @@ describe("redirects", () => {
     expect(await returnTo("/\\evil.example")).toBe(`${ORIGIN}/`);
   });
 
-  it("sends old /sign-in bookmarks and /account to the accounts Worker", async () => {
-    const signIn = await send("/sign-in");
+  it("sends /sign-in to the login page and /sign-up to its sign-up variant", async () => {
+    const signIn = await send("/sign-in", {}, real);
     expect(signIn.headers.get("Location")).toMatch(/^https:\/\/accounts\.test\/login\?/);
+    const signUp = new URL((await send("/sign-up", {}, real)).headers.get("Location") ?? "");
+    expect(signUp.pathname).toBe("/login");
+    expect(signUp.searchParams.get("mode")).toBe("signup");
+  });
+
+  it("sends /account to the account page on the accounts Worker", async () => {
     const account = await send("/account");
     expect(account.status).toBe(302);
     expect(account.headers.get("Location")).toBe("https://accounts.test/account");
   });
+
+  it("with the fake bound, /login goes to the dev sign-in form instead", async () => {
+    const res = await send("/login?next=/about");
+    expect(res.status).toBe(302);
+    const login = await send(res.headers.get("Location") ?? "");
+    expect(login.status).toBe(302);
+    expect(login.headers.get("Location")).toBe("/api/auth/dev-login?next=%2Fabout");
+  });
 });
 
-describe("auth API", () => {
+describe("auth API (appAuthRoutes)", () => {
   it("reports the session", async () => {
     expect(await (await send("/api/auth/session")).json()).toEqual({ user: null });
-    const res = await send("/api/auth/session", { headers: SIGNED_IN });
-    expect(await res.json()).toEqual({ user: STUB_USER });
+    const { user, headers } = await signIn();
+    const res = await send("/api/auth/session", { headers });
+    expect(await res.json()).toEqual({ user });
   });
 
-  it("signs out a same-origin request and clears the stub session", async () => {
+  it("signs out a same-origin request, suite-wide", async () => {
+    const { headers } = await signIn();
     const res = await send("/api/auth/sign-out", {
       method: "POST",
-      headers: { ...SIGNED_IN, Origin: ORIGIN },
+      headers: { ...headers, Origin: ORIGIN },
     });
-    expect(res.status).toBe(204);
-    expect(res.headers.get("Set-Cookie")).toContain("dd_stub_viewer=;");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    const after = await send("/api/auth/session", { headers });
+    expect(await after.json()).toEqual({ user: null });
   });
 
   it("refuses a cross-origin sign-out", async () => {
+    const { headers } = await signIn();
     const res = await send("/api/auth/sign-out", {
       method: "POST",
-      headers: { ...SIGNED_IN, Origin: "https://evil.example" },
+      headers: { ...headers, Origin: "https://evil.example" },
     });
     expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { code: "forbidden" } });
+  });
+
+  it("answers 503 when the accounts service is down", async () => {
+    const down = realAccounts(async () => {
+      throw new Error("Network connection lost");
+    });
+    const res = await send("/api/auth/session", {}, { ACCOUNTS: down });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: { code: "accounts_unavailable" } });
+  });
+
+  it("serves the dev sign-in form only while the fake is bound", async () => {
+    expect((await send("/api/auth/dev-login")).status).toBe(200);
+    const real = await send("/api/auth/dev-login", {}, { ACCOUNTS: realAccounts() });
+    expect(real.status).toBe(404);
   });
 
   it("answers unknown API paths with a JSON 404", async () => {

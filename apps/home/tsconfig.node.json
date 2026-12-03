@@ -12,6 +12,7 @@
     "playwright.config.ts",
     "e2e",
     "scripts/*.ts",
-    "src/shared"
+    "src/shared",
+    "../../packages/accounts/src/apps.ts"
   ]
 }

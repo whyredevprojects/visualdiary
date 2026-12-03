@@ -1,9 +1,10 @@
+import { appAuthRoutes, describeError, HttpError, withSetCookies } from "@workspace/accounts/app";
 import { Hono } from "hono";
 import { pageFor } from "../shared/pages";
 import type { AppEnv } from "./env";
-import { accountUrl, loginUrl } from "./login";
+import { accountUrl, signInUrl } from "./login";
 import { isHtml, signedInPage, signedOutPage } from "./pages";
-import { getViewer, signOut } from "./viewer";
+import { getViewer } from "./viewer";
 
 /*
  * The Worker runs before static assets for every request (wrangler.jsonc,
@@ -11,6 +12,7 @@ import { getViewer, signOut } from "./viewer";
  *   - send www.deskdrawer.work to the apex,
  *   - redirect /login (and old /sign-in, /account bookmarks) to the accounts
  *     Worker,
+ *   - answer the shared account routes at /api/auth (appAuthRoutes()),
  *   - serve each HTML page in its signed-in or signed-out form.
  * Everything else is passed to the assets binding untouched.
  */
@@ -53,32 +55,23 @@ app.use("*", async (c, next) => {
 
 // Sign-in lives on the accounts Worker (central-login-plan.md §1). Short
 // URL: deskdrawer.work/login. `next` is a path on this app to come back to.
-for (const path of ["/login", "/sign-in", "/sign-up"]) {
-  app.get(path, (c) => {
+for (const [path, mode] of [
+  ["/login", undefined],
+  ["/sign-in", undefined],
+  ["/sign-up", "signup"],
+] as const) {
+  app.get(path, async (c) => {
     c.header("Cache-Control", "no-store");
-    return c.redirect(loginUrl(c.env, c.req.query("next")), 302);
+    return c.redirect(await signInUrl(c.env, c.req.query("next"), mode), 302);
   });
 }
 
 app.get("/account", (c) => c.redirect(accountUrl(c.env), 302));
 
-// The same shapes as the planned appAuthRoutes() (central-login-plan.md §2.2),
-// so the client needn't change when those replace these.
-app.get("/api/auth/session", async (c) => {
-  c.header("Cache-Control", "no-store");
-  return c.json({ user: await getViewer(c.req.raw, c.env) });
-});
-
-app.post("/api/auth/sign-out", async (c) => {
-  const origin = c.req.header("Origin");
-  if (origin !== new URL(c.req.url).origin) {
-    return c.json({ error: { code: "forbidden", message: "Cross-origin request refused." } }, 403);
-  }
-  for (const cookie of await signOut(c.req.raw, c.env)) {
-    c.header("Set-Cookie", cookie, { append: true });
-  }
-  return c.body(null, 204);
-});
+// The central account system: `GET /session`, `POST /sign-out` (suite-wide),
+// `POST /update-user`, `GET /login` and, with the fake bound, the dev
+// sign-in form. Applies its own same-origin check.
+app.route("/api/auth", appAuthRoutes());
 
 app.all("/api/*", (c) =>
   c.json({ error: { code: "not_found", message: "No such endpoint." } }, 404),
@@ -95,15 +88,24 @@ app.all("*", async (c) => {
     res = await devShell(c.req.raw, c.env.ASSETS);
   }
   if (res.status !== 304 && !isHtml(res)) return res;
-  const viewer = await getViewer(c.req.raw, c.env);
+  const { viewer, setCookie } = await getViewer(c.req.raw, c.env);
   if (!viewer) return res.status === 304 ? res : signedOutPage(res);
   // The browser may hold the signed-out copy: a 304 would keep it, and has no
   // body to rewrite, so fetch the page afresh without conditional headers.
   if (res.status === 304) {
     res = await c.env.ASSETS.fetch(new Request(c.req.url));
-    if (!isHtml(res)) return res;
+    if (!isHtml(res)) return withSetCookies(new Response(res.body, res), setCookie);
   }
-  return signedInPage(res, { viewer, accountsUrl: c.env.ACCOUNTS_URL });
+  // A renewed session cookie rides on the page response.
+  return withSetCookies(signedInPage(res, { viewer, accountsUrl: c.env.ACCOUNTS_URL }), setCookie);
+});
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) {
+    return c.json({ error: { code: err.code, message: err.message } }, err.status);
+  }
+  console.error("Unhandled error", describeError(err));
+  return c.json({ error: { code: "internal", message: "Something went wrong" } }, 500);
 });
 
 /** Dev only: the index.html shell for a page path, 404 for unknown ones. */

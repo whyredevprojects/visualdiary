@@ -1,8 +1,7 @@
 # Copy to .dev.vars for local development (never commit .dev.vars).
 # This app's origin; locally the Vite dev server.
 APP_ORIGIN=http://localhost:5172
-# The accounts Worker's dev server (central login), where /login sends you.
+# The login origin. Only used by `pnpm dev:suite`, which talks to a running
+# `pnpm --filter accounts dev`; plain `pnpm dev` signs in through a fake
+# accounts service and a form at /api/auth/dev-login instead.
 ACCOUNTS_URL=http://localhost:5176
-# Optional: let a `dd_stub_viewer=1` cookie stand in for a signed-in session
-# until central login is wired in (src/worker/viewer.ts). Dev servers only.
-# STUB_VIEWER=1

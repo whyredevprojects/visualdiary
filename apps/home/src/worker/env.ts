@@ -1,16 +1,24 @@
-export interface Env {
+import type { AccountsAppBindings } from "@workspace/accounts/app";
+
+/**
+ * Bindings and variables declared in wrangler.jsonc / .dev.vars:
+ * `ACCOUNTS` (service binding to the central accounts Worker, or the fake
+ * locally), `APP_ORIGIN` (this app's public origin, no trailing slash) and
+ * `ACCOUNTS_URL` (the login origin).
+ */
+export interface Env extends AccountsAppBindings {
   /** The built client: prerendered pages, the SPA shell, fonts, icons. */
   ASSETS: Fetcher;
-  /** This app's public origin, no trailing slash: "https://deskdrawer.work". */
-  APP_ORIGIN: string;
-  /** The central login Worker's origin: "https://accounts.deskdrawer.work". */
-  ACCOUNTS_URL: string;
-  /**
-   * Local development and tests only: "1" lets a `dd_stub_viewer` cookie
-   * stand in for a signed-in session until the real accounts contract is
-   * wired in (see viewer.ts). Ignored in production builds.
-   */
-  STUB_VIEWER?: string;
 }
 
 export type AppEnv = { Bindings: Env };
+
+declare global {
+  namespace Cloudflare {
+    interface Env {
+      ACCOUNTS: import("@workspace/accounts/service").AccountsApi;
+      APP_ORIGIN: string;
+      ACCOUNTS_URL: string;
+    }
+  }
+}

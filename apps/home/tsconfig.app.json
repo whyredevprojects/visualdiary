@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src/client", "src/shared", "test/**/*.tsx"]
+  "include": ["src/client", "src/shared", "test/**/*.tsx", "../../packages/accounts/src/apps.ts"]
 }

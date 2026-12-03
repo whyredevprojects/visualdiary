@@ -1,4 +1,5 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { fakeAccountsWorker } from "@workspace/accounts/testing";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -6,12 +7,13 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
+        // The ACCOUNTS binding (wrangler.jsonc) resolves to the fake accounts
+        // service; tests sign in with env.ACCOUNTS.devSignIn (test/helpers.ts).
+        workers: [fakeAccountsWorker()],
         bindings: {
           // Pinned so local .dev.vars never leak into test runs.
           APP_ORIGIN: "https://home.test",
           ACCOUNTS_URL: "https://accounts.test",
-          // Lets tests sign in as the stub user (src/worker/viewer.ts).
-          STUB_VIEWER: "1",
         },
       },
     }),

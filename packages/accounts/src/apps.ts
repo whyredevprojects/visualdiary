@@ -38,7 +38,8 @@ export const APPS = [
     id: "home",
     name: SUITE_NAME,
     origin: "https://deskdrawer.work",
-    devPorts: [5172],
+    // dev server, Playwright's server (.dev.vars.e2e).
+    devPorts: [5172, 5197],
     accent: "#b5832a",
     accentText: "#7d5510",
   },

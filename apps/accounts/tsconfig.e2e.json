@@ -3,7 +3,9 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.e2e.tsbuildinfo",
     "lib": ["ES2023", "DOM"],
-    "types": ["node"]
+    "types": ["node"],
+    // e2e/fake-google.ts imports ./fake-google-core.ts as Node runs it.
+    "allowImportingTsExtensions": true
   },
   "include": [
     "playwright.config.ts",

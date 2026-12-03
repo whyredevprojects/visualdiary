@@ -7,6 +7,9 @@ import { defineConfig, devices } from "@playwright/test";
  * - `pages.spec.ts` and `screenshots.spec.ts` answer every /api/* request
  *   from e2e/mock-api.ts, so they test the pages alone, whatever the Worker
  *   is doing.
+ * - `google.spec.ts` signs in with Google against the fake Google
+ *   (e2e/fake-google.ts, port 5195), which `.dev.vars.e2e` points the
+ *   Worker at with GOOGLE_OAUTH_ORIGIN.
  * - `sign-in.spec.ts` drives the real Worker with the dev mailbox
  *   (CLOUDFLARE_ENV=e2e reads `.dev.vars.e2e`, DEV_MAILBOX=1). It skips
  *   itself when the Worker can't answer /api/config.
@@ -34,13 +37,23 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: "node e2e/server.ts",
-    url: `${baseURL}/login`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-    stdout: "ignore",
-    stderr: "pipe",
-    env: { ACCOUNTS_PERSIST_TO: "e2e/.state", E2E_PORT: String(PORT) },
-  },
+  webServer: [
+    {
+      command: "node e2e/fake-google.ts",
+      url: "http://localhost:5195/health",
+      reuseExistingServer: false,
+      timeout: 30_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
+      command: "node e2e/server.ts",
+      url: `${baseURL}/login`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "ignore",
+      stderr: "pipe",
+      env: { ACCOUNTS_PERSIST_TO: "e2e/.state", E2E_PORT: String(PORT) },
+    },
+  ],
 });

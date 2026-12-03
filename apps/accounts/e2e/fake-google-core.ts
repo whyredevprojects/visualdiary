@@ -65,7 +65,12 @@ export class FakeGoogle {
   readonly #codes = new Map<string, IssuedCode>();
   readonly #tokens = new Map<string, GoogleIdentity>();
 
-  constructor(readonly client: { id: string; secret: string }) {}
+  readonly client: { id: string; secret: string };
+
+  // A plain field, not a parameter property: Node's type stripping runs this file.
+  constructor(client: { id: string; secret: string }) {
+    this.client = client;
+  }
 
   /** Google's answer to `request`, or null when it isn't one of these endpoints. */
   async handle(request: Request): Promise<Response | null> {

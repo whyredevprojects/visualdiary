@@ -52,10 +52,9 @@ export function GoogleMethod({ user }: { user: SessionUser }) {
       setStatus(next);
       setLoadFailed(false);
       return next;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        navigate(loginPath({ next: "/account", notice: "session-ended" }), { replace: true });
-      }
+    } catch {
+      // Not signed out from here: the page's own session check does that,
+      // and "Sign out" may be on its way to /signed-out already.
       setLoadFailed(true);
       return null;
     }

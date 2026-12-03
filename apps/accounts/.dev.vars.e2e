@@ -10,3 +10,9 @@ DEV_MAILBOX=1
 RESEND_API_KEY=
 TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=
+# Sign in with Google against the fake Google (e2e/fake-google.ts, port
+# 5195). GOOGLE_OAUTH_ORIGIN is only honoured on a plain-http localhost
+# login origin, so it can never point a deployed Worker anywhere else.
+GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=e2e-only-google-secret
+GOOGLE_OAUTH_ORIGIN=http://localhost:5195

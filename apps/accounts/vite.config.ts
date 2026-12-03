@@ -13,4 +13,9 @@ export default defineConfig({
   plugins: [react(), cloudflare(persistTo ? { persistState: { path: persistTo } } : {})],
   // Apps' dev servers send people to http://localhost:5176/login.
   server: { port: 5176, strictPort: true },
+  build: {
+    // React, React Router and the Web Awesome components the login pages
+    // use (≈ 145 kB gzipped). Raise deliberately, not casually.
+    chunkSizeWarningLimit: 560,
+  },
 });

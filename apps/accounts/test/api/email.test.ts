@@ -65,6 +65,7 @@ describe("the sign-in email", () => {
     ["https://sandglass.deskdrawer.work/", "Sandglass", "#a83c00"],
     ["https://sprintdiary.deskdrawer.work/teams", "Sprint Diary", "#0a6f61"],
     ["https://deskdrawer.work/", "Desk Drawer", "#7d5510"],
+    ["https://accounts.deskdrawer.work/account", "Desk Drawer", "#7d5510"],
   ])("for %s is from %s", async (returnTo, name, accent) => {
     await browser().requestEmail(uniqueEmail(), { metadata: { returnTo } });
     const mail = await outbox.next();
@@ -147,6 +148,14 @@ describe("where the link leads", () => {
       redirect: `${TIDEMARK}/entries/7`,
     });
     expect(await returnRow(mail)).toBeNull();
+  });
+
+  it("can lead back to the login origin's own account page", async () => {
+    await browser().requestEmail(uniqueEmail(), {
+      metadata: { returnTo: `${ORIGIN}/account` },
+    });
+    const res = await browser().confirm(await outbox.next());
+    expect(await res.json()).toMatchObject({ redirect: `${ORIGIN}/account` });
   });
 
   it("falls back to home when the row is gone or expired", async () => {

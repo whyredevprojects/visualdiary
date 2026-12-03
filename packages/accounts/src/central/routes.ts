@@ -3,11 +3,13 @@
  * login's `/api/auth/*`, `/api/config` and `/api/continue`.
  */
 
+import { APIError } from "better-auth/api";
 import { type Context, Hono } from "hono";
 import { type App, validateReturnTo } from "../apps";
+import { normalizeName } from "../server/auth";
 import { CONFIRM_PAGE_PATH, confirmLinkUrl } from "../server/confirm-link";
 import { devMailboxEnabled, readDevMailbox } from "../server/email";
-import { notFound } from "../server/errors";
+import { HttpError, notFound, unauthorized } from "../server/errors";
 import { type AccountsEnv, authRateLimit } from "../server/middleware";
 import {
   appOrigin,
@@ -17,7 +19,8 @@ import {
   publicAccountsConfig,
 } from "../server/routes";
 import { requireTurnstile } from "../server/turnstile";
-import { isDevOrigin } from "./auth";
+import type { SessionUser } from "../service/api";
+import { returnToOptions } from "./auth";
 import { consumeReturnTo } from "./return-to";
 
 /**
@@ -57,7 +60,7 @@ export function centralLoginConfig(
   env: AccountsEnv["Bindings"],
   returnTo: string | null | undefined,
 ): CentralLoginConfig {
-  const destination = validateReturnTo(returnTo, { dev: isDevOrigin(env) });
+  const destination = validateReturnTo(returnTo, returnToOptions(env));
   const { id, name, accent, accentText } = destination.app;
   return {
     ...publicAccountsConfig(env),
@@ -65,6 +68,14 @@ export function centralLoginConfig(
     app: { id, name, accent, accentText },
     returnTo: destination.url,
   };
+}
+
+/** The signed-in, verified user, or a 401. */
+async function verifiedUser(c: Context<AccountsEnv>): Promise<SessionUser> {
+  const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
+  if (!session?.user.emailVerified) throw unauthorized();
+  const { id, email, name } = session.user;
+  return { id, email, name };
 }
 
 /**
@@ -97,9 +108,7 @@ export function centralAccountsRoutes() {
         return c.redirect(location, 302);
       })
       .post("/confirm-link", authRateLimit, (c) =>
-        confirmLink(c, (token, adapter) =>
-          consumeReturnTo(adapter, token, { dev: isDevOrigin(c.env) }),
-        ),
+        confirmLink(c, (token, adapter) => consumeReturnTo(adapter, token, returnToOptions(c.env))),
       )
       .get("/session", async (c) => {
         const { headers, response } = await c.var.auth.api.getSession({
@@ -124,6 +133,30 @@ export function centralAccountsRoutes() {
         for (const cookie of headers.getSetCookie()) out.headers.append("Set-Cookie", cookie);
         return out;
       })
+      // The account page's rename. Same answer shape as an app's own
+      // /api/auth/update-user (@workspace/accounts/app).
+      .post("/update-user", async (c) => {
+        assertSameOrigin(c);
+        const user = await verifiedUser(c);
+        const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
+        let name: string;
+        try {
+          name = normalizeName(body?.name);
+        } catch (error) {
+          if (error instanceof APIError) throw new HttpError(400, "invalid_name", error.message);
+          throw error;
+        }
+        await c.var.auth.api.updateUser({ headers: c.req.raw.headers, body: { name } });
+        return c.json({ user: { ...user, name } }, 200, { "Cache-Control": "no-store" });
+      })
+      // "Sign out everywhere": ends every session of this account, on every
+      // device. The page then calls /sign-out to expire this browser's cookie.
+      .post("/revoke-sessions", async (c) => {
+        assertSameOrigin(c);
+        await verifiedUser(c);
+        await c.var.auth.api.revokeSessions({ headers: c.req.raw.headers });
+        return c.json({ ok: true }, 200, { "Cache-Control": "no-store" });
+      })
       .get("/dev-mailbox", (c) => {
         if (!devMailboxEnabled(c.env)) throw notFound("Endpoint");
         const email = readDevMailbox(c.req.query("to") ?? "");
@@ -140,7 +173,7 @@ export function centralAccountsRoutes() {
  */
 export async function continueToApp(c: Context<AccountsEnv>): Promise<Response> {
   const returnTo = c.req.query("return_to");
-  const destination = validateReturnTo(returnTo, { dev: isDevOrigin(c.env) });
+  const destination = validateReturnTo(returnTo, returnToOptions(c.env));
   const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
   c.header("Cache-Control", "no-store");
   if (!session?.user.emailVerified) {

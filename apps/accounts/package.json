@@ -36,8 +36,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "pnpm run build && wrangler deploy",
+    "e2e": "playwright test",
     "typecheck": "tsc -b",
-    "test": "vitest run",
+    "test": "vitest run && vitest run -c vitest.client.config.ts",
     "test:watch": "vitest"
   }
 }

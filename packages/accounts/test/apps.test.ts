@@ -131,6 +131,24 @@ describe("validateReturnTo", () => {
     },
   );
 
+  it("accepts the login origin's own pages only when told its origin", () => {
+    const login = { ...prod, loginOrigin: "https://accounts.deskdrawer.work" };
+    expect(validateReturnTo("https://accounts.deskdrawer.work/account", login)).toEqual({
+      app: HOME_APP,
+      url: "https://accounts.deskdrawer.work/account",
+      valid: true,
+    });
+    expect(validateReturnTo("https://accounts.deskdrawer.work/account", prod).valid).toBe(false);
+    for (const path of ["/api/continue", "/api", "/login?x=1", "/auth/confirm", "/auth"]) {
+      expect(validateReturnTo(`https://accounts.deskdrawer.work${path}`, login).valid).toBe(false);
+    }
+    expect(validateReturnTo("https://u:p@accounts.deskdrawer.work/account", login).valid).toBe(
+      false,
+    );
+    // Not a prefix match: /loginx and /apix are pages like any other.
+    expect(validateReturnTo("https://accounts.deskdrawer.work/apix", login).valid).toBe(true);
+  });
+
   it("falls back to the home app's dev server in dev", () => {
     expect(validateReturnTo("https://evil.com/", dev).url).toBe(homeUrl(dev));
     expect(homeUrl(dev)).toMatch(/^http:\/\/localhost:\d+\/$/);

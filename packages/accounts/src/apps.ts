@@ -92,7 +92,16 @@ export interface AppMatchOptions {
    * apps' `http://localhost:<devPort>` origins are then accepted too.
    */
   dev: boolean;
+  /**
+   * The login origin itself (accounts.deskdrawer.work), when the caller is
+   * the accounts Worker: its own pages (say /account) are then valid
+   * destinations too, branded as the home app. Never its API or login page.
+   */
+  loginOrigin?: string;
 }
+
+/** Paths on the login origin that are never a destination (loops, API). */
+const LOGIN_ORIGIN_EXCLUDED = /^\/(api|login|auth)(\/|$)/;
 
 export function appById(id: string): App | null {
   return APPS.find((app) => app.id === id) ?? null;
@@ -132,6 +141,9 @@ function parseReturnTo(value: string, options: AppMatchOptions): { app: App; url
     return null;
   }
   if (url.username || url.password) return null;
+  if (options.loginOrigin && url.origin === options.loginOrigin) {
+    return LOGIN_ORIGIN_EXCLUDED.test(url.pathname) ? null : { app: HOME_APP, url: url.href };
+  }
   const app = appForOrigin(url.origin, options);
   return app ? { app, url: url.href } : null;
 }

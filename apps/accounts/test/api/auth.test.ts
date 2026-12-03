@@ -180,8 +180,10 @@ describe("what isn't there", () => {
     "/api/auth/request-password-reset",
     "/api/auth/reset-password",
     "/api/auth/change-password",
-    "/api/auth/update-user",
     "/api/auth/get-session",
+    "/api/auth/revoke-session",
+    "/api/auth/revoke-other-sessions",
+    "/api/auth/list-sessions",
     "/api/auth/email-otp/send-verification-otp",
     "/api/auth/email-otp/check-verification-otp",
     "/api/auth/forget-password/email-otp",
@@ -290,5 +292,68 @@ describe("CSRF", () => {
       body: { email: uniqueEmail() },
     });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("the account page's endpoints", () => {
+  it("renames the signed-in account, trimmed, everywhere", async () => {
+    const user = await signedIn("Before");
+    const res = await user.fetch("/api/auth/update-user", {
+      method: "POST",
+      body: { name: "  After  " },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      user: { id: expect.any(String), email: user.email, name: "After" },
+    });
+    expect((await user.me())?.name).toBe("After");
+  });
+
+  it("refuses a bad name, no session, or another origin", async () => {
+    const user = await signedIn("Kept");
+    for (const name of ["   ", "x".repeat(81), 42]) {
+      const res = await user.fetch("/api/auth/update-user", { method: "POST", body: { name } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: { code: "invalid_name" } });
+    }
+    const anonymous = await new Browser().fetch("/api/auth/update-user", {
+      method: "POST",
+      body: { name: "Anyone" },
+    });
+    expect(anonymous.status).toBe(401);
+    const sibling = await user.fetch("/api/auth/update-user", {
+      method: "POST",
+      headers: { Origin: "https://tidemark.deskdrawer.work" },
+      body: { name: "Mallory" },
+    });
+    expect(sibling.status).toBe(403);
+    expect((await user.me())?.name).toBe("Kept");
+  });
+
+  it("signs out everywhere: every session of the account ends", async () => {
+    const here = await signedIn("Many");
+    const phone = await signedIn(undefined, here.email);
+    const res = await here.fetch("/api/auth/revoke-sessions", { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(await phone.me()).toBeNull();
+    expect(await here.me()).toBeNull();
+    // The page's follow-up sign-out still expires this browser's cookie.
+    const out = await here.fetch("/api/auth/sign-out", { method: "POST" });
+    expect(out.status).toBe(200);
+    expect(out.headers.getSetCookie().join()).toMatch(/Max-Age=0/i);
+  });
+
+  it("refuses sign-out-everywhere without a session or from another origin", async () => {
+    expect(
+      (await new Browser().fetch("/api/auth/revoke-sessions", { method: "POST" })).status,
+    ).toBe(401);
+    const user = await signedIn();
+    const res = await user.fetch("/api/auth/revoke-sessions", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(res.status).toBe(403);
+    expect(await user.me()).not.toBeNull();
   });
 });

@@ -4,7 +4,7 @@
  * to, with the link's destination kept server-side (./return-to.ts).
  */
 
-import { type App, SUITE_NAME, validateReturnTo } from "../apps";
+import { type App, type AppMatchOptions, SUITE_NAME, validateReturnTo } from "../apps";
 import {
   type AccountsAuth,
   type AccountsBindings,
@@ -24,8 +24,22 @@ export function isDevOrigin(env: Pick<AccountsBindings, "BETTER_AUTH_URL">): boo
   return !secureCookiesFor(env.BETTER_AUTH_URL);
 }
 
-export function createCentralAuth(env: AccountsBindings, db: D1Database): AccountsAuth {
+/**
+ * How the accounts Worker validates a return_to: the registry's apps (their
+ * localhost dev origins too, locally) and its own pages.
+ */
+export function returnToOptions(env: Pick<AccountsBindings, "BETTER_AUTH_URL">): AppMatchOptions {
   const dev = isDevOrigin(env);
+  if (!env.BETTER_AUTH_URL) return { dev };
+  try {
+    return { dev, loginOrigin: new URL(env.BETTER_AUTH_URL).origin };
+  } catch {
+    return { dev };
+  }
+}
+
+export function createCentralAuth(env: AccountsBindings, db: D1Database): AccountsAuth {
+  const options = returnToOptions(env);
   return createAccountsAuth(env, {
     db,
     central: async ({ token, metadata, adapter, expiresAt }) => {
@@ -33,7 +47,7 @@ export function createCentralAuth(env: AccountsBindings, db: D1Database): Accoun
       // app (and so the branding) follows from the validated URL.
       const destination = validateReturnTo(
         typeof metadata?.returnTo === "string" ? metadata.returnTo : null,
-        { dev },
+        options,
       );
       await storeReturnTo(
         adapter,

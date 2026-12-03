@@ -50,6 +50,23 @@ describe("GET /api/config", () => {
     expect(config.returnTo).toBe("https://deskdrawer.work/");
   });
 
+  it("accepts the login origin's own pages, but never its API or sign-in pages", async () => {
+    const account = (await (
+      await get(`/api/config?return_to=${encodeURIComponent(`${ORIGIN}/account?tab=x`)}`)
+    ).json()) as CentralLoginConfig;
+    expect(account.returnTo).toBe(`${ORIGIN}/account?tab=x`);
+    expect(account.app.name).toBe("Desk Drawer");
+    for (const path of ["/api/continue?return_to=x", "/login", "/auth/confirm", "/api"]) {
+      const config = (await (
+        await get(`/api/config?return_to=${encodeURIComponent(`${ORIGIN}${path}`)}`)
+      ).json()) as CentralLoginConfig;
+      expect({ path, returnTo: config.returnTo }).toEqual({
+        path,
+        returnTo: "https://deskdrawer.work/",
+      });
+    }
+  });
+
   it("accepts the apps' localhost origins when the login origin is itself local", async () => {
     const local = { ...env, BETTER_AUTH_URL: "http://localhost:5176" };
     const config = (await (

@@ -9,7 +9,7 @@
  * never returned, logged or included in errors.
  */
 
-import { base64Url, fromBase64Url } from "@workspace/accounts/server";
+import { base64Url, fromBase64Url } from "@workspace/accounts/app";
 
 export const KEY_VERSION = 1;
 

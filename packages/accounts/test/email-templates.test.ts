@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { signInEmail } from "../src/server/email-templates";
 
-const brand = { productName: "Tidemark", accountName: "Yehudar Development" };
+const brand = { productName: "Tidemark", accountName: "Desk Drawer" };
 const LINK = "https://t.example/api/auth/magic-link/verify?token=abc";
 
 describe("sign-in email", () => {
@@ -26,7 +26,7 @@ describe("sign-in email", () => {
   });
 
   it("mentions the shared account only when there is one", () => {
-    expect(email.text).toContain("Yehudar Development account works in all of its apps");
+    expect(email.text).toContain("Desk Drawer account works in all of its apps");
     const plain = signInEmail({ productName: "Sprint Diary" }, "a@example.com", LINK, "123456");
     expect(plain.text).not.toContain("account works");
   });
@@ -51,4 +51,25 @@ describe("sign-in email", () => {
     expect(linkOnly.html).not.toContain("enter this code");
     expect(linkOnly.text).toContain("The link expires in 15 minutes and works once.");
   });
+});
+
+describe("the button's accent", () => {
+  it("is the app's colour when it is a plain hex colour", () => {
+    const mail = signInEmail({ ...brand, accent: "#356246" }, "a@example.com", LINK, "123456");
+    expect(mail.html).toContain("background:#356246");
+  });
+
+  it.each([undefined, "red", "#fff", "#356246;background-image:url(https://evil.example/x)"])(
+    "falls back to the neutral colour for %s",
+    (accent) => {
+      const mail = signInEmail(
+        accent === undefined ? brand : { ...brand, accent },
+        "a@example.com",
+        LINK,
+        "123456",
+      );
+      expect(mail.html).toContain("background:#1a1a19");
+      expect(mail.html).not.toContain("evil.example");
+    },
+  );
 });

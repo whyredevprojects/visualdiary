@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "home",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    // Prerendered pages (/, /about, /privacy), fonts and icons. Unknown paths
+    // get 404.html with a 404 status. The Worker runs first for every request
+    // so it can redirect www, send /login to the accounts Worker and serve
+    // each page in its signed-in form (src/worker/app.ts).
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": true
+  },
+  "routes": [
+    { "pattern": "deskdrawer.work", "custom_domain": true },
+    // Redirected to the apex by the Worker (301, same path and query).
+    { "pattern": "www.deskdrawer.work", "custom_domain": true }
+  ],
+  // The central accounts service (apps/accounts): who is signed in, sign-out.
+  // Locally, vite.config.ts runs a fake in its place unless ACCOUNTS_MODE=suite.
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
+  "vars": {
+    "APP_ORIGIN": "https://deskdrawer.work",
+    // Central login (docs/accounts/central-login-plan.md): sign-in and the
+    // account page live here.
+    "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
+  }
+  // No D1, no secrets.
+}

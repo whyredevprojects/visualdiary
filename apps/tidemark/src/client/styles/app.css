@@ -1252,61 +1252,10 @@ wa-card.tm-coach {
   line-height: 1.4;
 }
 
-/* ── Auth & landing ───────────────────────────────────────────────────── */
+/* ── Landing ─────────────────────────────────────────────────────────── */
 
-.tm-auth {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-.tm-auth-top,
 .tm-landing-top {
   padding: var(--wa-space-l) var(--tm-gutter);
-}
-
-.tm-auth-main {
-  flex: 1;
-  padding: var(--wa-space-l) var(--tm-gutter) var(--wa-space-3xl);
-}
-
-.tm-auth-card {
-  max-width: 26rem;
-  margin-inline: auto;
-  padding: var(--wa-space-xl);
-  background: var(--wa-color-surface-raised);
-  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
-  border-radius: var(--wa-panel-border-radius);
-  box-shadow: var(--wa-shadow-s);
-}
-
-@media (max-width: 599px) {
-  .tm-auth-card {
-    padding: var(--wa-space-l);
-  }
-}
-
-.tm-auth-footer {
-  max-width: 26rem;
-  margin: var(--wa-space-l) auto 0;
-  text-align: center;
-}
-
-.tm-sent-icon {
-  font-size: 2rem;
-  color: var(--wa-color-brand-on-quiet);
-}
-
-/* The 6-digit sign-in code: large, monospaced and spaced like the email's. */
-.tm-code-input::part(input) {
-  font-family: var(--wa-font-family-code);
-  font-size: var(--wa-font-size-xl);
-  letter-spacing: 0.4em;
-  text-align: center;
-}
-
-.tm-turnstile {
-  min-height: 4.0625rem;
 }
 
 .tm-landing-main {

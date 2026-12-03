@@ -1,4 +1,4 @@
-import { badRequest } from "@workspace/accounts/server";
+import { badRequest } from "@workspace/accounts/app";
 import type { Context } from "hono";
 import type { z } from "zod";
 

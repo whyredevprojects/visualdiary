@@ -19,7 +19,6 @@ export function createTeamApiStub() {
   const fn = <K extends keyof ApiMethods>() =>
     vi.fn<ApiMethods[K]>((() => Promise.reject(new Error("not stubbed"))) as never);
   return {
-    config: fn<"config">(),
     teams: fn<"teams">(),
     createTeam: fn<"createTeam">(),
     team: fn<"team">(),
@@ -48,7 +47,6 @@ export const SESSION_ID = "0b7c1f4e-2d3a-4c5b-8e9f-000000000002";
 export const member = (over: Partial<MemberDto> = {}): MemberDto => ({
   userId: ANN.id,
   name: ANN.name,
-  email: ANN.email,
   role: "owner",
   joinedAt: 1,
   ...over,

@@ -29,10 +29,10 @@ import type { Env } from "../env";
 export type { PushContext } from "@workspace/push/server";
 
 /** Push signing context, or null when VAPID_PRIVATE_JWK isn't set. */
-export async function pushContext(env: Pick<Env, "VAPID_PRIVATE_JWK" | "BETTER_AUTH_URL">) {
+export async function pushContext(env: Pick<Env, "VAPID_PRIVATE_JWK" | "APP_ORIGIN">) {
   const keys = loadVapidKeys(env.VAPID_PRIVATE_JWK);
   if (!keys) return null;
-  const ctx: PushContext = { keys: await keys, subject: vapidSubject(env.BETTER_AUTH_URL) };
+  const ctx: PushContext = { keys: await keys, subject: vapidSubject(env.APP_ORIGIN) };
   return ctx;
 }
 

@@ -1,4 +1,4 @@
-import { accountsRoutes, describeError, HttpError } from "@workspace/accounts/server";
+import { appAuthRoutes, describeError, HttpError } from "@workspace/accounts/app";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody } from "../shared/api";
@@ -26,8 +26,9 @@ export const app = new Hono<AppEnv>()
   .basePath("/api")
   .use(secureHeaders())
   .use(withServices)
-  // The shared account system: sign-up, sign-in, sessions, magic links.
-  .route("/auth", accountsRoutes())
+  // The central account system: session, sign-out, rename, and redirects to
+  // the login page on accounts.deskdrawer.work. Applies its own same-origin check.
+  .route("/auth", appAuthRoutes())
   .route("/config", configRoutes)
   .use(sameOriginOnly)
   .route("/me", meRoutes)

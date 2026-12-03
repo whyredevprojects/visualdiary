@@ -87,3 +87,48 @@ describe("0002_passwordless", () => {
     ).toBe(1);
   });
 });
+
+describe("0003_passkeys", () => {
+  it("keeps credential ids unique and goes with the user", async () => {
+    const now = Date.now();
+    const uid = `pk-${crypto.randomUUID()}`;
+    const credentialId = `cred-${crypto.randomUUID()}`;
+    const passkey = (id: string) =>
+      env.DB.prepare(
+        "insert into passkeys (id, public_key, user_id, credential_id, counter, device_type, backed_up, created_at) values (?, 'pk', ?, ?, 0, 'multiDevice', 1, ?)",
+      ).bind(id, uid, credentialId, now);
+    await env.DB.batch([
+      env.DB.prepare(
+        "insert into users (id, name, email, email_verified, created_at, updated_at) values (?, 'U', ?, 1, ?, ?)",
+      ).bind(uid, `${uid}@example.com`, now, now),
+      passkey(`${uid}-1`),
+    ]);
+    await expect(passkey(`${uid}-2`).run()).rejects.toThrow(/UNIQUE/);
+    await env.DB.prepare("delete from users where id = ?").bind(uid).run();
+    expect(await count("select count(*) as n from passkeys where user_id = ?", uid)).toBe(0);
+  });
+});
+
+describe("0004_google_accounts", () => {
+  it("keeps one provider identity on one user, and stores the provider's address", async () => {
+    const now = Date.now();
+    const uid = (p: string) => `${p}-${crypto.randomUUID()}`;
+    const [first, second] = [uid("g1"), uid("g2")];
+    const sub = `sub-${crypto.randomUUID()}`;
+    const user = (id: string) =>
+      env.DB.prepare(
+        "insert into users (id, name, email, email_verified, created_at, updated_at) values (?, 'U', ?, 1, ?, ?)",
+      ).bind(id, `${id}@example.com`, now, now);
+    const link = (userId: string) =>
+      env.DB.prepare(
+        "insert into accounts (id, account_id, provider_id, user_id, email, created_at, updated_at) values (?, ?, 'google', ?, 'ada@gmail.com', ?, ?)",
+      ).bind(uid("acc"), sub, userId, now, now);
+    await env.DB.batch([user(first), user(second), link(first)]);
+    await expect(link(second).run()).rejects.toThrow(/UNIQUE/);
+    expect(
+      await env.DB.prepare("select email from accounts where account_id = ?")
+        .bind(sub)
+        .first<{ email: string }>(),
+    ).toEqual({ email: "ada@gmail.com" });
+  });
+});

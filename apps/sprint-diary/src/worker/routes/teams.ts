@@ -1,4 +1,4 @@
-import { conflict, newId, notFound, randomToken } from "@workspace/accounts/server";
+import { conflict, newId, notFound, randomToken } from "@workspace/accounts/app";
 import { and, count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SentimentCounts, SprintDto, TeamDetailDto } from "../../shared/api-types";

@@ -6,7 +6,6 @@ import type {
   InviteDto,
   InvitePreviewDto,
   JoinTeamResponse,
-  PublicConfigDto,
   TeamDetailDto,
   TeamSessionDetailDto,
   TeamSummaryDto,
@@ -50,17 +49,6 @@ const session = (teamId: string, sessionId: string) =>
 export class TeamApiService {
   private readonly fetch = inject(FETCH);
   private readonly auth = inject(AuthService);
-  private configRequest: Promise<PublicConfigDto> | null = null;
-
-  /** Public runtime configuration, fetched once (retried after a failure). */
-  config(): Promise<PublicConfigDto> {
-    this.configRequest ??= this.request<PublicConfigDto>("GET", "/config").catch((err) => {
-      this.configRequest = null;
-      throw err;
-    });
-    return this.configRequest;
-  }
-
   teams(): Promise<TeamSummaryDto[]> {
     return this.request("GET", "/teams");
   }

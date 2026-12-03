@@ -13,7 +13,7 @@
  * Endpoints
  * ---------
  * GET    /config                         PublicConfigDto            (public)
- * *      /auth/*                         better-auth (shared account system)
+ * *      /auth/*                         central accounts (appAuthRoutes in @workspace/accounts/app)
  * GET    /me                             MeDto
  * PATCH  /settings                       SettingsDto   ← UpdateSettingsInput
  * POST   /settings/onboarded             SettingsDto   (marks onboarding done)
@@ -100,7 +100,6 @@ export interface ApiErrorBody {
 }
 
 export interface PublicConfigDto {
-  turnstileSiteKey: string | null;
   /** Web Push application server key (base64url, uncompressed P-256 point); null if push is not configured. */
   vapidPublicKey: string | null;
 }

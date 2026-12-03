@@ -1,4 +1,4 @@
-import { badRequest, notFound } from "@workspace/accounts/server";
+import { badRequest, notFound } from "@workspace/accounts/app";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { DayDto, EntryDto, TodayDto } from "../../shared/api";
@@ -30,11 +30,11 @@ import {
 import { newId } from "../lib/ids";
 import { parseBody, parseValue } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings, parseWorkingDays, touchActive } from "../settings";
+import { ensureSettings, parseWorkingDays, readSettings, touchActive } from "../settings";
 
 export const todayRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c) => {
   const { db, user } = c.var;
-  const s = await touchActive(db, await ensureSettings(db, user.id, c.req.raw));
+  const s = await touchActive(db, await readSettings(db, user.id, c.req.raw), c.req.raw);
   const now = Date.now();
   const wd = parseWorkingDays(s.workingDays);
   const today = localDate(now, s.timeZone);
@@ -76,7 +76,7 @@ export const dayRoutes = new Hono<AppEnv>()
   .get("/:date", async (c) => {
     const { db, user } = c.var;
     const date = parseDateParam(c.req.param("date"));
-    const s = await ensureSettings(db, user.id, c.req.raw);
+    const s = await readSettings(db, user.id, c.req.raw);
     const wd = parseWorkingDays(s.workingDays);
     const today = localDate(Date.now(), s.timeZone);
     const lastWorking = lastWorkingDayBefore(date, wd);

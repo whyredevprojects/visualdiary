@@ -1,4 +1,4 @@
-import { notFound } from "@workspace/accounts/server";
+import { notFound } from "@workspace/accounts/app";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { InvitePreviewDto } from "../../shared/api-types";

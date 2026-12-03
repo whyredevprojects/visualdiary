@@ -1,0 +1,27 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-32-random-bytes
+# The login origin; locally the Vite dev server (pnpm dev, port 5176). On
+# plain http the apps' localhost dev origins are accepted as return_to.
+BETTER_AUTH_URL=http://localhost:5176
+# Empty locally: the session cookie is then host-only on localhost, which
+# every app's dev port shares. (wrangler.jsonc sets deskdrawer.work.)
+COOKIE_DOMAIN=
+# Optional locally: without it, sign-in emails (link + code) are printed
+# to the dev server console instead of being sent.
+# RESEND_API_KEY=re_...
+# Optional: also keep the last email per address at
+# /api/auth/dev-mailbox?to=you@example.com (local only).
+# DEV_MAILBOX=1
+# Optional: Turnstile bot check on sign-in emails. These are
+# Cloudflare's always-pass test keys; use real ones in production.
+# TURNSTILE_SITE_KEY=1x00000000000000000000AA
+# TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# Passkeys need nothing here: on http://localhost the WebAuthn RP ID is
+# always "localhost" (wrangler.jsonc's PASSKEY_RP_ID applies on https only).
+# Optional: Sign in with Google. Both values on, Google is on; either one
+# missing, the button and every Google route are gone. Use a separate dev
+# OAuth client whose authorised redirect URI is exactly
+# http://localhost:5176/api/auth/callback/google (plan section 17).
+# GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+# GOOGLE_CLIENT_SECRET=GOCSPX-...

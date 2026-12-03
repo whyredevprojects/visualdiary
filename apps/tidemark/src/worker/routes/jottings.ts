@@ -8,7 +8,7 @@
  * refused with 409 rather than revealed or replaced.
  */
 
-import { badRequest, HttpError, notFound } from "@workspace/accounts/server";
+import { badRequest, HttpError, notFound } from "@workspace/accounts/app";
 import { and, count, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { JottingDto, JottingSavedDto } from "../../shared/api";

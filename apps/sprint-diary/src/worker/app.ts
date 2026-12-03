@@ -1,10 +1,9 @@
-import { accountsRoutes, describeError, HttpError } from "@workspace/accounts/server";
+import { appAuthRoutes, describeError, HttpError } from "@workspace/accounts/app";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody } from "../shared/api-types";
 import type { AppEnv } from "./env";
 import { sameOriginOnly, withServices } from "./middleware";
-import { configRoutes } from "./routes/config";
 import { entryRoutes } from "./routes/entries";
 import { inviteRoutes } from "./routes/invites";
 import { linkRoutes } from "./routes/links";
@@ -23,11 +22,9 @@ export const app = new Hono<AppEnv>()
   // theirs from public/_headers).
   .use(secureHeaders())
   .use(withServices)
-  // better-auth handles everything under /api/auth (passwordless sign-in
-  // by emailed link or code, sessions, profile) for the shared account
-  // system, with per-IP throttling and the Turnstile check (packages/accounts).
-  .route("/auth", accountsRoutes())
-  .route("/config", configRoutes)
+  // The central account system: session, sign-out, rename, and redirects to
+  // the login page on accounts.deskdrawer.work. Applies its own same-origin check.
+  .route("/auth", appAuthRoutes())
   .use(sameOriginOnly)
   .route("/me", meRoutes)
   .route("/teams", teamRoutes)

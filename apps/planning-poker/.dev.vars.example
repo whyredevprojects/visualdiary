@@ -1,13 +1,11 @@
 # Copy to .dev.vars for local development (never commit .dev.vars).
-# `pnpm run dev` creates .dev.vars from this file on first run, with a fresh secret.
-# Generate with: openssl rand -base64 32
-BETTER_AUTH_SECRET=replace-me-with-32-random-bytes
+# `pnpm run dev` creates .dev.vars from this file on first run. No secrets: sign-in belongs to
+# the central accounts Worker (apps/accounts).
+#
 # Public origin of the app; locally the Angular dev server, which proxies /api
 # and /parties to `wrangler dev` (proxy.conf.json).
-BETTER_AUTH_URL=http://localhost:4200
-# Optional locally: without it, sign-in emails (link + code) are printed to
-# the `wrangler dev` console.
-# RESEND_API_KEY=re_...
-# Optional: also keep the last email per address at
-# /api/auth/dev-mailbox?to=you@example.com (local only).
-# DEV_MAILBOX=1
+APP_ORIGIN=http://localhost:4200
+# The central login page. Only used by `pnpm run dev:suite` (the real accounts
+# dev server, `pnpm --filter accounts dev`); `pnpm run dev` binds a fake
+# accounts service and signs in on /api/auth/dev-login instead.
+ACCOUNTS_URL=http://localhost:5176

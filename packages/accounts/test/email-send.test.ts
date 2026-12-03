@@ -5,6 +5,7 @@ import {
   EmailNotConfiguredError,
   readDevMailbox,
   sendEmail,
+  senderOf,
 } from "../src/server/email";
 
 const env: EmailBindings = {};
@@ -67,5 +68,27 @@ describe("dev mailbox", () => {
     expect(devMailboxEnabled({ ...dev, RESEND_API_KEY: "re_x" })).toBe(false);
     await sendEmail({ ...dev, DEV_MAILBOX: "" }, { ...email, to: "quiet@example.com" });
     expect(readDevMailbox("quiet@example.com")).toBeUndefined();
+  });
+});
+
+describe("senderOf", () => {
+  it("names the app in front of EMAIL_FROM_ADDRESS (central login)", () => {
+    expect(
+      senderOf({ EMAIL_FROM_ADDRESS: "noreply@mail.deskdrawer.work" }, { fromName: "Tidemark" }),
+    ).toBe('"Tidemark" <noreply@mail.deskdrawer.work>');
+  });
+
+  it("keeps header syntax out of the display name", () => {
+    const env = { EMAIL_FROM_ADDRESS: "n@x.test" };
+    expect(senderOf(env, { fromName: 'A "B" <c>\r\nBcc: d\\' })).toBe('"A B cBcc: d" <n@x.test>');
+    expect(senderOf(env, { fromName: "\r\n" })).toBe("n@x.test");
+  });
+
+  it("uses EMAIL_FROM otherwise, or nothing", () => {
+    expect(senderOf({ EMAIL_FROM: "Diary <d@x.test>" }, {})).toBe("Diary <d@x.test>");
+    expect(senderOf({ EMAIL_FROM: "Diary <d@x.test>" }, { fromName: "Tidemark" })).toBe(
+      "Diary <d@x.test>",
+    );
+    expect(senderOf({}, { fromName: "Tidemark" })).toBeNull();
   });
 });

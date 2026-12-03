@@ -4,7 +4,7 @@
  * (both 404) and no route can forget the membership check.
  */
 
-import { forbidden, notFound } from "@workspace/accounts/server";
+import { forbidden, notFound } from "@workspace/accounts/app";
 import { and, eq } from "drizzle-orm";
 import type { TeamRole } from "../shared/domain";
 import type { Database } from "./db/client";

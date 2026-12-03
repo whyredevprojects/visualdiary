@@ -1,0 +1,18 @@
+# TEST-ONLY values for the Playwright end-to-end suite (playwright.config.ts
+# selects this file with CLOUDFLARE_ENV=e2e). Committed on purpose: none of
+# these protect anything real. Never use them in production.
+BETTER_AUTH_SECRET=e2e-only-secret-e2e-only-secret-0123456789
+# The e2e dev server's port (playwright.config.ts).
+BETTER_AUTH_URL=http://localhost:5196
+COOKIE_DOMAIN=
+# Sign-in emails land in /api/auth/dev-mailbox instead of being sent.
+DEV_MAILBOX=1
+RESEND_API_KEY=
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+# Sign in with Google against the fake Google (e2e/fake-google.ts, port
+# 5195). GOOGLE_OAUTH_ORIGIN is only honoured on a plain-http localhost
+# login origin, so it can never point a deployed Worker anywhere else.
+GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=e2e-only-google-secret
+GOOGLE_OAUTH_ORIGIN=http://localhost:5195

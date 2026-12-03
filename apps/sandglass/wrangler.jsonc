@@ -11,7 +11,7 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "routes": [{ "pattern": "sandglass.yehudardevelopment.com", "custom_domain": true }],
+  "routes": [{ "pattern": "sandglass.deskdrawer.work", "custom_domain": true }],
   // Reminders: every minute, find users whose next reminder is due (one
   // indexed query when nothing is; concept.md §6).
   "triggers": { "crons": ["* * * * *"] },
@@ -25,38 +25,17 @@
       "database_name": "sandglass",
       "database_id": "8fd2631a-4816-414f-9d87-2d0be95321e9",
       "migrations_dir": "migrations"
-    },
-    {
-      // The shared identity database (users, sessions, sign-in codes) that every
-      // product binds, so one account works everywhere. Its migrations are
-      // owned by apps/sprint-diary; Sandglass never migrates it remotely.
-      "binding": "ACCOUNTS_DB",
-      "database_name": "visualdiary",
-      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
-      "migrations_dir": "../sprint-diary/migrations"
     }
   ],
-  "ratelimits": [
-    {
-      // Throttles sign-in requests (sending the email, checking a code) per
-      // IP. Same namespace as Sprint Diary's and Tidemark's on purpose: the
-      // account is shared, so guessing its code gets one budget across every
-      // product.
-      "name": "AUTH_RATE_LIMITER",
-      "namespace_id": "1001",
-      "simple": { "limit": 20, "period": 60 }
-    }
-  ],
+  // Sign-in, sessions and sign-in email belong to the accounts Worker
+  // (apps/accounts, accounts.deskdrawer.work). Sandglass asks it over RPC.
+  // Locally, vite.config.ts runs a fake in its place unless ACCOUNTS_MODE=suite.
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
   "vars": {
-    "BETTER_AUTH_URL": "https://sandglass.yehudardevelopment.com",
-    "EMAIL_FROM": "Sandglass <noreply@email.yehudardevelopment.com>",
-    // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
-    // (whose widget must list the sandglass hostname) is filled in.
-    "TURNSTILE_SITE_KEY": "",
-    "ALLOWED_EMAIL_DOMAINS": ""
+    // Sandglass's own origin: where the login page sends people back to.
+    "APP_ORIGIN": "https://sandglass.deskdrawer.work",
+    "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
   }
   // Secrets (created by CI if missing, see scripts/ensure-secrets.ts at the repo root):
-  //   BETTER_AUTH_SECRET     signs Sandglass's session cookies
   //   VAPID_PRIVATE_JWK      Web Push signing key (P-256 JWK)
-  // Set by hand: RESEND_API_KEY (same value as Sprint Diary's).
 }

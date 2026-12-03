@@ -7,7 +7,7 @@
  * change it.
  */
 
-import { conflict, notFound } from "@workspace/accounts/server";
+import { conflict, notFound } from "@workspace/accounts/app";
 import { and, asc, between, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { CoachNoteDto, CoachTarget } from "../../shared/api";

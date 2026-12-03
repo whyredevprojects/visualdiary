@@ -7,9 +7,10 @@ Real-time planning poker app built with Angular 22 + PartyServer on Cloudflare W
 ## Monorepo
 
 This app lives in `apps/planning-poker` of the work tools pnpm monorepo (see the root
-`README.md`). It doesn't use `tsconfig.base.json`. Teams use the shared account system
-(`@workspace/accounts`, server and client) and two D1 databases: its own (binding `DB`, database
-`planning-poker`) and the shared identity database (`ACCOUNTS_DB`, migrated by sprint-diary).
+`README.md`). It doesn't use `tsconfig.base.json`. Teams use the central Desk Drawer accounts
+service (service binding `ACCOUNTS` to the `accounts` Worker; `@workspace/accounts/app` in the
+Worker, `@workspace/accounts/client/core` in the browser) and the app's own D1 database
+(binding `DB`, database `planning-poker`). No auth secrets, no identity database, no email.
 Quick code rooms need neither.
 
 - Package manager is **pnpm** (workspace root); run `pnpm install` at the repo root, never `npm`.
@@ -27,14 +28,17 @@ Quick code rooms need neither.
 
 ```bash
 pnpm run dev         # .dev.vars + local D1 migrations, then ng serve (:4200, proxies /api and
-                     # /parties) + `wrangler dev` (:8787) concurrently. Open :4200.
+                     # /parties) + `wrangler dev` (:8787, with the fake accounts service as a
+                     # second -c config) concurrently. Open :4200; sign in at /api/auth/dev-login
+pnpm run dev:suite   # Same, but ACCOUNTS binds the real accounts dev server (run
+                     # `pnpm --filter accounts dev` first; CLOUDFLARE_DEV_REGISTRY_PATH is set)
 pnpm run build       # Production build
 pnpm test            # Angular unit tests + party/ DO tests (Node) + Worker API tests (workerd)
 pnpm run test:worker # Worker API / WebSocket-gate tests only (party/vitest.worker.config.ts)
 pnpm run typecheck   # tsc for the app, its specs, party/, its specs and the worker tests
 pnpm run preview     # Production build served by `wrangler dev` on :8787 (app + Worker)
 pnpm run deploy      # Build + `wrangler deploy` (normally done by CI, see below)
-pnpm run db:migrate:local  # Apply both D1 databases' migrations locally
+pnpm run db:migrate:local  # Apply the D1 migrations locally
 ```
 
 ## Deployment
@@ -42,9 +46,9 @@ pnpm run db:migrate:local  # Apply both D1 databases' migrations locally
 The monorepo's GitHub Actions workflow (`.github/workflows/ci.yml`) deploys this Worker on
 every push to `main`, after typecheck, lint, tests and build pass for the whole repo
 (`deploy` job, matrix entry `planning-poker`): it applies `migrations/` to the remote `DB`,
-creates `BETTER_AUTH_SECRET` if missing (`RESEND_API_KEY` is set by hand), then deploys to
-`poker.yehudardevelopment.com`. Migrations must stay additive (the old Worker keeps running
-during a deploy).
+then deploys to `poker.deskdrawer.work`. The Worker has no secrets; the `accounts` Worker must
+be deployed for its `ACCOUNTS` binding. Migrations must stay additive (the old Worker keeps
+running during a deploy).
 
 ## Architecture
 
@@ -52,13 +56,17 @@ during a deploy).
 - **Real-time**: PartyServer/Durable Objects (WebSocket) + Yjs (conflict-free data sync)
 - **Persistence**: localStorage for user name (`pp-name`), Yjs snapshot in each room's Durable
   Object storage
-- **Accounts and teams**: Hono app under `/api` (`party/api/`) with `accountsRoutes()` at
-  `/api/auth/*`; teams, invites and team sessions in D1 via plain prepared statements
-  (`party/api/store.ts`)
+- **Accounts and teams**: Hono app under `/api` (`party/api/`) with `appAuthRoutes()` at
+  `/api/auth/*` (session, sign-out, update-user, login redirect, dev-login with the fake) and
+  `requireUser` (RPC `getSession`, relays renewed cookies) on the team routes; teams, invites
+  and team sessions in D1 via plain prepared statements (`party/api/store.ts`); names via
+  `env.ACCOUNTS.getUsers` (`party/api/users.ts`, batches of 100; members' emails aren't
+  available). GET routes must stay free of side effects (sibling apps share the cookie)
 - **WebSocket gate** (`party/gate.ts`): runs before `routePartykitRequest`. Quick rooms
-  (`planning-poker-{CODE}`) pass; team rooms (`t-{sessionId}`) need a verified session, team
-  membership and an open session; any other name is 404. The Worker sets `x-pp-user-id` (client
-  copies stripped) and the DO keeps it in connection state (`ppUserId`). The gate also replaces
+  (`planning-poker-{CODE}`) pass without asking the accounts service; team rooms
+  (`t-{sessionId}`) need a same-origin upgrade, a session (`sessionFor(env.ACCOUNTS, request)`;
+  503 when the service fails), team membership and an open session; any other name is 404.
+  The Worker sets `x-pp-user-id` (client copies stripped) and the DO keeps it in connection state (`ppUserId`). The gate also replaces
   `_pk` (partyserver's connection id) on team rooms with its own random id
 - **Socket closing**: the DO's RPC methods `disconnect(userId | null, code, reason)` and
   `participantCount()` are called by the Worker (`party/api/rooms.ts`, retried) after the D1
@@ -73,27 +81,27 @@ during a deploy).
 
 ## Key Files
 
-| File                                   | Purpose                                                                                   |
-| -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)               |
-| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, room-name patterns, close codes, limits (client + Worker)          |
-| `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                  |
-| `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                |
-| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms   |
-| `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`      |
-| `src/app/auth/`                        | `AuthService`, sign-in, `/auth/confirm`, account menu, Turnstile, guard                   |
-| `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)               |
-| `src/app/teams/`                       | Teams panel (landing), team page, join page, team session room                            |
-| `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)   |
-| `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                   |
-| `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)               |
-| `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `auth.ts` |
-| `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                             |
-| `party/worker-tests/`                  | API + gate tests in workerd with local D1 (`@cloudflare/vitest-plugin`)                   |
-| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, sessions)                        |
-| `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, rate limiter, vars                   |
-| `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                          |
-| `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                         |
+| File                                   | Purpose                                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)                |
+| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, room-name patterns, close codes, limits (client + Worker)           |
+| `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                   |
+| `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                 |
+| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms    |
+| `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`       |
+| `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)  |
+| `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                |
+| `src/app/teams/`                       | Teams panel (landing), team page, join page, team session room                             |
+| `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)    |
+| `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                    |
+| `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                |
+| `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts` |
+| `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                              |
+| `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)    |
+| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, sessions)                         |
+| `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars              |
+| `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                           |
+| `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                          |
 
 ## Room Code Format
 
@@ -109,7 +117,8 @@ needs a signed-in user (401); a team or session the caller isn't in is 404 (neve
 actions are 403 for members; writes are same-origin only. Types are in
 `src/app/shared/team-api.ts`.
 
-- `GET /config` (public), `GET /me`, `/auth/*` (shared accounts: sign-in, `update-user`, …)
+- `GET /me`, `/auth/*` (`appAuthRoutes()`: `session`, `sign-out`, `update-user`, `login`,
+  `confirm`, `dev-login`)
 - `GET /teams`, `POST /teams {name}` → 201 `{team, invite}`
 - `GET /teams/:id` (includes the current invite link, `InviteDto | null`, for every member),
   `PATCH /teams/:id {name}` (owner), `DELETE /teams/:id` (owner)
@@ -123,11 +132,14 @@ actions are 403 for members; writes are same-origin only. Types are in
 ## Accounts in the client
 
 - `AuthService.user` / `status` (`unknown` → `signed-in` | `signed-out`); `ready()` checks the
-  session once (better-auth `getSession`, verified emails only). Components never touch
-  better-auth directly; `auth/auth-client.ts` adapts it to `AuthClientLike`, and tests provide
-  a fake through `AUTH_CLIENT_LOADER` (`src/testing/fake-auth.ts`).
-- Helpers that must not pull in better-auth (pending sign-in, link token, `safeNext`,
-  `confirmSignInLink`) come from `@workspace/accounts/client/core`.
+  session once (`fetchSession()` → `/api/auth/session`). `signIn(next?)` is `goToLogin` (the
+  central login page via `/api/auth/login`). The app must never send anyone to log in on boot:
+  only the team-route guard, the Sign in buttons and a 401 on a team page do. Components use
+  `AuthService`; it reaches `@workspace/accounts/client/core` through the `ACCOUNTS_CLIENT`
+  token, which tests replace with `createFakeAccounts()` (`src/testing/fake-auth.ts`).
+- On each session check, `noteSignedInUser(id)` says whether another account was signed in
+  here before; if so `auth/local-data.ts` clears `pp-name`, `pp-observer`, `pp-peer-id` and
+  the `pp-check-seen-*` entries. Add any new per-person local data there.
 - Team rooms: `RoomService.connectTo("t-{id}", accountName)`. Close codes 4410/4403/4401 set
   `ended` and stop the provider's reconnects; other closes count in `failedAttempts`, which
   the team room page uses to ask the API whether the session was closed or access lost.
@@ -160,8 +172,8 @@ the server to hide them.
   `src/main.ts`, room-only ones in `src/app/room/web-awesome.ts` (loaded by the room routes),
   account/team ones in `src/app/shared/web-awesome-teams.ts` (loaded by those routes), so
   the initial bundle stays under the 550 kB budget. The initial bundle is close to it (about
-  543 kB): keep new code in lazy routes, and keep `AuthService` and better-auth out of
-  `main` (the route guard is a dynamic import for that reason). Most of the initial Web
+  539 kB): keep new code in lazy routes, and keep `AuthService` out of `main` (the route
+  guards are dynamic imports for that reason). Most of the initial Web
   Awesome code is `<wa-icon>` (its built-in system icon set and animation styles), which `wa-button` and
   `wa-input` import too, so it can't be moved out of the initial bundle
 - Icons are self-hosted: `scripts/copy-icons.mjs` (run by `build`, `start`, `dev`) copies every

@@ -9,7 +9,11 @@
     "src/worker",
     "src/shared",
     "test",
-    "../../packages/accounts/src/server",
+    "../../packages/accounts/src/app",
+    "../../packages/accounts/src/service",
+    "../../packages/accounts/src/server/errors.ts",
+    "../../packages/accounts/src/server/encoding.ts",
+    "../../packages/accounts/src/client/safe-next.ts",
     "../../packages/dates/src",
     "../../packages/push/src/server",
     "../../packages/push/src/shared"

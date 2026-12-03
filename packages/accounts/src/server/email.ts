@@ -13,6 +13,11 @@ export interface Email {
   subject: string;
   html: string;
   text: string;
+  /**
+   * Sender display name, with EMAIL_FROM_ADDRESS (central login:
+   * "Tidemark <noreply@mail.deskdrawer.work>"). Without it, EMAIL_FROM.
+   */
+  fromName?: string;
 }
 
 export class EmailNotConfiguredError extends Error {
@@ -30,6 +35,8 @@ export interface EmailBindings {
   RESEND_API_KEY?: string;
   /** Sender, e.g. "Sprint Diary <diary@example.com>" (a Resend-verified domain). */
   EMAIL_FROM?: string;
+  /** Central login: the sender address; each email supplies its display name. */
+  EMAIL_FROM_ADDRESS?: string;
   /** Public origin; a plain-http one means local development. */
   BETTER_AUTH_URL?: string;
   /**
@@ -55,6 +62,16 @@ export function readDevMailbox(to: string): Email | undefined {
   return devMailbox.get(to.toLowerCase());
 }
 
+/** The From header: a display name from the email with EMAIL_FROM_ADDRESS, else EMAIL_FROM. */
+export function senderOf(env: EmailBindings, email: Pick<Email, "fromName">): string | null {
+  if (env.EMAIL_FROM_ADDRESS && email.fromName) {
+    // Display names come from the app registry, but keep header syntax out anyway.
+    const name = email.fromName.replace(/["<>\r\n\\]/g, "").trim();
+    return name ? `"${name}" <${env.EMAIL_FROM_ADDRESS}>` : env.EMAIL_FROM_ADDRESS;
+  }
+  return env.EMAIL_FROM || null;
+}
+
 export async function sendEmail(env: EmailBindings, email: Email): Promise<void> {
   if (!env.RESEND_API_KEY) {
     if (env.BETTER_AUTH_URL?.startsWith("http://")) {
@@ -64,7 +81,8 @@ export async function sendEmail(env: EmailBindings, email: Email): Promise<void>
     }
     throw new EmailNotConfiguredError();
   }
-  if (!env.EMAIL_FROM) throw new EmailNotConfiguredError();
+  const from = senderOf(env, email);
+  if (!from) throw new EmailNotConfiguredError();
 
   const res = await fetch(RESEND_ENDPOINT, {
     method: "POST",
@@ -73,7 +91,7 @@ export async function sendEmail(env: EmailBindings, email: Email): Promise<void>
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: env.EMAIL_FROM,
+      from,
       to: [email.to],
       subject: email.subject,
       html: email.html,

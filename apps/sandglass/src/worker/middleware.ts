@@ -1,15 +1,13 @@
-import { describeError } from "@workspace/accounts/server";
+import { describeError } from "@workspace/accounts/app";
 import { createMiddleware } from "hono/factory";
-import { getAuth } from "./auth";
 import { refreshReminderState } from "./cron/reminders";
 import { createDatabase } from "./db/client";
 import type { AppEnv } from "./env";
 
-export { requireUser, sameOriginOnly } from "@workspace/accounts/server";
+export { requireUser, sameOriginOnly } from "@workspace/accounts/app";
 
 export const withServices = createMiddleware<AppEnv>(async (c, next) => {
   c.set("db", createDatabase(c.env.DB));
-  c.set("auth", getAuth(c.env));
   await next();
 });
 

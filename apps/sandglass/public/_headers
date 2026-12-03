@@ -4,7 +4,8 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Origin-Agent-Cluster: ?1
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
@@ -19,7 +20,8 @@
 /theme-init.js
   Cache-Control: no-cache
 
-# Where emailed sign-in links land (token in the fragment): never cached,
+# Where sign-in links emailed before central login land (token in the
+# fragment; the page forwards it to accounts.deskdrawer.work): never cached,
 # indexed or leaked via Referer. Cloudflare joins this Referrer-Policy with
 # the one above; browsers apply the last listed policy, no-referrer.
 /auth/confirm

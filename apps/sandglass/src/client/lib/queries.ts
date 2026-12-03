@@ -14,6 +14,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import type { MeDto, PublicConfigDto, SettingsDto, TagDto, WorkDayDto } from "../../shared/api";
 import type { UpdateSettingsInput } from "../../shared/schemas/settings";
 import { ApiError, api, query } from "./api";
+import { forgetPreviousUser } from "./user-switch";
 
 export const keys = {
   config: ["config"] as const,
@@ -60,15 +61,20 @@ export function useConfig() {
 
 /** The signed-in user with settings and allowances, or `null` when signed out. */
 export function useMe() {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: keys.me,
     queryFn: async (): Promise<MeDto | null> => {
+      let me: MeDto;
       try {
-        return await api<MeDto>("GET", "/me");
+        me = await api<MeDto>("GET", "/me");
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) return null;
         throw error;
       }
+      // A sign-in elsewhere in the suite as someone else: drop their cache first.
+      await forgetPreviousUser(qc, me.user.id, keys.me[0]);
+      return me;
     },
     staleTime: 60_000,
   });

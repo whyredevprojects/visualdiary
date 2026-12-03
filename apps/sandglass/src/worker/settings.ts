@@ -171,8 +171,46 @@ async function seedUserData(db: Database, userId: string, now: Instant): Promise
   ]);
 }
 
-/** Records that the user opened the app; returns the row as it was before. */
-export async function touchActive(db: Database, row: SettingsRow): Promise<SettingsRow> {
+/**
+ * True unless the browser says the request came from another site.
+ *
+ * Every app on deskdrawer.work shares one session cookie, and SameSite=Lax
+ * sends it on requests between sibling apps too (`Sec-Fetch-Site:
+ * same-site`). `sameOriginOnly` refuses such non-GET requests; GET handlers
+ * check this before writing anything, so a page on another app (or another
+ * site) can't change state by loading a Sandglass URL. A missing header
+ * (non-browser clients, the tests) or `none` (a typed URL) counts as ours.
+ */
+export function fromOwnPages(request: Request): boolean {
+  const site = request.headers.get("Sec-Fetch-Site");
+  return !site || site === "same-origin" || site === "none";
+}
+
+/**
+ * Settings for a GET handler: `ensureSettings` (which also seeds the starter
+ * tags) for requests from Sandglass's own pages; for anything else the
+ * stored row, or the defaults without storing anything.
+ */
+export async function readSettings(
+  db: Database,
+  userId: string,
+  request: Request,
+): Promise<SettingsRow> {
+  if (fromOwnPages(request)) return ensureSettings(db, userId, request);
+  const existing = await db.select().from(settings).where(eq(settings.userId, userId)).get();
+  return existing ?? defaultSettingsRow(userId, detectTimeZone(request), Date.now());
+}
+
+/**
+ * Records that the user opened the app (only for requests from Sandglass's
+ * own pages, see `fromOwnPages`); returns the row as it was before.
+ */
+export async function touchActive(
+  db: Database,
+  row: SettingsRow,
+  request: Request,
+): Promise<SettingsRow> {
+  if (!fromOwnPages(request)) return row;
   await db
     .update(settings)
     .set({ lastActiveAt: Date.now() })

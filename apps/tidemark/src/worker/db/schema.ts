@@ -1,9 +1,9 @@
 /**
  * Tidemark's own D1 database (binding DB).
  *
- * Users live in the shared identity database (ACCOUNTS_DB), so `user_id`
- * columns reference it by value only: no foreign key is possible across
- * databases. Every table is indexed by user_id and every query is scoped by
+ * Users live in the central accounts service (the ACCOUNTS binding), so
+ * `user_id` columns reference them by value only: no foreign key is possible
+ * across databases. Every table is indexed by user_id and every query is scoped by
  * it, so other users' rows are unreachable by construction.
  *
  * Timestamps are integer milliseconds since the epoch; dates are local

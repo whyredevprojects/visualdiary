@@ -11,7 +11,7 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "routes": [{ "pattern": "tidemark.yehudardevelopment.com", "custom_domain": true }],
+  "routes": [{ "pattern": "tidemark.deskdrawer.work", "custom_domain": true }],
   // Nudges: every 5 minutes, find users whose next nudge is due.
   "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [
@@ -21,26 +21,9 @@
       "database_name": "tidemark",
       "database_id": "5f04f1e1-6229-4c3b-92fe-23347beea587",
       "migrations_dir": "migrations"
-    },
-    {
-      // The shared identity database (users, sessions, sign-in codes) that every
-      // product binds, so one account works everywhere. Its migrations are
-      // owned by apps/sprint-diary; Tidemark never migrates it remotely.
-      "binding": "ACCOUNTS_DB",
-      "database_name": "visualdiary",
-      "database_id": "fcbc8639-a269-4da8-929c-e7c33b42534d",
-      "migrations_dir": "../sprint-diary/migrations"
     }
   ],
   "ratelimits": [
-    {
-      // Throttles sign-in requests (sending the email, checking a code) per
-      // IP. Same namespace as Sprint Diary's on purpose: the account is
-      // shared, so guessing its code gets one budget across every product.
-      "name": "AUTH_RATE_LIMITER",
-      "namespace_id": "1001",
-      "simple": { "limit": 20, "period": 60 }
-    },
     {
       // Throttles AI coach calls per user (they spend the user's own key).
       "name": "COACH_RATE_LIMITER",
@@ -48,17 +31,16 @@
       "simple": { "limit": 10, "period": 60 }
     }
   ],
+  // Sign-in, sessions and sign-in email belong to the accounts Worker
+  // (apps/accounts, accounts.deskdrawer.work). Tidemark asks it over RPC.
+  // Locally, vite.config.ts runs a fake in its place unless ACCOUNTS_MODE=suite.
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
   "vars": {
-    "BETTER_AUTH_URL": "https://tidemark.yehudardevelopment.com",
-    "EMAIL_FROM": "Tidemark <noreply@email.yehudardevelopment.com>",
-    // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
-    // (whose widget must list the tidemark hostname) is filled in.
-    "TURNSTILE_SITE_KEY": "",
-    "ALLOWED_EMAIL_DOMAINS": ""
+    // Tidemark's own origin: where the login page sends people back to.
+    "APP_ORIGIN": "https://tidemark.deskdrawer.work",
+    "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
   }
   // Secrets (created by CI if missing, see scripts/ensure-secrets.ts at the repo root):
-  //   BETTER_AUTH_SECRET     signs Tidemark's session cookies
   //   COACH_KEY_ENCRYPTION_KEY  AES-256-GCM key wrapping users' Anthropic keys
   //   VAPID_PRIVATE_JWK      Web Push signing key (P-256 JWK)
-  // Set by hand: RESEND_API_KEY (same value as Sprint Diary's).
 }

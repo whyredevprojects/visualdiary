@@ -112,13 +112,4 @@ describe("TeamApiService", () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await expect(api.teams()).rejects.toMatchObject({ status: 0, code: "network" });
   });
-
-  it("API-09: the config is fetched once, and again after a failure", async () => {
-    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-    await expect(api.config()).rejects.toBeInstanceOf(ApiError);
-    fetchMock.mockResolvedValueOnce(jsonResponse(200, { turnstileSiteKey: null }));
-    await expect(api.config()).resolves.toEqual({ turnstileSiteKey: null });
-    await api.config();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
 });

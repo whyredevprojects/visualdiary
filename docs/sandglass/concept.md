@@ -2,7 +2,7 @@
 
 ## 1. Name
 
-**Sandglass** — `sandglass.yehudardevelopment.com`
+**Sandglass** — `sandglass.deskdrawer.work`
 Pitch: _Clock in, see how much day you have to work with, and have your biweekly timesheet already filled in._
 
 Why: a ship's watch was timed by a sandglass, which is a stock of time you can see draining. It sits naturally next to Tidemark, and the logo and the home screen are the same picture.

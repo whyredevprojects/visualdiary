@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { base64Url } from "@workspace/accounts/server";
+import { base64Url } from "@workspace/accounts/app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeDto, PushDeviceDto } from "../../src/shared/api";
 import { runScheduler } from "../../src/worker/nudges/scheduler";

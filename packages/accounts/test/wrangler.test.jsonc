@@ -1,0 +1,12 @@
+// The package's own test Worker, configured like an app: its ACCOUNTS binding
+// resolves to the fake accounts service, an auxiliary Worker (vitest.config.ts).
+{
+  "name": "accounts-package-tests",
+  "compatibility_date": "2026-10-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "services": [{ "binding": "ACCOUNTS", "service": "accounts", "entrypoint": "AccountsService" }],
+  "vars": {
+    "APP_ORIGIN": "https://tidemark.deskdrawer.work",
+    "ACCOUNTS_URL": "https://accounts.deskdrawer.work"
+  }
+}

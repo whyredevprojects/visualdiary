@@ -1,29 +1,30 @@
 import { TestBed } from "@angular/core/testing";
-import { readPendingSignIn } from "@workspace/accounts/client/core";
+import { AccountsRequestError } from "@workspace/accounts/client/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ANN,
-  createFakeAuthClient,
-  type FakeAuthClient,
-  failure,
+  createFakeAccounts,
+  type FakeAccounts,
   jsonResponse,
+  provideFakeAccounts,
   signIn,
-  verified,
 } from "../../testing/fake-auth";
-import { AUTH_CLIENT_LOADER, AuthService } from "./auth.service";
+import { AuthService } from "./auth.service";
 
-let client: FakeAuthClient;
-let loader: ReturnType<typeof vi.fn<() => Promise<FakeAuthClient>>>;
+let accounts: FakeAccounts;
 let auth: AuthService;
+
+function setup(fake: FakeAccounts | null) {
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({ providers: fake ? [provideFakeAccounts(fake)] : [] });
+  return TestBed.inject(AuthService);
+}
 
 beforeEach(() => {
   localStorage.clear();
-  client = createFakeAuthClient(verified());
-  loader = vi.fn(async () => client);
-  TestBed.configureTestingModule({
-    providers: [{ provide: AUTH_CLIENT_LOADER, useValue: loader }],
-  });
-  auth = TestBed.inject(AuthService);
+  sessionStorage.clear();
+  accounts = createFakeAccounts(ANN);
+  auth = setup(accounts);
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -40,39 +41,41 @@ describe("session", () => {
   it("AUTH-02: asks once; concurrent and later calls reuse the answer", async () => {
     await Promise.all([auth.ready(), auth.ready()]);
     await auth.ready();
-    expect(client.getSession).toHaveBeenCalledTimes(1);
-    expect(loader).toHaveBeenCalledTimes(1);
+    expect(accounts.fetchSession).toHaveBeenCalledTimes(1);
   });
 
   it("AUTH-03: no session is signed out", async () => {
-    client.getSession.mockResolvedValue({ user: null, error: null });
+    accounts.user = null;
     await expect(auth.ready()).resolves.toBeNull();
     expect(auth.status()).toBe("signed-out");
+    expect(auth.checkFailed()).toBe(false);
   });
 
-  it("AUTH-04: an unverified account doesn't count (the API would refuse it)", async () => {
-    client.getSession.mockResolvedValue({
-      user: { ...verified(), emailVerified: false },
-      error: null,
-    });
-    await expect(auth.ready()).resolves.toBeNull();
+  it("AUTH-04: someone signed in in another Desk Drawer app is signed in here", async () => {
+    accounts.user = null;
+    await auth.ready();
+    accounts.user = ANN; // signed in on the login page, from another app
+    await expect(auth.refresh()).resolves.toEqual(ANN);
+    expect(auth.signedIn()).toBe(true);
   });
 
   it("AUTH-05: a failed check is signed out, flagged, and retried on the next refresh", async () => {
-    client.getSession.mockRejectedValueOnce(new TypeError("offline"));
+    accounts.fetchSession.mockRejectedValueOnce(
+      new AccountsRequestError(503, "accounts_unavailable", "Sign-in is unavailable"),
+    );
     await expect(auth.ready()).resolves.toBeNull();
     expect(auth.checkFailed()).toBe(true);
     await expect(auth.refresh()).resolves.toEqual(ANN);
     expect(auth.checkFailed()).toBe(false);
   });
 
-  it("AUTH-06: a client chunk that fails to load is retried", async () => {
-    loader.mockRejectedValueOnce(new Error("chunk"));
-    await auth.refresh();
-    expect(auth.checkFailed()).toBe(true);
-    await auth.refresh();
-    expect(loader).toHaveBeenCalledTimes(2);
-    expect(auth.user()).toEqual(ANN);
+  it("AUTH-06: talks to this app's /api/auth/session (the real client)", async () => {
+    auth = setup(null);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(200, { user: ANN }));
+    await expect(auth.ready()).resolves.toEqual(ANN);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe("/api/auth/session");
   });
 
   it("AUTH-07: markSignedOut clears the user", () => {
@@ -83,97 +86,110 @@ describe("session", () => {
   });
 });
 
-describe("sign-in email and code", () => {
-  it("AUTH-10: sends the email with the Turnstile headers and remembers the pending sign-in", async () => {
-    const headers = { "X-Turnstile-Token": "tok" };
-    await expect(auth.sendSignInEmail("ann@example.com", "/join/abc", headers)).resolves.toBeNull();
-    expect(client.sendSignInEmail).toHaveBeenCalledWith("ann@example.com", headers);
-    expect(readPendingSignIn()).toEqual({ email: "ann@example.com", next: "/join/abc" });
+describe("switching accounts", () => {
+  const BOB = { id: "user-bob", email: "bob@example.com", name: "Bob" };
+
+  it("AUTH-10: the same person again keeps this browser's quick-room data", async () => {
+    accounts.noteSignedInUser(ANN.id); // Ann was here before
+    localStorage.setItem("pp-name", "Annie");
+    await auth.ready();
+    expect(localStorage.getItem("pp-name")).toBe("Annie");
+    expect(auth.switchedUser()).toBe(false);
   });
 
-  it("AUTH-11: email errors become messages", async () => {
-    client.sendSignInEmail.mockResolvedValueOnce(failure(429));
-    expect(await auth.sendSignInEmail("a@b.co", "/")).toMatch(/Too many attempts/);
-    client.sendSignInEmail.mockResolvedValueOnce(failure(400, "x", "Use your work email"));
-    expect(await auth.sendSignInEmail("a@b.co", "/")).toBe("Use your work email");
-    client.sendSignInEmail.mockRejectedValueOnce(new TypeError("offline"));
-    expect(await auth.sendSignInEmail("a@b.co", "/")).toMatch(/Couldn't reach the server/);
+  it("AUTH-11: another account clears the previous person's local data", async () => {
+    accounts.noteSignedInUser(BOB.id); // Bob was here before
+    localStorage.setItem("pp-name", "Bob");
+    localStorage.setItem("pp-observer", "true");
+    localStorage.setItem("pp-peer-id", "bob-peer");
+    localStorage.setItem("unrelated", "kept");
+    sessionStorage.setItem("pp-check-seen-ABC123", "{}");
+    await auth.ready();
+    expect(accounts.noteSignedInUser).toHaveBeenLastCalledWith(ANN.id);
+    expect(auth.switchedUser()).toBe(true);
+    expect(localStorage.getItem("pp-name")).toBeNull();
+    expect(localStorage.getItem("pp-observer")).toBeNull();
+    expect(localStorage.getItem("pp-peer-id")).toBeNull();
+    expect(localStorage.getItem("unrelated")).toBe("kept");
+    expect(sessionStorage.getItem("pp-check-seen-ABC123")).toBeNull();
   });
 
-  it("AUTH-12: a right code signs in and forgets the pending sign-in", async () => {
-    await auth.sendSignInEmail("ann@example.com", "/");
-    await expect(auth.signInWithCode("ann@example.com", "123456")).resolves.toBeNull();
-    expect(client.signInWithCode).toHaveBeenCalledWith("ann@example.com", "123456");
-    expect(auth.user()).toEqual(ANN);
-    expect(readPendingSignIn()).toBeNull();
+  it("AUTH-12: with the real client, the last user is remembered across page loads", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(200, { user: BOB }));
+    await setup(null).ready();
+    localStorage.setItem("pp-name", "Bob");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(200, { user: ANN }));
+    const next = setup(null);
+    await next.ready();
+    expect(next.switchedUser()).toBe(true);
+    expect(localStorage.getItem("pp-name")).toBeNull();
   });
 
-  it("AUTH-13: a wrong code says so, in the shared wording", async () => {
-    client.signInWithCode.mockResolvedValueOnce(failure(400, "INVALID_OTP"));
-    expect(await auth.signInWithCode("a@b.co", "000000")).toBe(
-      "That code isn't right, or it has expired.",
-    );
-    expect(client.getSession).not.toHaveBeenCalled();
+  it("AUTH-13: being signed out never clears anything", async () => {
+    accounts.noteSignedInUser(BOB.id);
+    accounts.user = null;
+    localStorage.setItem("pp-name", "Bob");
+    await auth.ready();
+    expect(localStorage.getItem("pp-name")).toBe("Bob");
+  });
+});
+
+describe("signing in", () => {
+  it("AUTH-20: goes to the central login page, coming back to the given page", () => {
+    auth.signIn("/join/abc");
+    expect(accounts.goToLogin).toHaveBeenCalledWith("/join/abc");
   });
 
-  it("AUTH-14: confirming a link posts the token, then loads the user", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { email: "ann@example.com" }));
-    await expect(auth.confirmLink("link-token")).resolves.toEqual({
-      ok: true,
-      email: "ann@example.com",
-    });
-    const [url, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(url).toBe("/api/auth/confirm-link");
-    expect(init?.body).toBe(JSON.stringify({ token: "link-token" }));
-    expect(auth.user()).toEqual(ANN);
-  });
-
-  it("AUTH-15: a used link fails without signing in", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(400, { error: { code: "link_used", message: "x" } }),
-    );
-    const result = await auth.confirmLink("old");
-    expect(result.ok).toBe(false);
-    expect(client.getSession).not.toHaveBeenCalled();
+  it("AUTH-21: without a page, comes back to the current one", () => {
+    auth.signIn();
+    expect(accounts.goToLogin).toHaveBeenCalledWith(undefined);
   });
 });
 
 describe("sign-out and name", () => {
-  it("AUTH-20: signs out", async () => {
+  it("AUTH-30: signs out", async () => {
     signIn(auth);
     await expect(auth.signOut()).resolves.toBeNull();
+    expect(accounts.signOut).toHaveBeenCalled();
     expect(auth.status()).toBe("signed-out");
   });
 
-  it("AUTH-21: a failed sign-out keeps the user", async () => {
+  it("AUTH-31: a failed sign-out keeps the user and says why", async () => {
     signIn(auth);
-    client.signOut.mockResolvedValueOnce(failure(500, undefined, "Nope"));
+    accounts.signOut.mockRejectedValueOnce(new AccountsRequestError(503, "x", "Nope"));
     await expect(auth.signOut()).resolves.toBe("Nope");
     expect(auth.user()).toEqual(ANN);
+    accounts.signOut.mockRejectedValueOnce(new AccountsRequestError(0, null, "offline"));
+    await expect(auth.signOut()).resolves.toMatch(/Couldn't reach the server/);
   });
 
-  it("AUTH-22: renames with a tidied name and updates the user", async () => {
+  it("AUTH-32: renames with a tidied name and takes the user the server returns", async () => {
     signIn(auth);
     await expect(auth.updateName("  Ann   B  ")).resolves.toBeNull();
-    expect(client.updateName).toHaveBeenCalledWith("Ann B");
+    expect(accounts.updateName).toHaveBeenCalledWith("Ann B");
     expect(auth.user()?.name).toBe("Ann B");
   });
 
-  it("AUTH-23: blank or overlong names are refused before any request", async () => {
+  it("AUTH-33: blank or overlong names are refused before any request", async () => {
     signIn(auth);
     expect(await auth.updateName("   ")).toBe("Enter a name.");
     expect(await auth.updateName("x".repeat(81))).toMatch(/at most 80/);
-    expect(client.updateName).not.toHaveBeenCalled();
+    expect(accounts.updateName).not.toHaveBeenCalled();
   });
 
-  it("AUTH-24: a refused rename keeps the old name", async () => {
+  it("AUTH-34: a refused rename keeps the old name", async () => {
     signIn(auth);
-    client.updateName.mockResolvedValueOnce(
-      failure(400, undefined, "Name must be 1–80 characters"),
+    accounts.updateName.mockRejectedValueOnce(
+      new AccountsRequestError(400, "bad_request", "Name must be 1–80 characters"),
     );
     expect(await auth.updateName("New")).toBe("Name must be 1–80 characters");
     expect(auth.user()?.name).toBe(ANN.name);
+  });
+
+  it("AUTH-35: a rename after the session ended marks the user signed out", async () => {
+    signIn(auth);
+    accounts.user = null;
+    expect(await auth.updateName("New")).toBe("Please sign in");
+    expect(auth.status()).toBe("signed-out");
   });
 });

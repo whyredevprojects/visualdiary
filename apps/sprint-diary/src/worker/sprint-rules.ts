@@ -1,6 +1,6 @@
 /** Business rules for sprint date ranges and the entries inside them. */
 
-import { badRequest, conflict } from "@workspace/accounts/server";
+import { badRequest, conflict } from "@workspace/accounts/app";
 import type { IsoDate } from "../shared/dates";
 import { sprintDays, sprintEndDate } from "../shared/dates";
 

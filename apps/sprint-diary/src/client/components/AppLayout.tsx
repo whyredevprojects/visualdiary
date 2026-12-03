@@ -1,21 +1,25 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { signOut as signOutEverywhere } from "@workspace/accounts/client/core";
 import { useState } from "react";
-import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
-import { authClient } from "../lib/auth-client";
-import { useMe } from "../lib/queries";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { keys, useMe } from "../lib/queries";
 import { showToast } from "../lib/toasts";
+import { LoginRedirect } from "../pages/LoginRedirect";
 import { paths } from "../router";
 import { ProfileDialog } from "./ProfileDialog";
 import { Avatar } from "./ui/Avatar";
 import { PageError, PageLoading } from "./ui/Feedback";
 
-/** Gate for signed-in routes: sends anonymous visitors to sign-in. */
+/**
+ * Gate for signed-in routes: sends anonymous visitors to the central login
+ * page, which brings them back here.
+ */
 export function RequireAuth() {
   const me = useMe();
   const location = useLocation();
   if (me.isPending) return <PageLoading />;
   if (me.isError) return <PageError error={me.error} />;
-  if (!me.data) return <Navigate to={paths.signIn(location.pathname + location.search)} replace />;
+  if (!me.data) return <LoginRedirect next={location.pathname + location.search} />;
   return <Outlet />;
 }
 
@@ -31,15 +35,18 @@ export function AppLayout() {
   if (!me) return null;
   const currentTeam = me.teams.find((t) => t.id === teamId);
 
+  /** Signs this browser out of every Desk Drawer app. */
   async function signOut() {
-    const { error } = await authClient.signOut();
-    if (error) {
+    try {
+      await signOutEverywhere();
+    } catch {
       // Still signed in on the server: don't pretend otherwise.
-      showToast(error.message ?? "Couldn't sign you out. Please try again.");
+      showToast("Couldn't sign you out. Please try again.");
       return;
     }
     queryClient.clear();
-    navigate(paths.signIn());
+    queryClient.setQueryData(keys.me, null);
+    navigate(paths.home(), { replace: true });
   }
 
   return (

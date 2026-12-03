@@ -2,10 +2,10 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { RequireAuth } from "./components/RequireAuth";
 import { RouteError } from "./components/RouteError";
 import { Shell } from "./components/Shell";
-import { ConfirmLinkPage, SignInPage, SignUpPage } from "./pages/AuthPages";
 import { DayPage } from "./pages/DayPage";
 import { JournalPage } from "./pages/JournalPage";
 import { LandingPage } from "./pages/LandingPage";
+import { ForwardConfirmLink, LoginRedirect } from "./pages/LoginRedirect";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SupportPage } from "./pages/SupportPage";
 import { TodayPage } from "./pages/TodayPage";
@@ -18,13 +18,14 @@ export const router = createBrowserRouter([
     hydrateFallbackElement: <div className="tm-boot" aria-busy="true" />,
     children: [
       { path: "/", element: <LandingPage /> },
-      { path: "/sign-in", element: <SignInPage /> },
-      { path: "/sign-up", element: <SignUpPage /> },
-      // Emailed sign-in links land here (token in the fragment).
-      { path: "/auth/confirm", element: <ConfirmLinkPage /> },
-      // Sign-in is passwordless; old password-reset links land on sign-in.
-      { path: "/forgot-password", element: <Navigate to="/sign-in" replace /> },
-      { path: "/reset-password", element: <Navigate to="/sign-in" replace /> },
+      // Sign-in lives on accounts.deskdrawer.work; these keep old bookmarks working.
+      { path: "/sign-in", element: <LoginRedirect /> },
+      { path: "/sign-up", element: <LoginRedirect mode="signup" /> },
+      // Links emailed before central login (token in the fragment).
+      { path: "/auth/confirm", element: <ForwardConfirmLink /> },
+      // Sign-in is passwordless; old password-reset links go to sign-in.
+      { path: "/forgot-password", element: <LoginRedirect next="/" /> },
+      { path: "/reset-password", element: <LoginRedirect next="/" /> },
       { path: "/support", element: <SupportPage /> },
       {
         element: <RequireAuth />,

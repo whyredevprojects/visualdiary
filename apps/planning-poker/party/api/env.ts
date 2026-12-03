@@ -1,21 +1,22 @@
-import type { AccountsAuth, AccountsBindings, AuthUser } from "@workspace/accounts/server";
+import type { AccountsAppBindings, AuthUser } from "@workspace/accounts/app";
 import type { PlanningPoker } from "../server";
 
-export type { AuthUser } from "@workspace/accounts/server";
+export type { AuthUser } from "@workspace/accounts/app";
 
-/** Bindings and variables declared in wrangler.jsonc / .dev.vars. */
-export interface Env extends AccountsBindings {
+/**
+ * Bindings and variables declared in wrangler.jsonc / .dev.vars. Sign-in is the central
+ * accounts service's (`ACCOUNTS`, a service binding to accounts.deskdrawer.work); Planning
+ * Poker holds no auth secret and no identity database.
+ */
+export interface Env extends AccountsAppBindings {
   /** One Durable Object per room (anonymous code rooms and team session rooms). */
   PlanningPoker: DurableObjectNamespace<PlanningPoker>;
   /** Planning Poker's own data: teams, members, invites, sessions. */
   DB: D1Database;
-  /** The shared identity database (users, sessions); migrated by apps/sprint-diary. */
-  ACCOUNTS_DB: D1Database;
 }
 
 /** Per-request values set by middleware. */
 export interface Variables {
-  auth: AccountsAuth;
   user: AuthUser;
 }
 

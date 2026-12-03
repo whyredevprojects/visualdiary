@@ -3,7 +3,7 @@
  * onto @workspace/push/server. Mounted at /api/push in app.ts.
  */
 
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import { and, asc, desc, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { Hono } from "hono";
 import type { PushDeviceDto, PushTestResultDto } from "../../shared/api/settings";

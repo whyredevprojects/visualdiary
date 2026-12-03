@@ -5,7 +5,7 @@
  * send it to all of the user's devices.
  */
 
-import { describeError } from "@workspace/accounts/server";
+import { describeError } from "@workspace/accounts/app";
 import { and, desc, eq, gte, inArray, max } from "drizzle-orm";
 import { addDays, localDate } from "../../shared/dates";
 import { candidateReviewPeriods } from "../../shared/periods";
@@ -156,7 +156,7 @@ export async function mapWithConcurrency<T>(
 }
 
 export async function runScheduler(
-  env: Pick<Env, "DB" | "VAPID_PRIVATE_JWK" | "BETTER_AUTH_URL">,
+  env: Pick<Env, "DB" | "VAPID_PRIVATE_JWK" | "APP_ORIGIN">,
   now: number,
   options: { fetch?: typeof fetch } = {},
 ): Promise<{ users: number; sent: number }> {
@@ -164,7 +164,7 @@ export async function runScheduler(
   if (!keys) return { users: 0, sent: 0 };
   const push: PushContext = {
     keys: await keys,
-    subject: vapidSubject(env.BETTER_AUTH_URL),
+    subject: vapidSubject(env.APP_ORIGIN),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   };
   const db = createDatabase(env.DB);

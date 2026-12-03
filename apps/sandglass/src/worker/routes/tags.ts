@@ -13,7 +13,7 @@
  *   from every list; their rows now belong to B.
  */
 
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import { addDays } from "@workspace/dates";
 import { and, asc, eq, isNull, max } from "drizzle-orm";
 import { Hono } from "hono";
@@ -35,7 +35,7 @@ import type { AppEnv } from "../env";
 import { newId } from "../lib/ids";
 import { parseBody } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings } from "../settings";
+import { ensureSettings, readSettings } from "../settings";
 import { loadStatDays } from "./stats";
 
 export function toTagDto(row: TagRow): TagDto {
@@ -89,7 +89,7 @@ export const tagRoutes = new Hono<AppEnv>()
   // All tags, archived included (history and stats still name them), in display order.
   .get("/", async (c) => {
     const { db, user } = c.var;
-    await ensureSettings(db, user.id, c.req.raw);
+    await readSettings(db, user.id, c.req.raw);
     return c.json<TagDto[]>((await liveTags(db, user.id)).map(toTagDto));
   })
 

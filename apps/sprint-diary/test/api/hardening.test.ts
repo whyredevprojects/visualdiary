@@ -1,14 +1,12 @@
 /**
  * Regression tests for issues found in the security/correctness review:
- * cookie flags without BETTER_AUTH_URL, server-side profile validation,
- * invite revocation on removal, and the atomic guards in guarded-writes.ts.
+ * invite revocation on removal and the atomic guards in guarded-writes.ts.
+ * (The sign-in half moved to apps/accounts/test with central login.)
  */
 import { env } from "cloudflare:workers";
-import { secureCookiesFor } from "@workspace/accounts/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { TeamDetailDto } from "../../src/shared/api-types";
 import { app } from "../../src/worker/app";
-import { getAuth } from "../../src/worker/auth";
 import { createDatabase } from "../../src/worker/db/client";
 import {
   acceptInvite,
@@ -29,98 +27,10 @@ import {
   teamWithSprint,
 } from "../helpers";
 
-const email = () => `h-${crypto.randomUUID().slice(0, 8)}@example.com`;
-let ip = 0;
-
-function post(testEnv: typeof env, path: string, body: Record<string, unknown>) {
-  return app.fetch(
-    new Request(`${ORIGIN}${path}`, {
-      method: "POST",
-      headers: {
-        Origin: ORIGIN,
-        "Content-Type": "application/json",
-        "CF-Connecting-IP": `10.251.0.${++ip}`,
-      },
-      body: JSON.stringify(body),
-    }),
-    testEnv,
-  );
-}
-
-/** Signs in (creating the account if new) with a freshly issued code. */
-async function signInWith(testEnv: typeof env, body: { email: string; name?: string }) {
-  const otp = await getAuth(testEnv).api.createVerificationOTP({
-    body: { email: body.email, type: "sign-in" },
-  });
-  return post(testEnv, "/api/auth/sign-in/email-otp", { ...body, otp });
-}
-
-describe("session cookies", () => {
-  it("are Secure and __Secure- prefixed when BETTER_AUTH_URL is unset", async () => {
-    const { BETTER_AUTH_URL: _omit, ...rest } = env as typeof env & { BETTER_AUTH_URL?: string };
-    const res = await signInWith(rest as typeof env, { name: "Sec", email: email() });
-    expect(res.status).toBe(200);
-    const cookies = res.headers.getSetCookie();
-    const session = cookies.find((c) => c.includes("session_token"));
-    expect(session).toMatch(/^__Secure-/);
-    expect(session).toMatch(/;\s*Secure/i);
-    expect(session).toMatch(/;\s*HttpOnly/i);
-  });
-
-  it("only drop Secure for an explicit plain-http origin (local dev)", () => {
-    expect(secureCookiesFor(undefined)).toBe(true);
-    expect(secureCookiesFor("https://diary.example.com")).toBe(true);
-    expect(secureCookiesFor("http://localhost:5173")).toBe(false);
-  });
-
+describe("security headers", () => {
   it("API responses carry HSTS", async () => {
     const res = await app.fetch(new Request(`${ORIGIN}/api/me`), env);
     expect(res.headers.get("Strict-Transport-Security")).toMatch(/max-age=/);
-  });
-});
-
-describe("profile validation", () => {
-  it("rejects a too-long name at sign-up", async () => {
-    const res = await signInWith(env, { name: "x".repeat(81), email: email() });
-    expect(res.status).toBe(400);
-  });
-
-  it("names the account after the address when the name is blank", async () => {
-    const address = `grace.hopper-${crypto.randomUUID().slice(0, 4)}@example.com`;
-    const res = await signInWith(env, { name: "   ", email: address });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { name: string } }).user.name).toMatch(/^Grace Hopper/);
-  });
-
-  it("trims names at sign-up", async () => {
-    const res = await signInWith(env, { name: "  Padded  ", email: email() });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { name: string } }).user.name).toBe("Padded");
-  });
-
-  it("ignores a profile image sent with a code sign-up", async () => {
-    const address = email();
-    const otp = await getAuth(env).api.createVerificationOTP({
-      body: { email: address, type: "sign-in" },
-    });
-    const res = await post(env, "/api/auth/sign-in/email-otp", {
-      email: address,
-      otp,
-      name: "Pic",
-      image: "https://example.com/x.png",
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { image: string | null } }).user.image).toBeNull();
-  });
-
-  it("validates names and rejects images on update-user", async () => {
-    const user = await signUp("Updater");
-    const update = (body: unknown) => user.request("POST", "/api/auth/update-user", body);
-    expect((await update({ name: "y".repeat(81) })).status).toBe(400);
-    expect((await update({ image: "https://example.com/x.png" })).status).toBe(400);
-    expect((await update({ name: " Renamed " })).status).toBe(200);
-    const me = await user.json<{ user: { name: string } }>("GET", "/api/me");
-    expect(me.user.name).toBe("Renamed");
   });
 });
 
@@ -303,68 +213,5 @@ describe("scale", () => {
     await env.DB.batch(statements);
     const sprints = await admin.json<unknown[]>("GET", `/api/teams/${team.id}/sprints`);
     expect(sprints).toHaveLength(120);
-  });
-});
-
-describe("auth throttling", () => {
-  it("rate-limits code guesses, even for signed-in users", async () => {
-    const user = await signUp("Guesser");
-    const statuses: number[] = [];
-    // The limiter's 60 s windows are aligned to the wall clock, so a burst can
-    // straddle a boundary. 2 * limit + 1 attempts always put more than the
-    // limit (20) into one window; stop at the first 429.
-    for (let i = 0; i < 41 && !statuses.includes(429); i++) {
-      const res = await user.request("POST", "/api/auth/sign-in/email-otp", {
-        email: user.email,
-        otp: String(100000 + i),
-      });
-      statuses.push(res.status);
-    }
-    expect(statuses).toContain(429);
-  });
-});
-
-describe("requesting a sign-in email answers the same for existing and new emails", () => {
-  // No email provider in this env: sending fails in the background, after
-  // the response, which is the point.
-  beforeEach(() => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-  });
-  afterEach(() => vi.restoreAllMocks());
-
-  it("rejects a too-long name for both", async () => {
-    const existing = await signUp("Existing");
-    for (const address of [existing.email, email()]) {
-      const res = await post(env, "/api/auth/sign-in/magic-link", {
-        name: "z".repeat(81),
-        email: address,
-        callbackURL: "/",
-      });
-      expect(res.status).toBe(400);
-    }
-  });
-
-  it("gives the same answer for both", async () => {
-    const existing = await signUp("Existing");
-    const answers = [];
-    for (const address of [existing.email, email()]) {
-      const res = await post(env, "/api/auth/sign-in/magic-link", {
-        name: "  Padded  ",
-        email: address,
-        callbackURL: "/",
-      });
-      answers.push([res.status, await res.text()]);
-    }
-    expect(answers[0]).toEqual(answers[1]);
-    expect(answers[0]?.[0]).toBe(200);
-  });
-});
-
-describe("auth throttling scope", () => {
-  it("never throttles sign-out", async () => {
-    const user = await signUp("Leaver");
-    for (let i = 0; i < 25; i++) {
-      expect((await user.request("POST", "/api/auth/sign-out", {})).status).not.toBe(429);
-    }
   });
 });

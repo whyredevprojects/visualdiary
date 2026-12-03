@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { base64Url, fromBase64Url } from "@workspace/accounts/server";
+import { base64Url, fromBase64Url } from "@workspace/accounts/app";
 import { describe, expect, it } from "vitest";
 import { KEY_VERSION, KeyVaultError, openKey, sealKey } from "../../src/worker/coach/key-vault";
 

@@ -1,7 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ANN, createFakeAuthClient, signIn } from "../../testing/fake-auth";
+import { ANN, provideFakeAccounts, signIn } from "../../testing/fake-auth";
 import {
   createTeamApiStub,
   member,
@@ -11,14 +11,14 @@ import {
   teamDetail,
   teamSession,
 } from "../../testing/team-api-stub";
-import { AUTH_CLIENT_LOADER, AuthService } from "../auth/auth.service";
+import { AuthService } from "../auth/auth.service";
 import { ApiError, TeamApiService } from "../services/team-api.service";
 import { TeamPageComponent } from "./team-page";
 
 let api: TeamApiStub;
 let router: Router;
 
-const BOB = member({ userId: "user-bob", name: "Bob", email: "bob@example.com", role: "member" });
+const BOB = member({ userId: "user-bob", name: "Bob", role: "member" });
 
 async function setup(detail = teamDetail()): Promise<TeamPageComponent> {
   api.team.mockResolvedValue(detail);
@@ -34,7 +34,7 @@ beforeEach(() => {
     providers: [
       provideRouter([]),
       { provide: TeamApiService, useValue: api },
-      { provide: AUTH_CLIENT_LOADER, useValue: async () => createFakeAuthClient() },
+      provideFakeAccounts(),
       {
         provide: ActivatedRoute,
         useValue: { snapshot: { paramMap: convertToParamMap({ teamId: TEAM_ID }) } },

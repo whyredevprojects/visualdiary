@@ -1,18 +1,13 @@
 # Copy to .dev.vars for local development (never commit .dev.vars).
-# Generate with: openssl rand -base64 32
-BETTER_AUTH_SECRET=replace-me-with-32-random-bytes
 # Public origin of the app; locally the Vite dev server.
-BETTER_AUTH_URL=http://localhost:5174
+APP_ORIGIN=http://localhost:5174
+# The login origin. Only used by `pnpm dev:suite`, which talks to a running
+# `pnpm --filter accounts dev`; plain `pnpm dev` signs in through a fake
+# accounts service and a form at /api/auth/dev-login instead.
+ACCOUNTS_URL=http://localhost:5176
 # AES-256 key (base64, 32 bytes) that encrypts users' Anthropic keys.
 # Generate with: openssl rand -base64 32
 COACH_KEY_ENCRYPTION_KEY=replace-me-with-32-random-bytes
 # Web Push signing key, a P-256 private JWK on one line. Generate with:
 #   node apps/tidemark/scripts/generate-vapid-jwk.mjs
 # VAPID_PRIVATE_JWK={"kty":"EC","crv":"P-256",...}
-# Optional locally: without it, sign-in emails (link + code) are printed to
-# the console.
-# RESEND_API_KEY=re_...
-# EMAIL_FROM=Tidemark <tidemark@example.com>
-# Optional: also keep the last email per address at
-# /api/auth/dev-mailbox?to=you@example.com (local only).
-# DEV_MAILBOX=1

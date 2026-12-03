@@ -85,11 +85,47 @@ export async function ensureSettings(
 }
 
 /**
+ * True unless the browser says the request came from another site.
+ *
+ * Every app on deskdrawer.work shares one session cookie, and SameSite=Lax
+ * sends it on requests between sibling apps too (`Sec-Fetch-Site:
+ * same-site`). `sameOriginOnly` refuses such non-GET requests; GET handlers
+ * call this before writing anything, so a page on another app (or another
+ * site) can't change state by loading a Tidemark URL. A missing header
+ * (non-browser clients, the tests) or `none` (a typed URL) counts as ours.
+ */
+export function fromOwnPages(request: Request): boolean {
+  const site = request.headers.get("Sec-Fetch-Site");
+  return !site || site === "same-origin" || site === "none";
+}
+
+/**
+ * Settings for a GET handler: `ensureSettings` for requests from Tidemark's
+ * own pages; for anything else the stored row, or the defaults without
+ * storing them.
+ */
+export async function readSettings(
+  db: Database,
+  userId: string,
+  request: Request,
+): Promise<SettingsRow> {
+  if (fromOwnPages(request)) return ensureSettings(db, userId, request);
+  const existing = await db.select().from(settings).where(eq(settings.userId, userId)).get();
+  return existing ?? defaultSettingsRow(userId, detectTimeZone(request), Date.now());
+}
+
+/**
  * Records that the user opened the app, which also lifts an automatic pause.
  * Lifting it restarts the going-quiet count (quietResetAt), so the next
- * nudge isn't another "We'll go quiet" (concept.md §4).
+ * nudge isn't another "We'll go quiet" (concept.md §4). Only for requests
+ * from Tidemark's own pages (see `fromOwnPages`).
  */
-export async function touchActive(db: Database, row: SettingsRow): Promise<SettingsRow> {
+export async function touchActive(
+  db: Database,
+  row: SettingsRow,
+  request: Request,
+): Promise<SettingsRow> {
+  if (!fromOwnPages(request)) return row;
   const now = Date.now();
   const changes = {
     lastActiveAt: now,

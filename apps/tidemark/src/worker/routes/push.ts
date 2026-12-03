@@ -1,4 +1,4 @@
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import { and, asc, desc, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -25,7 +25,7 @@ export const PUSH_TEST_INTERVAL_MS = 60_000;
 export async function pushContext(env: Env): Promise<PushContext | null> {
   const keys = loadVapidKeys(env.VAPID_PRIVATE_JWK);
   if (!keys) return null;
-  return { keys: await keys, subject: vapidSubject(env.BETTER_AUTH_URL) };
+  return { keys: await keys, subject: vapidSubject(env.APP_ORIGIN) };
 }
 
 export const pushRoutes = new Hono<AppEnv>()

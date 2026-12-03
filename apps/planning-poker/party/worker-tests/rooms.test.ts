@@ -15,6 +15,7 @@ import {
   roomStub,
   signUp,
   type TestClient,
+  withAccounts,
 } from "./helpers";
 
 /** A team (owner + member) with one open session. */
@@ -40,7 +41,32 @@ async function setup() {
 const close = (c: TestClient, teamId: string, sessionId: string) =>
   c.json("POST", `/api/teams/${teamId}/sessions/${sessionId}/close`);
 
+/** An accounts service that fails every call, counting them. */
+function unreachableAccounts() {
+  const calls: string[] = [];
+  const fail = (method: string) => () => {
+    calls.push(method);
+    return Promise.reject(new Error('Worker "accounts" not found'));
+  };
+  return {
+    calls,
+    env: withAccounts({
+      kind: fail("kind"),
+      getSession: fail("getSession"),
+      getUsers: fail("getUsers"),
+    }),
+  };
+}
+
 describe("anonymous code rooms", () => {
+  it("never ask the accounts service, so work while it is down", async () => {
+    const service = unreachableAccounts();
+    const res = await (await signUp()).connect("planning-poker-QWE123", {}, service.env);
+    const socket = accept(res);
+    expect(service.calls).toEqual([]);
+    socket.ws.close();
+  });
+
   it("connect without signing in", async () => {
     const res = await anonymous().connect("planning-poker-ABC123");
     expect(res.status).toBe(101);
@@ -125,6 +151,22 @@ describe("team session rooms", () => {
     expect((await anonymous().connect(room)).status).toBe(401);
     // A forged user id header doesn't stand in for a session.
     expect((await anonymous().connect(room, { [USER_ID_HEADER]: owner.id })).status).toBe(401);
+  });
+
+  it("go by the accounts service's answer: a signed-out session is refused", async () => {
+    const { member, room } = await setup();
+    accept(await member.connect(room)).ws.close();
+    await member.json("POST", "/api/auth/sign-out");
+    expect((await member.connect(room)).status).toBe(401);
+  });
+
+  it("answer 503, not 401, while the accounts service can't be asked", async () => {
+    const { member, room } = await setup();
+    const service = unreachableAccounts();
+    const res = await member.connect(room, {}, service.env);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: { code: "accounts_unavailable" } });
+    expect(service.calls).toEqual(["getSession"]);
   });
 
   it("are for team members only", async () => {

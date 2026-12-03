@@ -43,6 +43,7 @@ import type {
   UpdateSettingsInput,
 } from "../../shared/schemas";
 import { ApiError, api } from "./api";
+import { forgetPreviousUser } from "./user-switch";
 
 export const keys = {
   config: ["config"] as const,
@@ -78,17 +79,26 @@ export function useConfig() {
   });
 }
 
-/** The signed-in user with settings and coach state, or `null` when signed out. */
+/**
+ * The signed-in user with settings and coach state, or `null` when signed
+ * out. When the answer is for someone other than the last user this browser
+ * saw (a sign-in elsewhere in the suite), the previous user's cached data is
+ * dropped first.
+ */
 export function useMe() {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: keys.me,
     queryFn: async (): Promise<MeDto | null> => {
+      let me: MeDto;
       try {
-        return await api<MeDto>("GET", "/me");
+        me = await api<MeDto>("GET", "/me");
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) return null;
         throw error;
       }
+      await forgetPreviousUser(qc, me.user.id, keys.me[0]);
+      return me;
     },
     staleTime: 60_000,
   });

@@ -7,11 +7,11 @@ import { entries } from "../db/schema";
 import type { AppEnv } from "../env";
 import { entriesBetween, factsOf } from "../journal";
 import { requireUser } from "../middleware";
-import { ensureSettings, parseWorkingDays } from "../settings";
+import { parseWorkingDays, readSettings } from "../settings";
 
 export const insightRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c) => {
   const { db, user } = c.var;
-  const s = await ensureSettings(db, user.id, c.req.raw);
+  const s = await readSettings(db, user.id, c.req.raw);
   const wd = parseWorkingDays(s.workingDays);
   const today = localDate(Date.now(), s.timeZone);
   // Enough history for the rhythm grid and for each day's derived intention.

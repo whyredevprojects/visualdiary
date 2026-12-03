@@ -272,7 +272,7 @@ export class TeamRoomComponent implements OnInit, OnDestroy {
       else if (this.room.ended()) this.enterRoom(detail); // reopened in the meantime
     } catch (err) {
       if (isNotFound(err)) this.leaveRoom("not-found");
-      else if (this.auth.status() === "signed-out") await this.toSignIn();
+      else if (this.auth.status() === "signed-out") this.toSignIn();
       // The server said "closed" but we couldn't ask for details: believe it
       else if (this.room.ended() === "closed") this.leaveRoom("closed");
       // Anything else (offline…): the provider keeps retrying
@@ -285,7 +285,7 @@ export class TeamRoomComponent implements OnInit, OnDestroy {
     this.room.disconnect();
     const user = await this.auth.refresh();
     if (user) void this.load();
-    else await this.toSignIn();
+    else this.toSignIn();
   }
 
   private enterRoom(detail: TeamSessionDetailDto): void {
@@ -304,17 +304,14 @@ export class TeamRoomComponent implements OnInit, OnDestroy {
       this.leaveRoom("not-found");
     } else if (this.auth.status() === "signed-out") {
       this.room.disconnect();
-      void this.toSignIn();
+      this.toSignIn();
     } else {
       this.loadError.set(errorMessage(err));
       this.leaveRoom("error");
     }
   }
 
-  private toSignIn(): Promise<boolean> {
-    return this.router.navigate(["/sign-in"], {
-      queryParams: { next: this.router.url },
-      replaceUrl: true,
-    });
+  private toSignIn(): void {
+    this.auth.signIn(this.router.url);
   }
 }

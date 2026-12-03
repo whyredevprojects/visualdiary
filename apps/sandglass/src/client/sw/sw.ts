@@ -31,7 +31,7 @@ const SHELL_FILES = [
 ];
 /** Hashed assets kept at most (old deploys' files age out). */
 const MAX_ASSETS = 200;
-/** Pages that must never come from a cache (emailed sign-in links). */
+/** Pages that must never come from a cache (old emailed sign-in links, forwarded on). */
 const NO_CACHE_PATHS = ["/auth/confirm"];
 
 interface ReminderAction {

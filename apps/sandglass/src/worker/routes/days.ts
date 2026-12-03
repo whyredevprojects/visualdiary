@@ -16,7 +16,7 @@
  *   unless the request says `?confirmSubmitted=1`.
  */
 
-import { badRequest, HttpError } from "@workspace/accounts/server";
+import { badRequest, HttpError } from "@workspace/accounts/app";
 import { diffDays, type LocalDate } from "@workspace/dates";
 import { and, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";

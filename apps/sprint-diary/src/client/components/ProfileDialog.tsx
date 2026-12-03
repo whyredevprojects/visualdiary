@@ -1,13 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { AccountsRequestError, updateName } from "@workspace/accounts/client/core";
 import { type FormEvent, useState } from "react";
 import { LIMITS } from "../../shared/domain";
-import { authClient } from "../lib/auth-client";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { ErrorNotice } from "./ui/Feedback";
 import { TextField } from "./ui/Field";
 
-/** Lets people fix their display name (e.g. one derived from a magic-link email). */
+/**
+ * Lets people fix their display name (e.g. one derived from their email).
+ * It is their Desk Drawer name, so it changes in every app.
+ */
 export function ProfileDialog({
   open,
   onClose,
@@ -37,9 +40,13 @@ function ProfileForm({ initialName, onDone }: { initialName: string; onDone: () 
     const trimmed = name.trim();
     if (!trimmed) return setError("Enter your name");
     setBusy(true);
-    const result = await authClient.updateUser({ name: trimmed });
+    try {
+      await updateName(trimmed);
+    } catch (err) {
+      setBusy(false);
+      return setError(err instanceof AccountsRequestError ? err.message : "Couldn't save");
+    }
     setBusy(false);
-    if (result.error) return setError(result.error.message ?? "Couldn't save");
     // Names appear in team and board data too.
     await queryClient.invalidateQueries();
     onDone();
@@ -52,7 +59,7 @@ function ProfileForm({ initialName, onDone }: { initialName: string; onDone: () 
         value={name}
         maxLength={LIMITS.nameMax}
         onChange={(e) => setName(e.target.value)}
-        hint="Shown to your teammates on the board."
+        hint="Shown to your teammates, here and in the other Desk Drawer apps."
       />
       {error ? <ErrorNotice error={new Error(error)} /> : null}
       <div className="flex justify-end gap-2">

@@ -1,6 +1,7 @@
 /**
  * Planning Poker's own tables (migrations/0001_teams.sql), as plain D1 prepared statements.
- * Users live in ACCOUNTS_DB; their names are read from there by id (`userNames`).
+ * Users belong to the central accounts service; these tables hold their ids only (names come
+ * from `env.ACCOUNTS.getUsers`, see users.ts).
  */
 
 import type { TeamRole } from "../../src/app/shared/team-api";
@@ -370,25 +371,4 @@ export async function roomAccess(
     .first<{ team_id: string; open: number; member: number }>();
   if (!row) return null;
   return { teamId: row.team_id, open: row.open === 1, member: row.member === 1 };
-}
-
-/** D1 allows at most 100 bound parameters per statement. */
-const ID_CHUNK = 90;
-
-/** Display names and emails from the shared identity database, by user id. */
-export async function userNames(
-  accountsDb: D1Database,
-  ids: Iterable<string>,
-): Promise<Map<string, { name: string; email: string }>> {
-  const unique = [...new Set(ids)];
-  const out = new Map<string, { name: string; email: string }>();
-  for (let i = 0; i < unique.length; i += ID_CHUNK) {
-    const chunk = unique.slice(i, i + ID_CHUNK);
-    const { results } = await accountsDb
-      .prepare(`SELECT id, name, email FROM users WHERE id IN (${chunk.map(() => "?").join(",")})`)
-      .bind(...chunk)
-      .all<{ id: string; name: string; email: string }>();
-    for (const r of results) out.set(r.id, { name: r.name, email: r.email });
-  }
-  return out;
 }

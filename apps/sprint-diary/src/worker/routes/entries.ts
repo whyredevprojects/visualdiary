@@ -1,4 +1,4 @@
-import { conflict } from "@workspace/accounts/server";
+import { conflict } from "@workspace/accounts/app";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { EntryDto } from "../../shared/api-types";

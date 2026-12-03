@@ -60,11 +60,6 @@ export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> };
 }
 
-/** GET /api/config (public). */
-export interface PublicConfigDto {
-  turnstileSiteKey: string | null;
-}
-
 export interface UserDto {
   id: string;
   email: string;
@@ -89,8 +84,8 @@ export interface TeamSummaryDto {
 
 export interface MemberDto {
   userId: string;
+  /** The account's current name (from the accounts service), or "Former account". */
   name: string;
-  email: string;
   role: TeamRole;
   joinedAt: number;
 }

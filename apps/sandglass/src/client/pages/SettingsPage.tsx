@@ -8,6 +8,7 @@
 import "../styles/settings.css";
 import type WaSwitch from "@awesome.me/webawesome/dist/components/switch/switch.js";
 import { useQueryClient } from "@tanstack/react-query";
+import { signOut as signOutEverywhere } from "@workspace/accounts/client/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { AllowanceDto, SettingsDto } from "../../shared/api/common";
@@ -42,7 +43,6 @@ import {
 } from "../features/settings/queries";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { errorMessage } from "../lib/api";
-import { authClient } from "../lib/auth-client";
 import { useMeData, useTags, useUpdateSettings } from "../lib/queries";
 import { showToast } from "../lib/toast";
 import { paths } from "../paths";
@@ -718,13 +718,17 @@ function AccountSection() {
     setSignOutError(null);
     // Forget this device's push subscription while the session still exists.
     await forgetThisDevice();
-    const { error } = await authClient.signOut();
+    try {
+      await signOutEverywhere();
+    } catch {
+      setSigningOut(false);
+      return setSignOutError("Couldn't sign you out. Try again.");
+    }
     setSigningOut(false);
-    if (error) return setSignOutError("Couldn't sign you out. Try again.");
     // Unsent punches stay neither readable nor replayable on this browser.
     clearOutbox(user.id);
     qc.clear();
-    navigate(paths.signIn(), { replace: true });
+    navigate(paths.landing(), { replace: true });
   }
 
   function deleteEverything() {
@@ -757,8 +761,9 @@ function AccountSection() {
         </span>
       </div>
       <p className="wa-body-s sg-quiet">
-        Your account is shared with Sprint Diary and Tidemark. You sign in with a link or code
-        emailed to this address.
+        This is your Desk Drawer account: it also signs you in to the other Desk Drawer apps, such
+        as Tidemark and Sprint Diary. Signing out here signs this browser out of all of them. You
+        sign in with a link or code emailed to this address.
       </p>
       <div className="wa-cluster wa-gap-m">
         <wa-button

@@ -1,20 +1,25 @@
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
+import { AccountsRequestError } from "@workspace/accounts/client/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ANN, createFakeAuthClient, type FakeAuthClient, signIn } from "../../testing/fake-auth";
+import {
+  ANN,
+  createFakeAccounts,
+  type FakeAccounts,
+  provideFakeAccounts,
+  signIn,
+} from "../../testing/fake-auth";
 import { AccountMenuComponent } from "./account-menu";
-import { AUTH_CLIENT_LOADER, AuthService } from "./auth.service";
+import { AuthService } from "./auth.service";
 
-let client: FakeAuthClient;
+let accounts: FakeAccounts;
 let router: Router;
 
 const select = (value: string) => ({ detail: { item: { value } } }) as unknown as Event;
 
 beforeEach(() => {
-  client = createFakeAuthClient();
-  TestBed.configureTestingModule({
-    providers: [provideRouter([]), { provide: AUTH_CLIENT_LOADER, useValue: async () => client }],
-  });
+  accounts = createFakeAccounts(ANN);
+  TestBed.configureTestingModule({ providers: [provideRouter([]), provideFakeAccounts(accounts)] });
   signIn(TestBed.inject(AuthService));
   router = TestBed.inject(Router);
   vi.spyOn(router, "navigateByUrl").mockResolvedValue(true);
@@ -37,7 +42,7 @@ describe("AccountMenuComponent", () => {
     c.onSelect(select("name"));
     c.draft.set("Annie");
     await c.save();
-    expect(client.updateName).toHaveBeenCalledWith("Annie");
+    expect(accounts.updateName).toHaveBeenCalledWith("Annie");
     expect(c.editing()).toBe(false);
     expect(c.auth.user()?.name).toBe("Annie");
   });
@@ -55,7 +60,19 @@ describe("AccountMenuComponent", () => {
     const c = create();
     c.onSelect(select("sign-out"));
     await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalledWith("/"));
+    expect(accounts.signOut).toHaveBeenCalled();
     expect(c.auth.signedIn()).toBe(false);
+  });
+
+  it("ACCT-06: a failed sign-out stays put and says why", async () => {
+    accounts.signOut.mockRejectedValueOnce(
+      new AccountsRequestError(503, "accounts_unavailable", "Sign-in is unavailable right now."),
+    );
+    const c = create();
+    await c.signOut();
+    expect(c.signOutError()).toBe("Sign-in is unavailable right now.");
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    expect(c.auth.signedIn()).toBe(true);
   });
 
   it("ACCT-05: only the dialog's own hide event closes it", () => {

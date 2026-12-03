@@ -20,7 +20,7 @@
  * | still_out        | an absence open for 60 min                               | absence id     |
  * | day_complete     | the countdown reaches zero while working                 | date           |
  * | still_clocked_in | 60 min past zero, then once more at 21:00                | date:1, date:2 |
- * | timesheet_due    | 16:00 on the last working day of the pay period         | period start   |
+ * | timesheet_due    | 16:00 on the period's due date (end + due offset)        | period start   |
  */
 
 import {
@@ -40,7 +40,6 @@ import {
   formatClock,
   formatHoursMinutes,
   type Instant,
-  lastWorkingDayOfPeriod,
   MINUTE,
   msToMinutes,
   type PayPeriodConfig,
@@ -60,7 +59,7 @@ export const STILL_OUT_AFTER_MS = 60 * MINUTE;
 export const STILL_CLOCKED_IN_AFTER_MS = 60 * MINUTE;
 /** The second "Still clocked in?" (local wall time on the work date). */
 export const STILL_CLOCKED_IN_LATE: LocalTime = "21:00";
-/** "Timesheet due" (local wall time on the period's last working day). */
+/** "Timesheet due" (local wall time on the period's due date). */
 export const TIMESHEET_DUE_AT: LocalTime = "16:00";
 /** "Day complete" is not worth sending once it is this stale. */
 export const DAY_COMPLETE_STALE_MS = 60 * MINUTE;
@@ -292,9 +291,12 @@ function candidatesFor(input: ReminderPlanInput): Candidate[] {
     }
   }
 
-  /* Timesheet due */
-  const period = payPeriodContaining(day.date, input.payPeriod);
-  if (lastWorkingDayOfPeriod(period, schedule) === day.date) {
+  /* Timesheet due: on the date the user set, whatever the schedule says about that day */
+  const period = payPeriodContaining(
+    addDays(day.date, -input.payPeriod.paydayOffsetDays),
+    input.payPeriod,
+  );
+  if (period.payday === day.date) {
     out.push({
       kind: "timesheet_due",
       key: period.start,
@@ -302,7 +304,7 @@ function candidatesFor(input: ReminderPlanInput): Candidate[] {
       expiresAt: window.end,
       payload: {
         title: "Timesheet due",
-        body: "Today is the last working day of this timesheet. Your hours are ready to copy.",
+        body: "Your timesheet is due today. Your hours are ready to copy.",
         url: `/timesheet/${period.start}`,
         tag: "sg-timesheet",
       },

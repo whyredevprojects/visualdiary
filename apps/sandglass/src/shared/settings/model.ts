@@ -79,6 +79,6 @@ export const REMINDER_COPY: Record<ReminderKind, { label: string; hint: string }
   },
   timesheet_due: {
     label: "Timesheet due",
-    hint: "16:00 on the last working day of the timesheet period.",
+    hint: "16:00 on the day your timesheet is due.",
   },
 };

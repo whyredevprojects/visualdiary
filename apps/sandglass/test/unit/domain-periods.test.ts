@@ -6,7 +6,6 @@ import {
   emptyWorkDay,
   expectedStartAt,
   finishAt,
-  lastWorkingDayOfPeriod,
   leaveEvenAt,
   payPeriodByKey,
   payPeriodContaining,
@@ -90,11 +89,6 @@ describe("pay periods", () => {
       end: "2028-02-29",
       payday: "2028-03-04",
     });
-  });
-
-  it("finds the last working day of a period (timesheet due)", () => {
-    const cur = payPeriodContaining("2026-12-02", cfg);
-    expect(lastWorkingDayOfPeriod(cur, DEFAULT_SCHEDULE)).toBe("2026-12-04");
   });
 });
 

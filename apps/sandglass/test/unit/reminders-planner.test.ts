@@ -140,14 +140,22 @@ describe("day complete and still clocked in", () => {
 });
 
 describe("timesheet due", () => {
-  it("16:00 on the last working day of the period (Fri 4 Dec)", () => {
-    const d = day(FRI, { segments: [seg(FRI, "09:00", "13:00")] });
-    const plan = planReminders(input(d, at(FRI, "16:00")));
+  it("16:00 on the period's due date (23 Nov – 6 Dec is due Thu 10 Dec)", () => {
+    const THU = "2026-12-10";
+    const d = day(THU, { segments: [seg(THU, "09:00", "13:00")] });
+    const plan = planReminders(input(d, at(THU, "16:00")));
     expect(kinds(plan)).toEqual(["timesheet_due"]);
+    expect(plan.due[0]?.key).toBe("2026-11-23");
     expect(plan.due[0]?.payload.url).toBe("/timesheet/2026-11-23");
-    expect(planReminders(input(day(TUE), at(TUE, "16:00"))).due.map((r) => r.kind)).not.toContain(
-      "timesheet_due",
-    );
+  });
+
+  it("not on the period's last working day, unless that is the due date", () => {
+    const d = day(FRI, { segments: [seg(FRI, "09:00", "13:00")] });
+    expect(kinds(planReminders(input(d, at(FRI, "16:00"))))).not.toContain("timesheet_due");
+    const sameDay = { ...DEFAULT_PAY_PERIOD, paydayOffsetDays: 0 };
+    const SUN = "2026-12-06";
+    const plan = planReminders(input(day(SUN), at(SUN, "16:00"), { payPeriod: sameDay }));
+    expect(kinds(plan)).toEqual(["timesheet_due"]);
   });
 });
 

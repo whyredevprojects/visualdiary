@@ -49,12 +49,24 @@ export async function requestEmail(page: Page, email: string, returnTo = TIDEMAR
 
 /**
  * /api/continue 302s to the app's dev origin, which isn't running here: note
- * the request (routes don't see requests that follow a redirect).
+ * the request (routes don't see requests that follow a redirect), and report
+ * it once the tab has settled there. Nothing answers, so Chromium commits its
+ * error page a moment after the request; a `goto` started in that gap is
+ * interrupted by it ("interrupted by another navigation to
+ * chrome-error://chromewebdata/"), which a slow CI runner hits.
  */
 export async function catchArrival(page: Page) {
+  let requested: string | null = null;
   let arrived: string | null = null;
   page.on("request", (request) => {
-    if (request.url().startsWith("http://localhost:5174/")) arrived = request.url();
+    if (request.url().startsWith("http://localhost:5174/")) requested = request.url();
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame !== page.mainFrame() || !requested) return;
+    const url = frame.url();
+    if (url.startsWith("http://localhost:5174/") || url.startsWith("chrome-error://")) {
+      arrived = requested;
+    }
   });
   return () => arrived;
 }

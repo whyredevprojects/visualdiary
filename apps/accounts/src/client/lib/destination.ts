@@ -64,7 +64,7 @@ export function loginPath(
 
 /* ── What the sign-in page leaves for the confirm page ─────────────────── */
 
-/** Same key and lifetime as `rememberPendingSignIn` in ./client/core. */
+/** Same key as `rememberPendingSignIn` in ./client/core; as long as the emailed link and code last. */
 const PENDING_KEY = "accounts:pending-sign-in";
 const PENDING_TTL_MS = 15 * 60 * 1000;
 
@@ -79,8 +79,8 @@ export function rememberPending(pending: Pending): void {
 }
 
 /**
- * Read straight from storage: `readPendingSignIn()` would run `next`
- * through `safeNext`, which drops absolute URLs.
+ * Read straight from storage: `next` holds an absolute URL here, which
+ * `safeNext` would drop.
  */
 export function readPending(now: number = Date.now()): Pending | null {
   try {

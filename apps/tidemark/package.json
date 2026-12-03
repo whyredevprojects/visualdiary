@@ -12,7 +12,6 @@
     "@workspace/accounts": "workspace:*",
     "@workspace/dates": "workspace:*",
     "@workspace/push": "workspace:*",
-    "better-auth": "1.7.29",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.16",
     "react": "^19.3.1",

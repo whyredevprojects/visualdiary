@@ -33,7 +33,6 @@
     "@angular/router": "^22.3.0",
     "@awesome.me/webawesome": "^3.15.0",
     "@workspace/accounts": "workspace:*",
-    "better-auth": "1.7.29",
     "canvas-confetti": "^1.9.4",
     "chart.js": "^4.5.1",
     "hono": "^4.13.16",

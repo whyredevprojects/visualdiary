@@ -11,9 +11,7 @@
     "./server": "./src/server/index.ts",
     "./central": "./src/central/index.ts",
     "./schema": "./src/server/schema.ts",
-    "./client": "./src/client/index.ts",
     "./client/core": "./src/client/core.ts",
-    "./client/vanilla": "./src/client/vanilla.ts",
     "./testing": {
       "types": "./testing/index.d.mts",
       "default": "./testing/index.mjs"

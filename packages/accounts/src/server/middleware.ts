@@ -1,6 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { AccountsAuth, AccountsBindings } from "./auth";
-import { forbidden, tooManyRequests, unauthorized } from "./errors";
+import { tooManyRequests } from "./errors";
 
 /** The signed-in user, as the rest of the API sees them. */
 export interface AuthUser {
@@ -17,43 +17,6 @@ export interface AccountsEnv {
   Bindings: AccountsBindings;
   Variables: { auth: AccountsAuth; user: AuthUser };
 }
-
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-
-/**
- * CSRF defence in depth for a product's own routes (better-auth checks its
- * own). Session cookies are SameSite=Lax already; on top of that,
- * state-changing requests must come from our own origin.
- */
-export const sameOriginOnly = createMiddleware<AccountsEnv>(async (c, next) => {
-  if (!SAFE_METHODS.has(c.req.method)) {
-    const fetchSite = c.req.header("Sec-Fetch-Site");
-    if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
-      throw forbidden("Cross-site request blocked");
-    }
-    const origin = c.req.header("Origin");
-    if (origin && origin !== new URL(c.req.url).origin) {
-      throw forbidden("Cross-origin request blocked");
-    }
-  }
-  await next();
-});
-
-/**
- * 401 unless the request carries a valid session; sets `c.var.user`.
- *
- * The session's user must have a verified email. Every sign-in now proves
- * the address (link or code), so an unverified user's session can only be
- * a leftover from password sign-in, e.g. one created by a not-yet-updated
- * Worker after migration 0002_passwordless ran. Those count as no session.
- */
-export const requireUser = createMiddleware<AccountsEnv>(async (c, next) => {
-  const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
-  if (!session?.user.emailVerified) throw unauthorized();
-  const { id, email, name } = session.user;
-  c.set("user", { id, email, name });
-  await next();
-});
 
 /** Hextets of an IPv6 address, or null if it isn't one. */
 function ipv6Hextets(address: string): string[] | null {

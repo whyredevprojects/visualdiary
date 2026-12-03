@@ -5,6 +5,7 @@
   "compatibility_date": "2026-10-15",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  "routes": [{ "pattern": "sprintdiary.deskdrawer.work", "custom_domain": true }],
   "assets": {
     // The React SPA. Unknown paths fall back to index.html so client-side
     // routing works; /api/* always reaches the Worker first.
@@ -34,11 +35,11 @@
   "vars": {
     // Public origin, e.g. "https://diary.example.com". Used for links in
     // emails; recommended in production.
-    "BETTER_AUTH_URL": "https://sprintdiary.yehudardevelopment.com",
+    "BETTER_AUTH_URL": "https://sprintdiary.deskdrawer.work",
     // Sender for sign-in emails (link + code), on a domain verified in
     // Resend, e.g. "Visual Diary <diary@example.com>". The API key is a
     // secret: `wrangler secret put RESEND_API_KEY`.
-    "EMAIL_FROM": "Sprint Diary <noreply@email.yehudardevelopment.com>",
+    "EMAIL_FROM": "Sprint Diary <noreply@mail.deskdrawer.work>",
     // Turnstile widget site key (public). The check is enabled by the
     // secret: `wrangler secret put TURNSTILE_SECRET_KEY`.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFw-N10SYlcMKbpl",

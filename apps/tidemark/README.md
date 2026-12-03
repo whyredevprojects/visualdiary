@@ -87,7 +87,7 @@ CI deploys `main` (see the root README). One-time setup:
 
 - The `tidemark` D1 database exists; its id is in `wrangler.jsonc`.
 - `ACCOUNTS_DB` points at the shared identity database (`visualdiary`).
-- The custom domain `tidemark.yehudardevelopment.com` is declared under
+- The custom domain `tidemark.deskdrawer.work` is declared under
   `routes`; the CI token needs **Zone → DNS → Edit** for it.
 - Generated secrets (`BETTER_AUTH_SECRET`, `COACH_KEY_ENCRYPTION_KEY`,
   `VAPID_PRIVATE_JWK`) are created by CI on first deploy.

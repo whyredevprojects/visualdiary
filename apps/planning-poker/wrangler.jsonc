@@ -14,7 +14,7 @@
     // Only the room WebSockets and the JSON API reach the Worker; everything else is a static asset.
     "run_worker_first": ["/parties/*", "/api/*"]
   },
-  "routes": [{ "pattern": "poker.yehudardevelopment.com", "custom_domain": true }],
+  "routes": [{ "pattern": "poker.deskdrawer.work", "custom_domain": true }],
   "dev": {
     // `wrangler dev` otherwise rewrites each request's URL (and a matching Origin) to the route's
     // host, which better-auth then rejects. Locally the app's origin is the Angular dev server,
@@ -54,8 +54,8 @@
     }
   ],
   "vars": {
-    "BETTER_AUTH_URL": "https://poker.yehudardevelopment.com",
-    "EMAIL_FROM": "Planning Poker <noreply@email.yehudardevelopment.com>",
+    "BETTER_AUTH_URL": "https://poker.deskdrawer.work",
+    "EMAIL_FROM": "Planning Poker <noreply@mail.deskdrawer.work>",
     // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
     // (whose widget must list the poker hostname) is filled in.
     "TURNSTILE_SITE_KEY": "",

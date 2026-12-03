@@ -93,7 +93,7 @@ its deploy job is skipped with a notice. One-time setup:
 - Create the database: `pnpm exec wrangler d1 create sandglass`, and replace
   the all-zero `database_id` in `wrangler.jsonc` with the id it prints.
 - `ACCOUNTS_DB` points at the shared identity database (`visualdiary`).
-- The custom domain `sandglass.yehudardevelopment.com` is declared under
+- The custom domain `sandglass.deskdrawer.work` is declared under
   `routes`; the CI token needs **Zone → DNS → Edit** for it.
 - Generated secrets (`BETTER_AUTH_SECRET`, `VAPID_PRIVATE_JWK`) are created by
   CI on first deploy (`scripts/ensure-secrets.ts` at the repo root).

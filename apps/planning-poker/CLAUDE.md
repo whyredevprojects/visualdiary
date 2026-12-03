@@ -43,7 +43,7 @@ The monorepo's GitHub Actions workflow (`.github/workflows/ci.yml`) deploys this
 every push to `main`, after typecheck, lint, tests and build pass for the whole repo
 (`deploy` job, matrix entry `planning-poker`): it applies `migrations/` to the remote `DB`,
 creates `BETTER_AUTH_SECRET` if missing (`RESEND_API_KEY` is set by hand), then deploys to
-`poker.yehudardevelopment.com`. Migrations must stay additive (the old Worker keeps running
+`poker.deskdrawer.work`. Migrations must stay additive (the old Worker keeps running
 during a deploy).
 
 ## Architecture

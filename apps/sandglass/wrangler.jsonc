@@ -11,7 +11,7 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "routes": [{ "pattern": "sandglass.yehudardevelopment.com", "custom_domain": true }],
+  "routes": [{ "pattern": "sandglass.deskdrawer.work", "custom_domain": true }],
   // Reminders: every minute, find users whose next reminder is due (one
   // indexed query when nothing is; concept.md §6).
   "triggers": { "crons": ["* * * * *"] },
@@ -48,8 +48,8 @@
     }
   ],
   "vars": {
-    "BETTER_AUTH_URL": "https://sandglass.yehudardevelopment.com",
-    "EMAIL_FROM": "Sandglass <noreply@email.yehudardevelopment.com>",
+    "BETTER_AUTH_URL": "https://sandglass.deskdrawer.work",
+    "EMAIL_FROM": "Sandglass <noreply@mail.deskdrawer.work>",
     // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key
     // (whose widget must list the sandglass hostname) is filled in.
     "TURNSTILE_SITE_KEY": "",

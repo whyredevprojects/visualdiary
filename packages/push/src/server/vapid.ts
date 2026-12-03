@@ -120,5 +120,5 @@ export async function vapidAuthorization(
 /** RFC 8292 wants a contact URI: the app's https origin, else a mailto. */
 export function vapidSubject(baseUrl: string | undefined): string {
   if (baseUrl?.startsWith("https://")) return new URL(baseUrl).origin;
-  return "mailto:noreply@yehudardevelopment.com";
+  return "mailto:noreply@mail.deskdrawer.work";
 }

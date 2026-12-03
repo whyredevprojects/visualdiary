@@ -4,12 +4,12 @@ A pnpm monorepo of small work-productivity products. They share one account
 system (Planning Poker's quick rooms still need no sign-in; its teams do).
 Each product is its own Cloudflare Worker.
 
-| Product                               | What it is                                                 | Domain                               |
-| ------------------------------------- | ---------------------------------------------------------- | ------------------------------------ |
-| [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.yehudardevelopment.com` |
-| [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.yehudardevelopment.com`    |
-| [Planning Poker](apps/planning-poker) | Real-time planning poker: quick rooms, or team sessions    | `poker.yehudardevelopment.com`       |
-| [Sandglass](apps/sandglass)           | Clock in, count the day down, timesheet filled in          | `sandglass.yehudardevelopment.com`   |
+| Product                               | What it is                                                 | Domain                        |
+| ------------------------------------- | ---------------------------------------------------------- | ----------------------------- |
+| [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.deskdrawer.work` |
+| [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.deskdrawer.work`    |
+| [Planning Poker](apps/planning-poker) | Real-time planning poker: quick rooms, or team sessions    | `poker.deskdrawer.work`       |
+| [Sandglass](apps/sandglass)           | Clock in, count the day down, timesheet filled in          | `sandglass.deskdrawer.work`   |
 
 ```
 apps/
@@ -120,5 +120,5 @@ To turn deploys on, create the `production` environment under the repo's
 
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN`: "Edit Cloudflare Workers" template plus
-  **Account → D1 → Edit**, and for Tidemark's, Sandglass's and Planning
-  Poker's custom domains **Zone → DNS → Edit** on `yehudardevelopment.com`.
+  **Account → D1 → Edit**, and for the products' custom domains
+  **Zone → DNS → Edit** on `deskdrawer.work`.

@@ -121,7 +121,7 @@ from the repo root.
 
 ## Deployment
 
-CI deploys the `planning-poker` Worker to `poker.yehudardevelopment.com` on
+CI deploys the `planning-poker` Worker to `poker.deskdrawer.work` on
 every push to `main` (see the root README): it applies this app's D1
 migrations (`pnpm run db:migrate:remote`), creates `BETTER_AUTH_SECRET` if
 missing, and deploys. `RESEND_API_KEY` is set by hand (the same value as the

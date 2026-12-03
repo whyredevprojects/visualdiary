@@ -2,7 +2,7 @@
 
 ## 1. Name
 
-**Tidemark** — `tidemark.yehudardevelopment.com`
+**Tidemark** — `tidemark.deskdrawer.work`
 Tagline: _A quiet moment at each end of the working day._
 
 Why: tides come twice a day (morning, evening), the palette is already in the word (sea blue, marsh green), and a tidemark is the line left behind, which is what an entry is.

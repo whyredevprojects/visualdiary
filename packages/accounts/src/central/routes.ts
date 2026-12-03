@@ -11,6 +11,7 @@ import { CONFIRM_PAGE_PATH, confirmLinkUrl } from "../server/confirm-link";
 import { devMailboxEnabled, readDevMailbox } from "../server/email";
 import { HttpError, notFound, unauthorized } from "../server/errors";
 import { type AccountsEnv, authRateLimit } from "../server/middleware";
+import { passkeysEnabled } from "../server/passkeys";
 import {
   appOrigin,
   assertSameOrigin,
@@ -21,13 +22,14 @@ import {
 import { requireTurnstile } from "../server/turnstile";
 import type { SessionUser } from "../service/api";
 import { returnToOptions } from "./auth";
+import { passkeyRoutes } from "./passkeys";
 import { consumeReturnTo } from "./return-to";
 
 /**
  * better-auth answers errors as `{ code, message }`; the login origin's API
  * answers every error as `{ error: { code, message } }` (plan 16.8).
  */
-async function normalizeError(res: Response): Promise<Response> {
+export async function normalizeError(res: Response): Promise<Response> {
   if (res.ok || !res.headers.get("content-type")?.includes("application/json")) return res;
   const body = (await res
     .clone()
@@ -51,6 +53,8 @@ const forwardNormalized = async (c: Context<AccountsEnv>) => normalizeError(awai
 export interface CentralLoginConfig {
   turnstileSiteKey: string | null;
   google: boolean;
+  /** Passkey sign-in (M8): on whenever the login origin is configured. */
+  passkeys: boolean;
   app: Pick<App, "id" | "name" | "accent" | "accentText">;
   /** The validated destination, or the home app's URL. */
   returnTo: string;
@@ -65,13 +69,14 @@ export function centralLoginConfig(
   return {
     ...publicAccountsConfig(env),
     google: false,
+    passkeys: passkeysEnabled(env),
     app: { id, name, accent, accentText },
     returnTo: destination.url,
   };
 }
 
 /** The signed-in, verified user, or a 401. */
-async function verifiedUser(c: Context<AccountsEnv>): Promise<SessionUser> {
+export async function verifiedUser<E extends AccountsEnv>(c: Context<E>): Promise<SessionUser> {
   const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user.emailVerified) throw unauthorized();
   const { id, email, name } = session.user;
@@ -157,6 +162,8 @@ export function centralAccountsRoutes() {
         await c.var.auth.api.revokeSessions({ headers: c.req.raw.headers });
         return c.json({ ok: true }, 200, { "Cache-Control": "no-store" });
       })
+      // Passkey ceremonies and the account page's list (./passkeys.ts).
+      .route("/passkey", passkeyRoutes())
       .get("/dev-mailbox", (c) => {
         if (!devMailboxEnabled(c.env)) throw notFound("Endpoint");
         const email = readDevMailbox(c.req.query("to") ?? "");

@@ -35,6 +35,23 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+/** The card every email sits in: the product's name, then `body` (already escaped HTML). */
+function emailFrame(product: string, body: string): string {
+  return `<!doctype html>
+<html><body style="margin:0;background:#f7f6f3;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0b0b0b">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fcfcfb;border:1px solid #e1dfd9;border-radius:16px;padding:32px">
+        <tr><td>
+          <p style="margin:0 0 24px;font-weight:600">${escapeHtml(product)}</p>
+          ${body}
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+}
+
 /** "123456" → "123 456": easier to read and copy by eye. */
 function groupCode(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
@@ -67,23 +84,14 @@ export function signInEmail(
     ? `<p style="margin:0 0 16px;line-height:1.5;color:#52514e">Click the button below, or enter this code in ${safeProduct}:</p>
           <p style="margin:0 0 24px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:4px">${escapeHtml(groupCode(code))}</p>`
     : `<p style="margin:0 0 24px;line-height:1.5;color:#52514e">Click the button below to sign in. (There's no code this time: too many wrong codes were entered for this address recently.)</p>`;
-  const html = `<!doctype html>
-<html><body style="margin:0;background:#f7f6f3;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0b0b0b">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fcfcfb;border:1px solid #e1dfd9;border-radius:16px;padding:32px">
-        <tr><td>
-          <p style="margin:0 0 24px;font-weight:600">${safeProduct}</p>
-          <h1 style="margin:0 0 12px;font-size:20px">Sign in to ${safeProduct}</h1>
+  const html = emailFrame(
+    product,
+    `<h1 style="margin:0 0 12px;font-size:20px">Sign in to ${safeProduct}</h1>
           ${intro}
           <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:${safeAccent(branding.accent)};color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Sign in</a></p>
           <p style="margin:0 0 8px;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>
-          <p style="margin:16px 0 0;font-size:12px;color:#77756f">${escapeHtml(footnote)}</p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>`;
+          <p style="margin:16px 0 0;font-size:12px;color:#77756f">${escapeHtml(footnote)}</p>`,
+  );
   return {
     to,
     subject: `Sign in to ${product}`,
@@ -91,5 +99,38 @@ export function signInEmail(
     text: code
       ? `Sign in to ${product}: click the link, or enter this code.\n\nLink: ${url}\nCode: ${code}\n\n${footnote}\n`
       : `Sign in to ${product}: click the link. (There's no code this time: too many wrong codes were entered for this address recently.)\n\nLink: ${url}\n\n${footnote}\n`,
+  };
+}
+
+/**
+ * Sent when a passkey is added to an account: the main defence against a
+ * hijacked session quietly planting one. `passkeyName` comes from a fixed
+ * vocabulary (deviceName, the AAGUID list), never from what a client typed.
+ */
+export function passkeyAddedEmail(
+  branding: Branding,
+  to: string,
+  details: { passkeyName: string; accountUrl: string },
+): Email {
+  const account = branding.accountName ?? branding.productName;
+  const { passkeyName, accountUrl } = details;
+  const subject = `A passkey was added to your ${account} account`;
+  const lead = `A passkey (“${passkeyName}”) was just added to your ${account} account. It can sign in without an email.`;
+  const ifNot =
+    "If this was you, there's nothing to do. If it wasn't, open your account, remove the passkey and sign out everywhere.";
+  const safeUrl = escapeHtml(accountUrl);
+  const html = emailFrame(
+    branding.productName,
+    `<h1 style="margin:0 0 12px;font-size:20px">${escapeHtml(subject)}</h1>
+          <p style="margin:0 0 16px;line-height:1.5;color:#52514e">${escapeHtml(lead)}</p>
+          <p style="margin:0 0 24px;line-height:1.5;color:#52514e">${escapeHtml(ifNot)}</p>
+          <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:${safeAccent(branding.accent)};color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Review your passkeys</a></p>
+          <p style="margin:0;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>`,
+  );
+  return {
+    to,
+    subject,
+    html,
+    text: `${lead}\n\n${ifNot}\n\nYour account: ${accountUrl}\n`,
   };
 }

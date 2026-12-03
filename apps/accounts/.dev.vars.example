@@ -17,3 +17,5 @@ COOKIE_DOMAIN=
 # Cloudflare's always-pass test keys; use real ones in production.
 # TURNSTILE_SITE_KEY=1x00000000000000000000AA
 # TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# Passkeys need nothing here: on http://localhost the WebAuthn RP ID is
+# always "localhost" (wrangler.jsonc's PASSKEY_RP_ID applies on https only).

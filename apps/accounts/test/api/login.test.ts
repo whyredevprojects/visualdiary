@@ -31,6 +31,7 @@ describe("GET /api/config", () => {
     expect(await res.json()).toEqual<CentralLoginConfig>({
       turnstileSiteKey: null,
       google: false,
+      passkeys: true,
       app: { id: "tidemark", name: "Tidemark", accent: "#487a5a", accentText: "#356246" },
       returnTo,
     });

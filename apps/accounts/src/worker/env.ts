@@ -19,6 +19,7 @@ declare global {
       BETTER_AUTH_SECRET: string;
       BETTER_AUTH_URL: string;
       COOKIE_DOMAIN: string;
+      PASSKEY_RP_ID: string;
       ALLOWED_EMAIL_DOMAINS: string;
       /** Only present under Vitest; see vitest.config.ts. */
       TEST_MIGRATIONS: import("cloudflare:test").D1Migration[];

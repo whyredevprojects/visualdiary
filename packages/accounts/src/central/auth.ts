@@ -42,6 +42,7 @@ export function createCentralAuth(env: AccountsBindings, db: D1Database): Accoun
   const options = returnToOptions(env);
   return createAccountsAuth(env, {
     db,
+    rpName: SUITE_NAME,
     central: async ({ token, metadata, adapter, expiresAt }) => {
       // The browser names a destination, never the app or any text: the
       // app (and so the branding) follows from the validated URL.

@@ -23,6 +23,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { confirmLinkUrl } from "./confirm-link";
 import { type Email, type EmailBindings, sendEmail } from "./email";
 import { type Branding, signInEmail } from "./email-templates";
+import {
+  type PasskeyBindings,
+  passkeyConfig,
+  passkeyPlugin,
+  passkeysEnabled,
+  SESSION_FRESH_AGE,
+} from "./passkeys";
 import * as schema from "./schema";
 
 /** Shared limits for account fields. */
@@ -103,6 +110,17 @@ export const DISABLED_AUTH_PATHS = [
   "/forget-password/email-otp",
   "/email-otp/request-email-change",
   "/email-otp/change-email",
+  // Passkeys: the login origin's routes (src/central/passkeys.ts) call these
+  // through auth.api, with their own checks around them. Never directly:
+  // verify-authentication would hand page scripts the session token, and
+  // verify-registration would accept `createSession`.
+  "/passkey/generate-register-options",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-registration",
+  "/passkey/verify-authentication",
+  "/passkey/list-user-passkeys",
+  "/passkey/update-passkey",
+  "/passkey/delete-passkey",
 ];
 
 /** better-auth's internal adapter, as hooks and plugin callbacks see it. */
@@ -154,7 +172,7 @@ const EMAIL_PROOF_PATHS = new Set(["/magic-link/verify", "/sign-in/email-otp"]);
 const SIGN_IN_PATHS = new Set(["/sign-in/magic-link", "/sign-in/email-otp"]);
 
 /** The Worker bindings every product needs for accounts. */
-export interface AccountsBindings extends EmailBindings {
+export interface AccountsBindings extends EmailBindings, PasskeyBindings {
   /** Secret: signs this product's session cookies (32+ random bytes). */
   BETTER_AUTH_SECRET: string;
   /** Public origin, e.g. https://diary.example.com. Recommended in production. */
@@ -195,14 +213,17 @@ export type AccountsOptions = {
       /** A product's own sign-in (before its central-login cutover). */
       branding: Branding;
       central?: undefined;
+      rpName?: undefined;
     }
   | {
       /**
        * Central login (apps/accounts, via src/central): the suite-wide
-       * `deskdrawer.*` session cookie (on COOKIE_DOMAIN when set), and each
-       * sign-in email branded and routed by this hook.
+       * `deskdrawer.*` session cookie (on COOKIE_DOMAIN when set), each
+       * sign-in email branded and routed by this hook, and passkeys.
        */
       central: SignInLinkHook;
+      /** The name passkey managers show for the account (the suite's). */
+      rpName: string;
       branding?: undefined;
     }
 );
@@ -279,7 +300,7 @@ export function isEmailAllowed(email: string, domains: readonly string[]): boole
  * Sends after the response instead of awaiting it, so a slow email provider
  * doesn't hold up the sign-in form or reveal anything by its timing.
  */
-function sendInBackground(env: AccountsBindings, email: Email): void {
+export function sendInBackground(env: AccountsBindings, email: Email): void {
   waitUntil(
     sendEmail(env, email).catch((error: unknown) => {
       console.error("Failed to send email", { subject: email.subject, error });
@@ -308,6 +329,10 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
   }
   const domains = allowedDomains(env);
   const central = options.central;
+  // Passkey ceremonies run only on the login origin. Validated up front, so
+  // a bad RP ID fails the deploy's first request instead of binding
+  // passkeys to the wrong one. (No BETTER_AUTH_URL, no passkeys.)
+  const passkeys = central && passkeysEnabled(env) ? passkeyConfig(env) : null;
   const auth = betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     // When unset, better-auth derives the base URL from each request.
@@ -377,10 +402,20 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
           throw new APIError("NOT_FOUND");
         },
       }),
+      // Always registered (the auth type includes its endpoints); without a
+      // config (a product's own sign-in) it refuses every ceremony.
+      passkeyPlugin(passkeys, {
+        rpName: options.rpName ?? options.branding?.productName ?? "Accounts",
+        db: options.db,
+        domains,
+      }),
     ],
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
+      // Adding a passkey needs a session at most this old (better-auth's
+      // freshSessionMiddleware); older ones confirm by email code first.
+      freshAge: SESSION_FRESH_AGE,
       // No cookie cache: it would keep accepting a revoked session (sign-out
       // elsewhere) for its whole lifetime. Checking D1 on each request is
       // one indexed read.

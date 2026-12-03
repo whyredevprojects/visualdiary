@@ -39,6 +39,10 @@
     "BETTER_AUTH_URL": "https://accounts.deskdrawer.work",
     // The session cookie is set for the whole suite.
     "COOKIE_DOMAIN": "deskdrawer.work",
+    // Every passkey is bound to this WebAuthn RP ID for good: never change
+    // it. Ceremonies run only on BETTER_AUTH_URL. On plain-http localhost
+    // (dev, e2e) the RP ID is "localhost" whatever this says.
+    "PASSKEY_RP_ID": "deskdrawer.work",
     // Each email's display name is the app it signs in to.
     "EMAIL_FROM_ADDRESS": "noreply@mail.deskdrawer.work",
     // Turnstile is off until TURNSTILE_SECRET_KEY is set and this site key

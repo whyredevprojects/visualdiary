@@ -28,7 +28,7 @@ export const LINK_USED_MESSAGE = "This link has already been used or has expired
 export const forward = (c: Context<AccountsEnv>) => c.var.auth.handler(c.req.raw);
 
 /** The app's own origin: BETTER_AUTH_URL when set, else the request's. */
-export function appOrigin(c: Context<AccountsEnv>): string {
+export function appOrigin<E extends AccountsEnv>(c: Context<E>): string {
   return new URL(c.env.BETTER_AUTH_URL || c.req.url).origin;
 }
 
@@ -86,7 +86,7 @@ export function accountsRoutes() {
 }
 
 /** Same-origin only: the login pages' own POSTs. */
-export function assertSameOrigin(c: Context<AccountsEnv>): void {
+export function assertSameOrigin<E extends AccountsEnv>(c: Context<E>): void {
   if (c.req.header("Origin") !== appOrigin(c)) throw forbidden("Cross-origin request blocked");
   const fetchSite = c.req.header("Sec-Fetch-Site");
   if (fetchSite && fetchSite !== "same-origin") throw forbidden("Cross-site request blocked");

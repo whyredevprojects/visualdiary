@@ -36,6 +36,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:suite": "ACCOUNTS_MODE=suite vite",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "pnpm run build && wrangler deploy",
@@ -45,7 +46,7 @@
     "e2e": "playwright test",
     "e2e:server": "node e2e/server.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local && wrangler d1 migrations apply ACCOUNTS_DB --local",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "icons": "node scripts/copy-icons.mjs"
   }

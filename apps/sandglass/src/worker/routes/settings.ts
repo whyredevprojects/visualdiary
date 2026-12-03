@@ -6,7 +6,7 @@
  * See src/shared/api/settings.ts for the endpoint list.
  */
 
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import { and, asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { SettingsDto, TagDto } from "../../shared/api/common";
@@ -44,7 +44,13 @@ import type { AppEnv } from "../env";
 import { newId } from "../lib/ids";
 import { parseBody, parseValue } from "../lib/validation";
 import { requireUser } from "../middleware";
-import { ensureSettings, parseReminders, toAllowanceDto, toSettingsDto } from "../settings";
+import {
+  ensureSettings,
+  parseReminders,
+  readSettings,
+  toAllowanceDto,
+  toSettingsDto,
+} from "../settings";
 
 export const settingsRoutes = new Hono<AppEnv>()
   .use(requireUser)
@@ -145,7 +151,7 @@ export const allowanceRoutes = new Hono<AppEnv>()
 
   .get("/", async (c) => {
     const { db, user } = c.var;
-    await ensureSettings(db, user.id, c.req.raw);
+    await readSettings(db, user.id, c.req.raw);
     const rows = await db
       .select()
       .from(allowances)
@@ -307,7 +313,7 @@ export const dataRoutes = new Hono<AppEnv>()
   .get("/export", async (c) => {
     const { db, user } = c.var;
     const format = parseValue(exportFormat, c.req.query("format") ?? "json");
-    const row = await ensureSettings(db, user.id, c.req.raw);
+    const row = await readSettings(db, user.id, c.req.raw);
     const data = await exportFor(db, row);
     const stamp = new Date(data.exportedAt).toISOString().slice(0, 10);
     c.header("Cache-Control", "no-store");

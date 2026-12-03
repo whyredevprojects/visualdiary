@@ -314,61 +314,10 @@ a {
   flex-wrap: wrap;
 }
 
-/* ── Auth & landing ───────────────────────────────────────────────────── */
+/* ── Landing ──────────────────────────────────────────────────────────── */
 
-.sg-auth {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-.sg-auth-top,
 .sg-landing-top {
   padding: var(--wa-space-l) var(--sg-gutter);
-}
-
-.sg-auth-main {
-  flex: 1;
-  padding: var(--wa-space-l) var(--sg-gutter) var(--wa-space-3xl);
-}
-
-.sg-auth-card {
-  max-width: 26rem;
-  margin-inline: auto;
-  padding: var(--wa-space-xl);
-  background: var(--wa-color-surface-raised);
-  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
-  border-radius: var(--wa-panel-border-radius);
-  box-shadow: var(--wa-shadow-s);
-}
-
-@media (max-width: 599px) {
-  .sg-auth-card {
-    padding: var(--wa-space-l);
-  }
-}
-
-.sg-auth-footer {
-  max-width: 26rem;
-  margin: var(--wa-space-l) auto 0;
-  text-align: center;
-}
-
-.sg-sent-icon {
-  font-size: var(--wa-font-size-2xl);
-  color: var(--wa-color-brand-on-quiet);
-}
-
-/* The 6-digit sign-in code: large, monospaced and spaced like the email's. */
-.sg-code-input::part(input) {
-  font-family: var(--wa-font-family-code);
-  font-size: var(--wa-font-size-xl);
-  letter-spacing: 0.4em;
-  text-align: center;
-}
-
-.sg-turnstile {
-  min-height: 4.0625rem;
 }
 
 .sg-landing-main {

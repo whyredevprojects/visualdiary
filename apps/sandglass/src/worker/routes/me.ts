@@ -4,7 +4,7 @@ import type { AppEnv } from "../env";
 import { requireUser } from "../middleware";
 import {
   activeAllowances,
-  ensureSettings,
+  readSettings,
   toAllowanceDto,
   toSettingsDto,
   touchActive,
@@ -13,7 +13,7 @@ import {
 /** The signed-in user, their settings and allowances. Also records "app opened". */
 export const meRoutes = new Hono<AppEnv>().use(requireUser).get("/", async (c) => {
   const { db, user } = c.var;
-  const row = await touchActive(db, await ensureSettings(db, user.id, c.req.raw));
+  const row = await touchActive(db, await readSettings(db, user.id, c.req.raw), c.req.raw);
   const allowanceRows = await activeAllowances(db, user.id);
   return c.json<MeDto>({
     user: { id: user.id, email: user.email, name: user.name },

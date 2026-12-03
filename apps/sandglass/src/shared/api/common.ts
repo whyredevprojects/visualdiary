@@ -10,7 +10,7 @@
  *
  * Endpoints (feature area in brackets; see apps/sandglass/README.md):
  *   GET    /config                    PublicConfigDto (public)        [foundation]
- *   *      /auth/*                    better-auth                     [foundation]
+ *   *      /auth/*                    central accounts (appAuthRoutes) [foundation]
  *   GET    /me                        MeDto                           [foundation]
  *   PATCH  /settings                  SettingsDto ← UpdateSettingsInput [settings_pwa]
  *   POST   /settings/onboarded        SettingsDto                     [settings_pwa]
@@ -47,7 +47,6 @@ export interface ApiErrorBody {
 }
 
 export interface PublicConfigDto {
-  turnstileSiteKey: string | null;
   /** Web Push application server key (base64url); null if push is not configured. */
   vapidPublicKey: string | null;
 }

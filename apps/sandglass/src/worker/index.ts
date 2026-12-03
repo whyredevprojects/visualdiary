@@ -1,4 +1,4 @@
-import { describeError } from "@workspace/accounts/server";
+import { describeError } from "@workspace/accounts/app";
 import { app } from "./app";
 import { runReminders } from "./cron/reminders";
 import type { Env } from "./env";

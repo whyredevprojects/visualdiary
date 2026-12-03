@@ -29,7 +29,7 @@
  * user confirms or changes the end), and the result says so.
  */
 
-import { badRequest, conflict, HttpError, notFound } from "@workspace/accounts/server";
+import { badRequest, conflict, HttpError, notFound } from "@workspace/accounts/app";
 import { addDays, weekStartOf } from "@workspace/dates";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";

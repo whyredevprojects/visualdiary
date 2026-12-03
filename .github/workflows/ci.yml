@@ -143,10 +143,7 @@ jobs:
           # wrangler.jsonc before this first runs (see apps/sandglass/README.md).
           - app: sandglass
             d1: true
-            secrets: >-
-              BETTER_AUTH_SECRET=random32
-              VAPID_PRIVATE_JWK=vapid-jwk
-              RESEND_API_KEY=manual
+            secrets: VAPID_PRIVATE_JWK=vapid-jwk
           # Angular app + room Durable Objects. Sign-in is central (the
           # accounts deploy above); its own D1 (`planning-poker`: teams,
           # invites, team sessions) is migrated here.

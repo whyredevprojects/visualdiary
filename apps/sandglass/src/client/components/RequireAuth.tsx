@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useMe, useUpdateSettings } from "../lib/queries";
+import { LoginRedirect } from "../pages/LoginRedirect";
 import { paths } from "../paths";
 import { LoadError } from "./ui";
 
@@ -15,7 +16,7 @@ export function deviceTimeZone(): string | null {
 
 /**
  * Gate for signed-in routes (lifted from Tidemark). Signed-out visitors go
- * to sign-in with the page as `next`; first-time users (no onboardedAt) go
+ * to the central login page, which brings them back to this page; first-time users (no onboardedAt) go
  * to /welcome. A brand-new account still on the default "UTC" zone quietly
  * gets the device's zone: that is detection at sign-up, not a silent change
  * of a chosen zone (later differences are offered, never applied; see the
@@ -50,7 +51,7 @@ export function RequireAuth() {
       </div>
     );
   }
-  if (!me.data) return <Navigate to={paths.signIn(location.pathname + location.search)} replace />;
+  if (!me.data) return <LoginRedirect next={location.pathname + location.search} />;
   if (me.data.settings.onboardedAt === null && location.pathname !== paths.welcome()) {
     return (
       <Navigate

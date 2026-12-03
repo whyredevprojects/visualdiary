@@ -1,1 +1,1 @@
-export { newId } from "@workspace/accounts/server";
+export { newId } from "@workspace/accounts/app";

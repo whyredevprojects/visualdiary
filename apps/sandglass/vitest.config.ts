@@ -1,5 +1,6 @@
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { FAKE_ACCOUNTS_WORKER_PATH, fakeAccountsWorker } from "@workspace/accounts/testing";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -7,15 +8,17 @@ export default defineConfig({
     cloudflareTest(async () => ({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
+        // The ACCOUNTS binding (wrangler.jsonc) resolves to the fake accounts
+        // service; tests sign in with env.ACCOUNTS.devSignIn (test/helpers.ts).
+        // modulesRoot: workerd won't load a module outside the root, which
+        // otherwise defaults to this directory (the fake is in packages/).
+        workers: [
+          { ...fakeAccountsWorker(), modulesRoot: path.dirname(FAKE_ACCOUNTS_WORKER_PATH) },
+        ],
         bindings: {
           // Pinned so local .dev.vars never leak into test runs. Test-only keys.
-          BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-0123456789",
-          BETTER_AUTH_URL: "https://sandglass.test",
-          ALLOWED_EMAIL_DOMAINS: "",
-          RESEND_API_KEY: "",
-          EMAIL_FROM: "",
-          TURNSTILE_SITE_KEY: "",
-          TURNSTILE_SECRET_KEY: "",
+          APP_ORIGIN: "https://sandglass.test",
+          ACCOUNTS_URL: "https://accounts.test",
           VAPID_PRIVATE_JWK: JSON.stringify({
             kty: "EC",
             crv: "P-256",
@@ -23,11 +26,7 @@ export default defineConfig({
             y: "B5iR7FwopJaZPsfZinMS7RSUeEVB2PKgjSCr1-_pl_A",
             d: "V63zhu326JiILtFtheloiQcsdPjz8po8j4JU3E9eG1A",
           }),
-          // Sandglass's own schema, and the shared identity schema (owned by Sprint Diary).
           TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")),
-          TEST_ACCOUNTS_MIGRATIONS: await readD1Migrations(
-            path.join(import.meta.dirname, "../sprint-diary/migrations"),
-          ),
         },
       },
     })),

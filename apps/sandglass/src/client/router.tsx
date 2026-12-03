@@ -8,6 +8,7 @@ import { RequireAuth } from "./components/RequireAuth";
 import { RouteError } from "./components/RouteError";
 import { Shell } from "./components/Shell";
 import { LandingPage } from "./pages/LandingPage";
+import { ForwardConfirmLink, LoginRedirect } from "./pages/LoginRedirect";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { NowPage } from "./pages/NowPage";
 
@@ -17,20 +18,11 @@ export const router = createBrowserRouter([
     hydrateFallbackElement: <div className="sg-boot" aria-busy="true" />,
     children: [
       { path: "/", element: <LandingPage /> },
-      // Signed-out pages are lazy: a signed-in phone opening Now never loads them.
-      {
-        path: "/sign-in",
-        lazy: async () => ({ Component: (await import("./pages/AuthPages")).SignInPage }),
-      },
-      {
-        path: "/sign-up",
-        lazy: async () => ({ Component: (await import("./pages/AuthPages")).SignUpPage }),
-      },
-      // Emailed sign-in links land here (token in the fragment).
-      {
-        path: "/auth/confirm",
-        lazy: async () => ({ Component: (await import("./pages/AuthPages")).ConfirmLinkPage }),
-      },
+      // Sign-in lives on accounts.deskdrawer.work; these keep old bookmarks working.
+      { path: "/sign-in", element: <LoginRedirect /> },
+      { path: "/sign-up", element: <LoginRedirect mode="signup" /> },
+      // Links emailed before central login (token in the fragment).
+      { path: "/auth/confirm", element: <ForwardConfirmLink /> },
       {
         element: <RequireAuth />,
         children: [

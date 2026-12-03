@@ -4,9 +4,10 @@ _Clock in, see how much day you have to work with, and have your biweekly timesh
 
 A personal attendance log: your hours in hand for the day with the week balance under it,
 a lunch allowance, tags for time away, and a pay-period timesheet in decimal
-hours ready to copy into the official log. Part of the
-[work tools monorepo](../../README.md): you sign in with the same account as
-Sprint Diary and Tidemark.
+hours ready to copy into the official log. Part of Desk Drawer
+([the monorepo](../../README.md)): you sign in once, with your Desk Drawer
+account, on `accounts.deskdrawer.work`, and are signed in to every Desk Drawer
+app in that browser.
 
 - Product spec: [docs/sandglass/concept.md](../../docs/sandglass/concept.md) (section 8 overrides anything earlier)
 - Theme ("Forge"): [docs/sandglass/theming.md](../../docs/sandglass/theming.md)
@@ -17,7 +18,7 @@ Sprint Diary and Tidemark.
 | -------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
 | Domain core    | `src/shared/domain/`                     | Pure TypeScript, shared by Worker and browser; all time arithmetic lives here |
 | API            | `src/worker/app.ts`, `routes/`           | Hono under `/api`; every query is scoped by the signed-in user's id           |
-| Accounts       | `src/worker/auth.ts`                     | `@workspace/accounts` against the shared identity DB (`ACCOUNTS_DB`)          |
+| Accounts       | `src/worker/app.ts`, `middleware.ts`     | `@workspace/accounts/app` over the `ACCOUNTS` service binding                 |
 | Data           | `src/worker/db/schema.ts`, `migrations/` | Sandglass's own D1 database (`DB`)                                            |
 | Day reads      | `src/worker/days.ts`                     | Loads a date range in fixed queries, fills empty dates, maps rows to domain   |
 | Dates, push    | `@workspace/dates`, `@workspace/push`    | Shared with Tidemark (04:00 rollover, IANA zones; VAPID + aes128gcm)          |
@@ -75,9 +76,15 @@ From the repo root run `pnpm install`, then:
 cd apps/sandglass
 cp .dev.vars.example .dev.vars        # fill in the values it describes
 node scripts/generate-vapid-jwk.mjs   # paste as VAPID_PRIVATE_JWK in .dev.vars
-pnpm db:migrate:local                 # Sandglass's DB and the shared identity DB
+pnpm db:migrate:local                 # Sandglass's DB
 pnpm dev                              # http://localhost:5175
 ```
+
+`pnpm dev` runs a fake accounts service beside the app: **Sign in** opens a
+plain form at `/api/auth/dev-login` that signs in by email alone, with no
+email sent. To use the real login pages instead, run the accounts Worker
+(`pnpm --filter accounts dev`, port 5176) and start Sandglass with
+`pnpm dev:suite`; `ACCOUNTS_URL` in `.dev.vars` points at it.
 
 ```bash
 pnpm test        # domain unit tests + API tests in workerd with local D1
@@ -92,30 +99,30 @@ its deploy job is skipped with a notice. One-time setup:
 
 - Create the database: `pnpm exec wrangler d1 create sandglass`, and replace
   the all-zero `database_id` in `wrangler.jsonc` with the id it prints.
-- `ACCOUNTS_DB` points at the shared identity database (`visualdiary`).
+- The `accounts` Worker is deployed first: the `ACCOUNTS` service binding
+  (entrypoint `AccountsService`) must resolve.
 - The custom domain `sandglass.deskdrawer.work` is declared under
   `routes`; the CI token needs **Zone → DNS → Edit** for it.
-- Generated secrets (`BETTER_AUTH_SECRET`, `VAPID_PRIVATE_JWK`) are created by
-  CI on first deploy (`scripts/ensure-secrets.ts` at the repo root).
-- Set `RESEND_API_KEY` by hand (the same key as Sprint Diary):
-  `pnpm exec wrangler secret put RESEND_API_KEY`.
-- Optional: Turnstile. Add the Sandglass hostname to the widget, put its site
-  key in `TURNSTILE_SITE_KEY` and `wrangler secret put TURNSTILE_SECRET_KEY`.
+- The generated secret `VAPID_PRIVATE_JWK` is created by CI on first deploy
+  (`scripts/ensure-secrets.ts` at the repo root).
+- After the cutover, delete the secrets Sandglass no longer uses (CI never
+  removes secrets): `pnpm exec wrangler secret delete BETTER_AUTH_SECRET`,
+  then the same for `RESEND_API_KEY` and `TURNSTILE_SECRET_KEY` if set.
 
 **Rotating `VAPID_PRIVATE_JWK`** invalidates every push subscription; devices
 re-subscribe when the user turns reminders on again.
 
 ## Configuration
 
-| Name                    | Where              | Purpose                                     |
-| ----------------------- | ------------------ | ------------------------------------------- |
-| `BETTER_AUTH_SECRET`    | secret (generated) | Signs Sandglass's session cookies           |
-| `VAPID_PRIVATE_JWK`     | secret (generated) | Web Push signing key (P-256 JWK)            |
-| `RESEND_API_KEY`        | secret (manual)    | Sends sign-in emails (link + code)          |
-| `BETTER_AUTH_URL`       | var                | Public origin                               |
-| `EMAIL_FROM`            | var                | Sender on a Resend-verified domain          |
-| `TURNSTILE_SITE_KEY`    | var                | Bot check on sign-in emails (optional)      |
-| `ALLOWED_EMAIL_DOMAINS` | var                | Restrict sign-up by email domain (optional) |
+| Name                | Where              | Purpose                                 |
+| ------------------- | ------------------ | --------------------------------------- |
+| `VAPID_PRIVATE_JWK` | secret (generated) | Web Push signing key (P-256 JWK)        |
+| `APP_ORIGIN`        | var                | Sandglass's public origin               |
+| `ACCOUNTS_URL`      | var                | The login origin (accounts Worker)      |
+| `ACCOUNTS`          | service binding    | The accounts Worker's `AccountsService` |
+
+Sign-in email, Turnstile, the auth rate limit and `ALLOWED_EMAIL_DOMAINS` are
+the accounts Worker's configuration now (`apps/accounts`).
 
 Icons are [Font Awesome Free](https://fontawesome.com/license/free) (CC BY 4.0),
 self-hosted under `public/icons/fa`.

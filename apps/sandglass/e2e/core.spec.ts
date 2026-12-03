@@ -14,9 +14,8 @@ import {
   everyDayFrom,
   expect,
   getMe,
-  latestEmail,
   newUser,
-  signInDetails,
+  signInThroughUi,
   TIME_ZONE,
   test,
 } from "./helpers";
@@ -41,17 +40,12 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const user = newUser("core");
 
-  /* Sign up from the landing page; the sixth digit of the code signs in. */
+  /* Sign up from the landing page (the login page's sign-up variant; the dev form here). */
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Clock in. The hours are yours." })).toBeVisible();
   await page.getByRole("link", { name: "Start the clock" }).click();
-  await expect(page).toHaveURL(/\/sign-up/);
-  await page.getByLabel("Your name").fill(user.name);
-  await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await expect(page.getByText("We sent a link and a 6-digit code to")).toBeVisible();
-  const { code } = signInDetails(await latestEmail(page.request, user.email));
-  await page.getByLabel("Code").fill(code);
+  await expect(page).toHaveURL(/\/api\/auth\/dev-login\?next=%2F&mode=signup$/);
+  await signInThroughUi(page, user);
 
   /* Onboarding: schedule, pay period, reminders (left off). */
   await expect(page).toHaveURL(/\/welcome$/);
@@ -64,7 +58,7 @@ test("sign up → onboarding → a day of punches → Copy hours in decimals", a
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page).toHaveURL(/\/now$/);
   const me = await getMe(page.request);
-  expect(me.user.email).toBe(user.email);
+  expect(me.user).toMatchObject({ email: user.email, name: user.name });
   expect(me.settings.onboardedAt).not.toBeNull();
 
   // Make today a nine-hour day with a paid lunch whatever the weekday.

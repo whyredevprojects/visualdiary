@@ -1,9 +1,9 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import type { DevSignInOptions, FakeAccountsApi } from "@workspace/accounts/service";
 import { vi } from "vitest";
 import type { ApiErrorBody, SettingsDto } from "../src/shared/api";
 import { app } from "../src/worker/app";
-import { getAuth } from "../src/worker/auth";
 
 declare global {
   namespace Cloudflare {
@@ -37,7 +37,7 @@ let ipCounter = 0;
 
 /** A browser-like client: keeps cookies and sends a same-origin `Origin` header. */
 export class TestClient {
-  private cookies = new Map<string, string>();
+  readonly cookies = new Map<string, string>();
   private readonly ip = `10.1.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;
 
   async request(method: string, path: string, body?: unknown): Promise<Response> {
@@ -88,22 +88,29 @@ export async function signUp(
 ): Promise<TestClient & { email: string }> {
   const client = new TestClient();
   const email = `user${userCounter}-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  await signInWithCode(client, email, name);
+  await signInAs(client, email, name);
   await client.json<SettingsDto>("PATCH", "/api/settings", { timeZone });
   return Object.assign(client, { email });
 }
 
+/** The fake accounts service bound in tests (vitest.config.ts). */
+export const accounts = env.ACCOUNTS as FakeAccountsApi;
+
 /**
- * Signs `client` in as `email` (creating the account if new) with a code
- * issued the way the sign-in email does, without sending anything.
+ * Signs `client` in as `email` (creating the account if new) through the
+ * fake accounts service, as the central login page would, and gives it the
+ * session cookie.
  */
-export async function signInWithCode(
+export async function signInAs(
   client: TestClient,
   email: string,
   name?: string,
-): Promise<void> {
-  const otp = await getAuth(env).api.createVerificationOTP({ body: { email, type: "sign-in" } });
-  await client.json("POST", "/api/auth/sign-in/email-otp", { email, otp, name });
+  options: Omit<DevSignInOptions, "name"> = {},
+): Promise<{ id: string; email: string; name: string }> {
+  const session = await accounts.devSignIn(email, { ...options, ...(name ? { name } : {}) });
+  const eq = session.cookie.indexOf("=");
+  client.cookies.set(session.cookie.slice(0, eq), session.cookie.slice(eq + 1));
+  return session.user;
 }
 
 /** Freezes `Date` (only) at an instant; timers keep running. */
@@ -116,8 +123,9 @@ export function resetNow(): void {
   vi.useRealTimers();
 }
 
-/** The signed-in user's id, from better-auth's session endpoint. */
+/** The signed-in user's id, from the app's session endpoint. */
 export async function userIdOf(client: TestClient): Promise<string> {
-  const session = await client.json<{ user: { id: string } }>("GET", "/api/auth/get-session");
+  const session = await client.json<{ user: { id: string } | null }>("GET", "/api/auth/session");
+  if (!session.user) throw new Error("Not signed in");
   return session.user.id;
 }

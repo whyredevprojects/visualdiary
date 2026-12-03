@@ -6,7 +6,7 @@
  * stored per period is "submitted on" (pay_period_submissions).
  */
 
-import { HttpError } from "@workspace/accounts/server";
+import { HttpError } from "@workspace/accounts/app";
 import { and, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import type { WorkDayDto } from "../../shared/api";

@@ -1,9 +1,9 @@
 /**
  * Sandglass's own D1 database (binding DB): the full model of concept §2.
  *
- * Users live in the shared identity database (ACCOUNTS_DB), so `user_id`
- * columns reference it by value only: no foreign key is possible across
- * databases. Every table carries user_id, is indexed by it, and every
+ * Users live in the central accounts service (the ACCOUNTS binding), so
+ * `user_id` columns reference them by value only: no foreign key is possible
+ * across databases. Every table carries user_id, is indexed by it, and every
  * query is scoped by it, so other users' rows are unreachable by
  * construction. Foreign keys inside this database are real.
  *

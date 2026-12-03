@@ -1,14 +1,13 @@
 /**
  * Shared fixtures and helpers for the end-to-end suite.
  *
- * - `test` gives every test its own client IP (CF-Connecting-IP), so the
- *   per-IP auth rate limiter (20 sign-in requests a minute, enforced by the
- *   local runtime too) never trips across a whole run.
- * - Users are created through the real auth API with `page.request`, which
- *   shares the browser context's cookies: after `createUser(page)` the page
- *   is signed in. Sign-in is passwordless, so the helpers ask for a sign-in
- *   email and read its code (or link) from the dev server's in-memory
- *   mailbox (DEV_MAILBOX=1 in .dev.vars.e2e).
+ * - `test` gives every test its own client IP (CF-Connecting-IP).
+ * - Sign-in belongs to the central accounts service. The e2e dev server
+ *   runs the fake one beside the app (vite.config.ts), so "Sign in" leads to
+ *   the app's own /api/auth/dev-login form, which signs in by email alone.
+ *   Users are created through that form with `page.request`, which shares
+ *   the browser context's cookies: after `createUser(page)` the page is
+ *   signed in. The real login pages have their own suite (apps/accounts/e2e).
  */
 
 import {
@@ -110,82 +109,23 @@ export async function api<T>(
   return ok<T>(res, `${method} ${path}`);
 }
 
-/** An email as the dev mailbox returns it (the sign-in email has a link and a code). */
-export interface SentEmail {
-  to: string;
-  subject: string;
-  text: string;
-  html: string;
-}
-
 /**
- * The newest email sent to `to` (and different from `previous`, when given),
- * from the dev server's in-memory mailbox (DEV_MAILBOX=1 in .dev.vars.e2e).
- * Emails are sent after the response, so this polls briefly.
- */
-export async function latestEmail(
-  request: APIRequestContext,
-  to: string,
-  previous?: SentEmail,
-): Promise<SentEmail> {
-  let email: SentEmail | undefined;
-  await expect
-    .poll(
-      async () => {
-        const res = await request.get(`/api/auth/dev-mailbox?to=${encodeURIComponent(to)}`);
-        if (!res.ok()) return false;
-        email = (await res.json()) as SentEmail;
-        return email.text !== previous?.text;
-      },
-      { message: `an email to ${to}` },
-    )
-    .toBe(true);
-  if (!email) throw new Error(`No email to ${to}`);
-  return email;
-}
-
-/** The sign-in link and code in a sign-in email. */
-export function signInDetails(email: SentEmail): { link: string; code: string } {
-  const link = /Link: (\S+)/.exec(email.text)?.[1];
-  const code = /Code: (\d{6})/.exec(email.text)?.[1];
-  if (!link || !code) throw new Error(`Not a sign-in email: ${email.text}`);
-  return { link, code };
-}
-
-/** Asks for a sign-in email, as the sign-in and sign-up pages do. */
-export async function requestSignInEmail(
-  request: APIRequestContext,
-  user: Pick<TestUser, "email"> & { name?: string },
-): Promise<SentEmail> {
-  // Read the mailbox first, so a stale email from earlier isn't mistaken for this one.
-  const before = await request.get(`/api/auth/dev-mailbox?to=${encodeURIComponent(user.email)}`);
-  const previous = before.ok() ? ((await before.json()) as SentEmail) : undefined;
-  await ok(
-    await request.post("/api/auth/sign-in/magic-link", {
-      headers: originHeaders(),
-      data: { email: user.email, name: user.name, callbackURL: "/now" },
-    }),
-    "request sign-in email",
-  );
-  return latestEmail(request, user.email, previous);
-}
-
-/**
- * Signs `request`'s cookie jar in by emailed code, creating the account
- * (named `user.name`) the first time.
+ * Signs `request`'s cookie jar in through the dev sign-in form (the fake
+ * accounts service), creating the account (named `user.name`) the first
+ * time.
  */
 export async function signIn(
   request: APIRequestContext,
   user: Pick<TestUser, "email"> & { name?: string },
 ): Promise<void> {
-  const { code } = signInDetails(await requestSignInEmail(request, user));
-  await ok(
-    await request.post("/api/auth/sign-in/email-otp", {
-      headers: originHeaders(),
-      data: { email: user.email, otp: code, name: user.name },
-    }),
-    "sign in with code",
-  );
+  const res = await request.post("/api/auth/dev-login", {
+    headers: originHeaders(),
+    form: { email: user.email, name: user.name ?? "", next: "/" },
+    maxRedirects: 0,
+  });
+  if (res.status() !== 303) {
+    throw new Error(`dev sign-in failed: ${res.status()} ${await res.text()}`);
+  }
 }
 
 export interface SetupOptions {
@@ -220,24 +160,13 @@ export const getMe = (request: APIRequestContext) => api<MeDto>(request, "GET", 
 export const getDay = (request: APIRequestContext, date: string) =>
   api<WorkDayDto>(request, "GET", `/days/${date}`);
 
-export async function requestCodeThroughUi(
+/** On the dev sign-in form (where "Sign in" leads locally): signs in as `user`. */
+export async function signInThroughUi(
   page: Page,
-  user: Pick<TestUser, "email">,
-): Promise<SentEmail> {
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  const before = await page.request.get(
-    `/api/auth/dev-mailbox?to=${encodeURIComponent(user.email)}`,
-  );
-  const previous = before.ok() ? ((await before.json()) as SentEmail) : undefined;
+  user: Pick<TestUser, "email"> & { name?: string },
+): Promise<void> {
+  await expect(page.getByRole("heading", { name: "Dev sign-in" })).toBeVisible();
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await expect(page.getByText("We sent a link and a 6-digit code to")).toBeVisible();
-  return latestEmail(page.request, user.email, previous);
-}
-
-/** Signs in on the sign-in page by typing the emailed code. */
-export async function signInThroughUi(page: Page, user: Pick<TestUser, "email">): Promise<void> {
-  const email = await requestCodeThroughUi(page, user);
-  // Six digits sign in without pressing the button.
-  await page.getByLabel("Code").fill(signInDetails(email).code);
+  if (user.name) await page.getByLabel(/^Name/).fill(user.name);
+  await page.getByRole("button", { name: "Sign in" }).click();
 }

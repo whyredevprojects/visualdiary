@@ -7,7 +7,7 @@
  * computed with computeRecord; src/shared/stats adds them up.
  */
 
-import { badRequest } from "@workspace/accounts/server";
+import { badRequest } from "@workspace/accounts/app";
 import { Hono } from "hono";
 import type { StatsDto } from "../../shared/api/stats";
 import { type Instant, type LocalDate, workDateOf } from "../../shared/domain";

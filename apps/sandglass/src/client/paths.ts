@@ -3,18 +3,20 @@
  * never with string literals, so routes can move in one place.
  */
 
+import { loginPath } from "@workspace/accounts/client/core";
 import { type NowAction, nowUrl } from "../shared/now/actions";
 
 /** Actions a deep link (manifest shortcut, notification) can ask the Now screen to perform. */
 export type { NowAction } from "../shared/now/actions";
 
-const withNext = (path: string, next?: string) =>
-  next && next !== "/" ? `${path}?next=${encodeURIComponent(next)}` : path;
-
 export const paths = {
   landing: () => "/",
-  signIn: (next?: string) => withNext("/sign-in", next),
-  signUp: (next?: string) => withNext("/sign-up", next),
+  /**
+   * The central login page (via this app's /api/auth/login), coming back to
+   * `next`. A server URL: use it as a plain href, never a router `Link`.
+   */
+  signIn: (next?: string) => loginPath(next ?? "/"),
+  signUp: (next?: string) => loginPath(next ?? "/", { mode: "signup" }),
   /** Onboarding: schedule, pay period, reminders (settings_pwa). */
   welcome: () => "/welcome",
   /** Home: the countdown. `action` performs a punch on arrival (shortcuts). */

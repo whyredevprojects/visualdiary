@@ -28,6 +28,10 @@ export function devLoginPage({ next, signup, error }: DevLoginPageOptions): stri
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<!-- Apps send Referrer-Policy: no-referrer (Hono's secureHeaders), under
+     which browsers post this form with Origin: null and sameOriginOnly
+     refuses it. The document's own policy overrides the header. -->
+<meta name="referrer" content="same-origin">
 <title>Dev sign-in</title>
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; color: #1f1b16; background: #f6f1e7; }

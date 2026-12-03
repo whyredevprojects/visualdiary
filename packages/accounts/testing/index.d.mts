@@ -13,6 +13,11 @@ export type FakeAccountsWorkerOptions = {
 
 export declare function fakeAccountsWorker(): FakeAccountsWorkerOptions;
 
+export declare function fakeAccountsAuxiliaryWorker(): {
+  configPath: string;
+  config: { name: "accounts" };
+};
+
 export declare const ACCOUNTS_SERVICE_BINDING: {
   ACCOUNTS: { name: "accounts"; entrypoint: "AccountsService" };
 };

@@ -288,6 +288,9 @@ describe("/api/auth/dev-login", () => {
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
     const html = await res.text();
     expect(html).toContain('<form method="post">');
+    // So browsers send a real Origin despite the app's no-referrer header
+    // (checked in Chromium: Origin is "null" without it).
+    expect(html).toContain('<meta name="referrer" content="same-origin">');
     expect(html).toContain('value="/x?a=%22%3E%3Cb%3E"');
     expect(html).not.toContain("<b>");
   });

@@ -26,8 +26,9 @@ README describes the per-app sign-in that still runs until then.
 - `@workspace/accounts/testing`: the fake accounts service
   (`testing/fake-accounts-worker.mjs`, in-memory) and its wiring:
   `fakeAccountsWorker()` for `cloudflareTest({ miniflare: { workers } })`,
-  `FAKE_ACCOUNTS_WRANGLER_CONFIG` for Vite's `auxiliaryWorkers` or a second
-  `wrangler dev -c`. With the fake bound, `/api/auth/login` goes to the app's
+  `fakeAccountsAuxiliaryWorker()` for Vite's `auxiliaryWorkers` (name pinned
+  to "accounts", also under CLOUDFLARE_ENV), `FAKE_ACCOUNTS_WRANGLER_CONFIG`
+  for a second `wrangler dev -c`. With the fake bound, `/api/auth/login` goes to the app's
   own `/api/auth/dev-login` form.
 
 - `@workspace/accounts/server`: `createAccountsAuth(env, { db, branding })`

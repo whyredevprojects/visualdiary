@@ -30,6 +30,16 @@ export function fakeAccountsWorker() {
   };
 }
 
+/**
+ * The fake as a Vite auxiliary Worker, for `cloudflare({ auxiliaryWorkers:
+ * [fakeAccountsAuxiliaryWorker()] })`. The name is pinned: under
+ * CLOUDFLARE_ENV=e2e the plugin would otherwise call it "accounts-e2e", and
+ * the app's ACCOUNTS binding (service "accounts") wouldn't resolve.
+ */
+export function fakeAccountsAuxiliaryWorker() {
+  return { configPath: FAKE_ACCOUNTS_WRANGLER_CONFIG, config: { name: "accounts" } };
+}
+
 /** The binding to add to `miniflare.serviceBindings` when there is no wrangler `services` entry. */
 export const ACCOUNTS_SERVICE_BINDING = {
   ACCOUNTS: { name: "accounts", entrypoint: "AccountsService" },

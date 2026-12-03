@@ -279,9 +279,13 @@ export function punchToastText(
   }
 }
 
+/** How close to the end of the day Done still counts as finishing, not leaving early. */
+export const END_GRACE_MS = 5 * 60_000;
+
 /**
- * Done with time still in hand, at or after the scheduled end (expected
- * start + target): the day ran its length, so there is no "Leaving early?"
+ * Done with time still in hand, within END_GRACE_MS of the end: of the
+ * scheduled end (expected start + target) or of the glass itself (at most
+ * that much left). The day ran its length, so there is no "Leaving early?"
  * to ask. Never true on a day off or a day with nothing left.
  */
 export function isAfterHours(
@@ -290,7 +294,7 @@ export function isAfterHours(
   targetMs: number,
   shortMs: number,
 ): boolean {
-  return targetMs > 0 && shortMs > 0 && at >= endAt;
+  return targetMs > 0 && shortMs > 0 && (at >= endAt - END_GRACE_MS || shortMs <= END_GRACE_MS);
 }
 
 /** Encouragement by how short the day fell: share of the target left, at most. */

@@ -29,6 +29,13 @@
       "when": 1796265795378,
       "tag": "0003_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796268869852,
+      "tag": "0004_google_accounts",
+      "breakpoints": true
     }
   ]
 }

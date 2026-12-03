@@ -108,3 +108,27 @@ describe("0003_passkeys", () => {
     expect(await count("select count(*) as n from passkeys where user_id = ?", uid)).toBe(0);
   });
 });
+
+describe("0004_google_accounts", () => {
+  it("keeps one provider identity on one user, and stores the provider's address", async () => {
+    const now = Date.now();
+    const uid = (p: string) => `${p}-${crypto.randomUUID()}`;
+    const [first, second] = [uid("g1"), uid("g2")];
+    const sub = `sub-${crypto.randomUUID()}`;
+    const user = (id: string) =>
+      env.DB.prepare(
+        "insert into users (id, name, email, email_verified, created_at, updated_at) values (?, 'U', ?, 1, ?, ?)",
+      ).bind(id, `${id}@example.com`, now, now);
+    const link = (userId: string) =>
+      env.DB.prepare(
+        "insert into accounts (id, account_id, provider_id, user_id, email, created_at, updated_at) values (?, ?, 'google', ?, 'ada@gmail.com', ?, ?)",
+      ).bind(uid("acc"), sub, userId, now, now);
+    await env.DB.batch([user(first), user(second), link(first)]);
+    await expect(link(second).run()).rejects.toThrow(/UNIQUE/);
+    expect(
+      await env.DB.prepare("select email from accounts where account_id = ?")
+        .bind(sub)
+        .first<{ email: string }>(),
+    ).toEqual({ email: "ada@gmail.com" });
+  });
+});

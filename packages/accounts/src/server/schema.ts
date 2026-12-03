@@ -11,7 +11,7 @@
  * foreign key across databases.
  */
 
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /** better-auth reads and writes these timestamps as Date objects. */
 const authTimestamp = (name: string) => integer(name, { mode: "timestamp_ms" }).notNull();
@@ -45,12 +45,17 @@ export const sessions = sqliteTable(
 );
 
 /**
- * One row per linked sign-in provider (e.g. a future Google or GitHub link).
- * Sign-in by emailed link or code needs no row here. `password` is
- * vestigial: sign-in is passwordless and migration 0002_passwordless
- * removed the old password rows, but the column stays because
- * better-auth's adapter expects it (dropping it would mean rebuilding the
- * table in SQLite).
+ * One row per linked sign-in provider (Google, M6). Sign-in by emailed link
+ * or code needs no row here. `password` is vestigial: sign-in is
+ * passwordless and migration 0002_passwordless removed the old password
+ * rows, but the column stays because better-auth's adapter expects it
+ * (dropping it would mean rebuilding the table in SQLite). The token
+ * columns stay empty: nothing calls Google's APIs, so the accounts Worker
+ * blanks them before every write (src/server/google.ts).
+ *
+ * `email` is ours (migration 0004_google_accounts): the address the
+ * provider reported at the last sign-in or link, shown on the account
+ * page. Never used to find or sign in a user.
  */
 export const accounts = sqliteTable(
   "accounts",
@@ -68,10 +73,15 @@ export const accounts = sqliteTable(
     refreshTokenExpiresAt: integer("refresh_token_expires_at", { mode: "timestamp_ms" }),
     scope: text("scope"),
     password: text("password"),
+    email: text("email"),
     createdAt: authTimestamp("created_at"),
     updatedAt: authTimestamp("updated_at"),
   },
-  (t) => [index("accounts_user_idx").on(t.userId)],
+  (t) => [
+    index("accounts_user_idx").on(t.userId),
+    // One provider identity belongs to one user, even under concurrent links.
+    uniqueIndex("accounts_provider_account_unique").on(t.providerId, t.accountId),
+  ],
 );
 
 /** Short-lived values: sign-in link tokens and codes (hashed), OAuth state. */

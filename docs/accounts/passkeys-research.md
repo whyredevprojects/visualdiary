@@ -19,13 +19,13 @@ same security release fixes an email-OTP bug that affects this repo today.
 
 ### Package and versions
 
-| Thing | Fact | Source |
-| --- | --- | --- |
-| Package | `@better-auth/passkey` (server: `@better-auth/passkey`, client: `@better-auth/passkey/client`). Not part of `better-auth/plugins` any more. | [docs][ba-passkey], package README |
-| Versioning | Released in lockstep with `better-auth`; peer-depends on `better-auth ^<same version>`, `@better-auth/core`, a pinned `better-call` and `@better-fetch/fetch 1.3.3`. Upgrade the whole set together. | `npm view @better-auth/passkey@1.7.15 peerDependencies`; [Vercel bulletin][bulletin] |
-| Version matching ours | `1.7.15` exists, but see the advisory below. | npm |
-| Current 1.7.x | `1.7.29` (`latest` tag, 2026-11-28); `better-auth@1.7.29` pins `better-call 1.4.6`, so the lockfile's `better-call 1.4.4` moves too. | npm |
-| WebAuthn library | `@simplewebauthn/server ^13.3.2` (resolves to 13.3.3) and `@simplewebauthn/browser ^13.3.0`. SimpleWebAuthn 14.x exists but the plugin is on 13. | npm |
+| Thing                 | Fact                                                                                                                                                                                                 | Source                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Package               | `@better-auth/passkey` (server: `@better-auth/passkey`, client: `@better-auth/passkey/client`). Not part of `better-auth/plugins` any more.                                                          | [docs][ba-passkey], package README                                                   |
+| Versioning            | Released in lockstep with `better-auth`; peer-depends on `better-auth ^<same version>`, `@better-auth/core`, a pinned `better-call` and `@better-fetch/fetch 1.3.3`. Upgrade the whole set together. | `npm view @better-auth/passkey@1.7.15 peerDependencies`; [Vercel bulletin][bulletin] |
+| Version matching ours | `1.7.15` exists, but see the advisory below.                                                                                                                                                         | npm                                                                                  |
+| Current 1.7.x         | `1.7.29` (`latest` tag, 2026-11-28); `better-auth@1.7.29` pins `better-call 1.4.6`, so the lockfile's `better-call 1.4.4` moves too.                                                                 | npm                                                                                  |
+| WebAuthn library      | `@simplewebauthn/server ^13.3.2` (resolves to 13.3.3) and `@simplewebauthn/browser ^13.3.0`. SimpleWebAuthn 14.x exists but the plugin is on 13.                                                     | npm                                                                                  |
 
 ### Advisory: do not ship passkeys on 1.7.15
 
@@ -63,12 +63,12 @@ comments in `auth.ts`).
 import { passkey } from "@better-auth/passkey";
 
 passkey({
-  rpID: "deskdrawer.work",          // default: hostname of baseURL (!)
-  rpName: "Deskdrawer",             // default: appName
+  rpID: "deskdrawer.work", // default: hostname of baseURL (!)
+  rpName: "Deskdrawer", // default: appName
   origin: ["https://deskdrawer.work"], // string | string[]; no trailing slash
   authenticatorSelection: { residentKey: "required", userVerification: "required" },
   registration: {
-    requireSession: true,           // default; enrol only while signed in
+    requireSession: true, // default; enrol only while signed in
     afterVerification: async ({ ctx, verification, user }) => ({ name }), // label / audit
     extensions: { credProps: true },
   },
@@ -81,15 +81,15 @@ passkey({
 
 Endpoints it adds (all under `/api/auth`):
 
-| Method + path | Auth | What it does |
-| --- | --- | --- |
-| `GET /passkey/generate-register-options` | fresh session (`freshSessionMiddleware`) | Options for `navigator.credentials.create`; `excludeCredentials` = the user's existing passkeys; `attestationType: "none"`; random 32-char WebAuthn user handle per registration. |
-| `POST /passkey/verify-registration` | fresh session | Verifies and inserts a `passkey` row. Body `{ response, name?, createSession? }`. |
-| `GET /passkey/generate-authenticate-options` | none | Options for `navigator.credentials.get`. With no session, `allowCredentials` is empty (discoverable / usernameless). |
-| `POST /passkey/verify-authentication` | none | Looks the credential up by id, verifies, updates `counter`, creates a session, sets the cookie, **returns `{ session, user }` in the JSON body (session includes `token`)**. |
-| `GET /passkey/list-user-passkeys` | session | The user's rows (includes `aaguid`, `backedUp`, `deviceType`, `createdAt`). |
-| `POST /passkey/update-passkey` | session + ownership | Rename. |
-| `POST /passkey/delete-passkey` | session + ownership | Delete. No freshness check. |
+| Method + path                                | Auth                                     | What it does                                                                                                                                                                      |
+| -------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /passkey/generate-register-options`     | fresh session (`freshSessionMiddleware`) | Options for `navigator.credentials.create`; `excludeCredentials` = the user's existing passkeys; `attestationType: "none"`; random 32-char WebAuthn user handle per registration. |
+| `POST /passkey/verify-registration`          | fresh session                            | Verifies and inserts a `passkey` row. Body `{ response, name?, createSession? }`.                                                                                                 |
+| `GET /passkey/generate-authenticate-options` | none                                     | Options for `navigator.credentials.get`. With no session, `allowCredentials` is empty (discoverable / usernameless).                                                              |
+| `POST /passkey/verify-authentication`        | none                                     | Looks the credential up by id, verifies, updates `counter`, creates a session, sets the cookie, **returns `{ session, user }` in the JSON body (session includes `token`)**.      |
+| `GET /passkey/list-user-passkeys`            | session                                  | The user's rows (includes `aaguid`, `backedUp`, `deviceType`, `createdAt`).                                                                                                       |
+| `POST /passkey/update-passkey`               | session + ownership                      | Rename.                                                                                                                                                                           |
+| `POST /passkey/delete-passkey`               | session + ownership                      | Delete. No freshness check.                                                                                                                                                       |
 
 Challenge handling: each `generate-*` call writes a `verifications` row whose
 identifier is a random 32-char token, valid 300 s, and sets that token in a
@@ -123,19 +123,19 @@ Client (`passkeyClient()` from `@better-auth/passkey/client`):
 
 The plugin's schema (identical in 1.7.15 and 1.7.29):
 
-| better-auth field | type | required | notes |
-| --- | --- | --- | --- |
-| `id` | string | yes | |
-| `name` | string | no | user label |
-| `publicKey` | string | yes | base64 COSE public key |
-| `userId` | string → `user.id` | yes | indexed |
-| `credentialID` | string | yes | indexed; looked up on every sign-in. Note the capital `ID`. |
-| `counter` | number | yes | |
-| `deviceType` | string | yes | `singleDevice` / `multiDevice` |
-| `backedUp` | boolean | yes | synced passkey |
-| `transports` | string | no | comma-joined |
-| `createdAt` | date | no (always set) | |
-| `aaguid` | string | no | authenticator model; all zeros on Apple with attestation none |
+| better-auth field | type               | required        | notes                                                         |
+| ----------------- | ------------------ | --------------- | ------------------------------------------------------------- |
+| `id`              | string             | yes             |                                                               |
+| `name`            | string             | no              | user label                                                    |
+| `publicKey`       | string             | yes             | base64 COSE public key                                        |
+| `userId`          | string → `user.id` | yes             | indexed                                                       |
+| `credentialID`    | string             | yes             | indexed; looked up on every sign-in. Note the capital `ID`.   |
+| `counter`         | number             | yes             |                                                               |
+| `deviceType`      | string             | yes             | `singleDevice` / `multiDevice`                                |
+| `backedUp`        | boolean            | yes             | synced passkey                                                |
+| `transports`      | string             | no              | comma-joined                                                  |
+| `createdAt`       | date               | no (always set) |                                                               |
+| `aaguid`          | string             | no              | authenticator model; all zeros on Apple with attestation none |
 
 There is no `lastUsedAt`, and the WebAuthn user handle is not stored (more on
 that in section 3).
@@ -207,14 +207,14 @@ better-auth) so the sign-in page's first paint doesn't wait for it.
   `.dev.vars`/`.dev.vars.e2e`) with a startup check that `BETTER_AUTH_URL`'s
   host equals it or ends with `.${rpID}`.
 - Consequence of a parent RP ID: any page on any `*.deskdrawer.work` host can
-  *ask* the browser for assertions for our passkeys. The server's exact origin
+  _ask_ the browser for assertions for our passkeys. The server's exact origin
   list stops those assertions being accepted, but this rules out ever serving
   untrusted or user-supplied content from a `deskdrawer.work` subdomain.
 
 ### Related Origin Requests: not needed
 
 ROR (`/.well-known/webauthn` listing allowed origins) exists for one RP ID used
-across *different* registrable domains (eTLD+1s); web.dev says to "use Related
+across _different_ registrable domains (eTLD+1s); web.dev says to "use Related
 Origin Requests (ROR) for services spanning multiple eTLDs+1"
 ([RP ID deep dive][rpid], [ROR][ror]). The ROR article itself doesn't say
 "subdomains don't need it" in so many words, but subdomains of the RP ID are
@@ -283,7 +283,7 @@ for these products. Don't market it as "more secure".
    seconds old, so it's fresh. Remember "Not now" per browser (localStorage) and
    per account (e.g. don't re-ask for 30 days).
    Chrome's automatic "conditional create" upgrade doesn't help here: it's
-   allowed only right after a *password* sign-in ([Chrome][cond-create]).
+   allowed only right after a _password_ sign-in ([Chrome][cond-create]).
 2. **Account page → "Passkeys" section** in each product's account/settings
    page (or the central accounts page): list, **Add a passkey**, rename,
    delete. If the session is older than `freshAge`, `generate-register-options`
@@ -359,13 +359,13 @@ manager (or call the Signal API on delete where supported).
 
 ### Browser support (Dec 2026)
 
-| Capability | Support |
-| --- | --- |
-| WebAuthn + passkeys | All current browsers. |
+| Capability                                                | Support                                                                                                                                                                                                    |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WebAuthn + passkeys                                       | All current browsers.                                                                                                                                                                                      |
 | Conditional mediation (`isConditionalMediationAvailable`) | Chrome/Edge 108+, Safari 16+ (iOS 16+), Firefox 119+ (Firefox Android 161), Samsung Internet 21+; ~95.8 % global usage ([caniuse][ciu-cond]). Firefox behaviour still varies by OS; always feature-detect. |
-| Signal API | Chrome/Edge 132+, Safari 26, not Firefox ([Chrome][signal], [caniuse][ciu-signal]). |
-| Related Origin Requests | Chrome, Safari; not Firefox ([web.dev][ror]). Not needed. |
-| Conditional create | Chrome desktop/Android, Safari; password sign-ins only ([Chrome][cond-create]). Not applicable. |
+| Signal API                                                | Chrome/Edge 132+, Safari 26, not Firefox ([Chrome][signal], [caniuse][ciu-signal]).                                                                                                                        |
+| Related Origin Requests                                   | Chrome, Safari; not Firefox ([web.dev][ror]). Not needed.                                                                                                                                                  |
+| Conditional create                                        | Chrome desktop/Android, Safari; password sign-ins only ([Chrome][cond-create]). Not applicable.                                                                                                            |
 
 Support also depends on the passkey provider, not just the browser.
 

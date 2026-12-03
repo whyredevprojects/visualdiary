@@ -41,17 +41,17 @@ Three things follow from the metaphor, and they shape every page:
 
 ### Routes
 
-| Path                | Who            | What                                                                 |
-| ------------------- | -------------- | -------------------------------------------------------------------- |
-| `/`                 | everyone       | Home. Signed-out: pitch + tray. Signed-in: your drawer.              |
-| `/sign-in`          | signed-out     | Central sign-in. Also the "check your inbox" state (same URL).       |
-| `/auth/confirm`     | anyone         | Where the emailed link lands. One **Sign in** button.                |
-| `/continue`         | signed-in      | Handoff interstitial: "Returning you to {tool}…". Usually < 1 s.     |
-| `/account`          | signed-in      | Profile, sign-in methods, passkeys, sessions, appearance.            |
-| `/signed-out`       | anyone         | Confirmation after sign-out (one tool, or everywhere).               |
-| `/about`            | everyone       | What this is, who makes it, how the account works.                   |
-| `/privacy`          | everyone       | Privacy notice. Plain prose.                                         |
-| anything else       | everyone       | 404: "Nothing in this compartment."                                  |
+| Path            | Who        | What                                                             |
+| --------------- | ---------- | ---------------------------------------------------------------- |
+| `/`             | everyone   | Home. Signed-out: pitch + tray. Signed-in: your drawer.          |
+| `/sign-in`      | signed-out | Central sign-in. Also the "check your inbox" state (same URL).   |
+| `/auth/confirm` | anyone     | Where the emailed link lands. One **Sign in** button.            |
+| `/continue`     | signed-in  | Handoff interstitial: "Returning you to {tool}…". Usually < 1 s. |
+| `/account`      | signed-in  | Profile, sign-in methods, passkeys, sessions, appearance.        |
+| `/signed-out`   | anyone     | Confirmation after sign-out (one tool, or everywhere).           |
+| `/about`        | everyone   | What this is, who makes it, how the account works.               |
+| `/privacy`      | everyone   | Privacy notice. Plain prose.                                     |
+| anything else   | everyone   | 404: "Nothing in this compartment."                              |
 
 A signed-in user opening `/sign-in` with no return target is sent to `/`. With a valid return target they go straight to `/continue`.
 
@@ -98,7 +98,7 @@ Both are single-column prose pages (max 62ch) using the long-form type style.
 
 Assumptions, to be confirmed by the architecture work:
 
-- Tools send the browser to the apex with *something* identifying the tool and where to return. The page never renders a tool name, colour or URL taken from the request. It looks the tool up in a fixed **tool registry** (section 5.1) and shows registry values only. An unknown or malformed return target is treated as "no return target": the page reads "Sign in to Desk Drawer" and lands on `/` afterwards.
+- Tools send the browser to the apex with _something_ identifying the tool and where to return. The page never renders a tool name, colour or URL taken from the request. It looks the tool up in a fixed **tool registry** (section 5.1) and shows registry values only. An unknown or malformed return target is treated as "no return target": the page reads "Sign in to Desk Drawer" and lands on `/` afterwards.
 - Today's mechanics stay as they are in `packages/accounts`: one email with a link and a 6-digit code, 15 minutes, one use each, confirm page with a button so scanners can't burn the link, anti-enumeration (same answer whether or not the address has an account), Turnstile on the send request.
 - Sign-in and sign-up are the same form. There is no separate "Create account" page. A name is asked for after first sign-in, on the handoff page, only if the account has none (optional, skippable).
 - Google and passkeys are behind two flags (`google`, `passkeys`). With a flag off, the button is not rendered and the layout closes up. Nothing says "coming soon".
@@ -138,13 +138,13 @@ Behaviour:
 
 Errors in this state (inline, under the code input, `role="alert"`):
 
-| Situation                          | Copy                                                                                         |
-| ---------------------------------- | -------------------------------------------------------------------------------------------- |
-| Wrong code                         | "That code didn't match. Check the newest email and try again."                              |
-| Too many wrong guesses (5)         | "That code is used up. Send a new one, or use the link in the email."                        |
-| Code expired                       | "That code has expired. Send a new one."                                                     |
-| Hourly code lockout for address    | "Codes are paused for this address for a while. The link in the email still works."          |
-| Rate-limited by network            | "Too many attempts from your network. Wait a minute and try again."                          |
+| Situation                       | Copy                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| Wrong code                      | "That code didn't match. Check the newest email and try again."                     |
+| Too many wrong guesses (5)      | "That code is used up. Send a new one, or use the link in the email."               |
+| Code expired                    | "That code has expired. Send a new one."                                            |
+| Hourly code lockout for address | "Codes are paused for this address for a while. The link in the email still works." |
+| Rate-limited by network         | "Too many attempts from your network. Wait a minute and try again."                 |
 
 ### 3.3 Confirm-link page (`/auth/confirm`)
 
@@ -175,21 +175,21 @@ Shown after any successful sign-in with a return target, and when an already-sig
 
 ### 3.5 Signed-out and error states
 
-| State                                   | Page / place          | Title                          | Body and actions                                                                                                           |
-| --------------------------------------- | --------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Signed out (this device)                | `/signed-out`         | "You're signed out"            | "You're signed out of Desk Drawer and its tools on this device." `Sign in again` · `Home`                                   |
-| Signed out everywhere                   | `/signed-out`         | "Signed out everywhere"        | "Every session on every device has ended. It can take a moment for open tabs to notice." `Sign in again`                    |
-| Session expired while on `/account`     | redirect to `/sign-in`| "Sign in"                      | Notice strip above the card: "Your session ended. Sign in to carry on."                                                    |
-| Arrived from a tool with a bad target   | `/sign-in`            | "Sign in to Desk Drawer"       | No tool chip, no warning. After sign-in → `/`.                                                                             |
-| Google sign-in cancelled                | `/sign-in`            | —                              | Inline under the Google button: "Google sign-in was cancelled."                                                            |
-| Google account email not allowed        | `/sign-in`            | —                              | Notice strip (danger tone): "That Google account's address can't sign in here."                                            |
-| Google email matches an existing account| —                     | —                              | Signs in to that account and links Google to it (Google verifies the address). No extra screen.                            |
-| Email couldn't be sent                  | `/sign-in`            | —                              | Inline under the field: "Couldn't send the email. Try again."                                                              |
-| Turnstile failed                        | `/sign-in`            | —                              | "We couldn't check that you're human. Reload and try again."                                                               |
-| Offline                                 | any form              | —                              | Buttons stay enabled; on submit: "You're offline. Reconnect and try again."                                                |
-| Cookies blocked                         | `/sign-in`            | —                              | Notice strip: "Sign-in needs cookies. Allow them for deskdrawer.work and reload."                                          |
-| 404                                     | any                   | "Nothing in this compartment"  | `Back to the drawer`                                                                                                       |
-| 5xx                                     | any                   | "Something jammed"             | "That's on us. Try again in a moment." `Reload`                                                                            |
+| State                                    | Page / place           | Title                         | Body and actions                                                                                         |
+| ---------------------------------------- | ---------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Signed out (this device)                 | `/signed-out`          | "You're signed out"           | "You're signed out of Desk Drawer and its tools on this device." `Sign in again` · `Home`                |
+| Signed out everywhere                    | `/signed-out`          | "Signed out everywhere"       | "Every session on every device has ended. It can take a moment for open tabs to notice." `Sign in again` |
+| Session expired while on `/account`      | redirect to `/sign-in` | "Sign in"                     | Notice strip above the card: "Your session ended. Sign in to carry on."                                  |
+| Arrived from a tool with a bad target    | `/sign-in`             | "Sign in to Desk Drawer"      | No tool chip, no warning. After sign-in → `/`.                                                           |
+| Google sign-in cancelled                 | `/sign-in`             | —                             | Inline under the Google button: "Google sign-in was cancelled."                                          |
+| Google account email not allowed         | `/sign-in`             | —                             | Notice strip (danger tone): "That Google account's address can't sign in here."                          |
+| Google email matches an existing account | —                      | —                             | Signs in to that account and links Google to it (Google verifies the address). No extra screen.          |
+| Email couldn't be sent                   | `/sign-in`             | —                             | Inline under the field: "Couldn't send the email. Try again."                                            |
+| Turnstile failed                         | `/sign-in`             | —                             | "We couldn't check that you're human. Reload and try again."                                             |
+| Offline                                  | any form               | —                             | Buttons stay enabled; on submit: "You're offline. Reconnect and try again."                              |
+| Cookies blocked                          | `/sign-in`             | —                             | Notice strip: "Sign-in needs cookies. Allow them for deskdrawer.work and reload."                        |
+| 404                                      | any                    | "Nothing in this compartment" | `Back to the drawer`                                                                                     |
+| 5xx                                      | any                    | "Something jammed"            | "That's on us. Try again in a moment." `Reload`                                                          |
 
 Rules for all of them: say what happened, then what to do; never say whether an address has an account; danger colour only for things the user must fix, never for "expired" or "cancelled".
 
@@ -224,11 +224,11 @@ Single column, max 640 px, four sections separated by rules, each with an H2 and
 
 Self-hosted via Fontsource, bundled by Vite into `/assets`, so `font-src 'self'` holds. No font CDN at runtime. Both packages exist at 5.3.0.
 
-| Role            | Family                                                                                  | Use                                                    |
-| --------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Display         | **Bricolage Grotesque Variable** (`@fontsource-variable/bricolage-grotesque`, wght only, latin) | Wordmark, H1, H2, tool names                            |
-| Body / UI       | **Hanken Grotesk Variable** (`@fontsource-variable/hanken-grotesk`, latin)               | Everything else. Digits are tabular by default.         |
-| Label           | System mono: `ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace`     | Compartment label tabs, the 6-digit code, tags. No download. |
+| Role      | Family                                                                                          | Use                                                          |
+| --------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Display   | **Bricolage Grotesque Variable** (`@fontsource-variable/bricolage-grotesque`, wght only, latin) | Wordmark, H1, H2, tool names                                 |
+| Body / UI | **Hanken Grotesk Variable** (`@fontsource-variable/hanken-grotesk`, latin)                      | Everything else. Digits are tabular by default.              |
+| Label     | System mono: `ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace`             | Compartment label tabs, the 6-digit code, tags. No download. |
 
 Fallback stacks: display `"Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif`; body `"Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif`. Preload the two latin `woff2` files on `/`. `font-display: swap`.
 
@@ -236,17 +236,17 @@ Why these: Bricolage has slightly odd, hand-cut shapes at large sizes, which giv
 
 Type scale (rem, 16 px root). Mobile first; the two display sizes grow at ≥ 720 px.
 
-| Token            | Size / line-height            | Weight | Family  | Notes                               |
-| ---------------- | ----------------------------- | ------ | ------- | ----------------------------------- |
-| `--dd-text-hero` | 2.25/1.08 → 3.5/1.04          | 700    | display | letter-spacing −0.02em              |
-| `--dd-text-h1`   | 1.75/1.15 → 2.25/1.12         | 700    | display | page titles, card titles on auth: 1.5 |
-| `--dd-text-h2`   | 1.25/1.25                     | 650    | display | section headings, tool names        |
-| `--dd-text-body` | 1/1.55                        | 400    | body    |                                     |
-| `--dd-text-long` | 1.0625/1.7                    | 400    | body    | About, Privacy; max 62ch            |
-| `--dd-text-small`| 0.875/1.45                    | 400    | body    | hints, footnotes; never below this  |
-| `--dd-text-label`| 0.75/1.2                      | 500    | mono    | uppercase, letter-spacing 0.08em    |
-| `--dd-text-code` | 1.5/1                         | 500    | mono    | code input digits                   |
-| action           | 1/1                           | 600    | body    | buttons                             |
+| Token             | Size / line-height    | Weight | Family  | Notes                                 |
+| ----------------- | --------------------- | ------ | ------- | ------------------------------------- |
+| `--dd-text-hero`  | 2.25/1.08 → 3.5/1.04  | 700    | display | letter-spacing −0.02em                |
+| `--dd-text-h1`    | 1.75/1.15 → 2.25/1.12 | 700    | display | page titles, card titles on auth: 1.5 |
+| `--dd-text-h2`    | 1.25/1.25             | 650    | display | section headings, tool names          |
+| `--dd-text-body`  | 1/1.55                | 400    | body    |                                       |
+| `--dd-text-long`  | 1.0625/1.7            | 400    | body    | About, Privacy; max 62ch              |
+| `--dd-text-small` | 0.875/1.45            | 400    | body    | hints, footnotes; never below this    |
+| `--dd-text-label` | 0.75/1.2              | 500    | mono    | uppercase, letter-spacing 0.08em      |
+| `--dd-text-code`  | 1.5/1                 | 500    | mono    | code input digits                     |
+| action            | 1/1                   | 600    | body    | buttons                               |
 
 ### 4.2 Colour tokens
 
@@ -254,56 +254,56 @@ The home page owns neutrals and one metal. Contrast ratios below are WCAG 2 agai
 
 **Light ("manila")**
 
-| Token                  | Hex       | Use                                                    | Contrast (paper / tray / card) |
-| ---------------------- | --------- | ------------------------------------------------------ | ------------------------------ |
-| `--dd-paper`           | `#f6f1e7` | page background, `theme-color`                         |                                |
-| `--dd-tray`            | `#ebe3d3` | drawer interior (recessed), footer band                |                                |
-| `--dd-card`            | `#fffdf8` | raised surfaces: compartments' floor on hover, auth card, dialogs |                     |
-| `--dd-line`            | `#d9cfbc` | dividers, compartment rules (decorative)               |                                |
-| `--dd-line-strong`     | `#857966` | input and outlined-button borders (needs 3:1)          | 3.79 / 3.34 / 4.20             |
-| `--dd-ink`             | `#1f1b16` | text, primary button fill                              | 15.2 / 13.4 / 16.8             |
-| `--dd-ink-2`           | `#5a5247` | secondary text                                         | 6.83 / 6.02 / 7.56             |
-| `--dd-ink-3`           | `#675d4f` | hints, labels, placeholders                            | 5.73 / 5.06 / 6.35             |
-| `--dd-on-ink`          | `#fffdf8` | text on ink fills                                      | 16.8 on ink                    |
-| `--dd-brass`           | `#b5832a` | drawer pull, wordmark pull, decorative only            | (not for text)                 |
-| `--dd-brass-text`      | `#7d5510` | "Last used" tag text, links on hover underline colour  | 5.87 / 5.18 / 6.50             |
-| `--dd-focus`           | `#1f5fbf` | focus ring, text links                                 | 5.41 / 4.77 / 5.99             |
-| `--dd-ok`              | `#1e6b45` | success text and icon                                  | 5.75 / 5.07 / 6.37             |
-| `--dd-danger`          | `#b3261e` | error text, destructive action text                    | 5.81 / 5.12 / 6.43             |
-| `--dd-danger-wash`     | `#fbe9e6` | error notice background                                |                                |
-| `--dd-ok-wash`         | `#e6f3ea` | success notice background                              |                                |
+| Token              | Hex       | Use                                                               | Contrast (paper / tray / card) |
+| ------------------ | --------- | ----------------------------------------------------------------- | ------------------------------ |
+| `--dd-paper`       | `#f6f1e7` | page background, `theme-color`                                    |                                |
+| `--dd-tray`        | `#ebe3d3` | drawer interior (recessed), footer band                           |                                |
+| `--dd-card`        | `#fffdf8` | raised surfaces: compartments' floor on hover, auth card, dialogs |                                |
+| `--dd-line`        | `#d9cfbc` | dividers, compartment rules (decorative)                          |                                |
+| `--dd-line-strong` | `#857966` | input and outlined-button borders (needs 3:1)                     | 3.79 / 3.34 / 4.20             |
+| `--dd-ink`         | `#1f1b16` | text, primary button fill                                         | 15.2 / 13.4 / 16.8             |
+| `--dd-ink-2`       | `#5a5247` | secondary text                                                    | 6.83 / 6.02 / 7.56             |
+| `--dd-ink-3`       | `#675d4f` | hints, labels, placeholders                                       | 5.73 / 5.06 / 6.35             |
+| `--dd-on-ink`      | `#fffdf8` | text on ink fills                                                 | 16.8 on ink                    |
+| `--dd-brass`       | `#b5832a` | drawer pull, wordmark pull, decorative only                       | (not for text)                 |
+| `--dd-brass-text`  | `#7d5510` | "Last used" tag text, links on hover underline colour             | 5.87 / 5.18 / 6.50             |
+| `--dd-focus`       | `#1f5fbf` | focus ring, text links                                            | 5.41 / 4.77 / 5.99             |
+| `--dd-ok`          | `#1e6b45` | success text and icon                                             | 5.75 / 5.07 / 6.37             |
+| `--dd-danger`      | `#b3261e` | error text, destructive action text                               | 5.81 / 5.12 / 6.43             |
+| `--dd-danger-wash` | `#fbe9e6` | error notice background                                           |                                |
+| `--dd-ok-wash`     | `#e6f3ea` | success notice background                                         |                                |
 
 **Dark ("drawer shut")**
 
-| Token                  | Hex       | Contrast (paper / tray / card) |
-| ---------------------- | --------- | ------------------------------ |
-| `--dd-paper`           | `#17140f` |                                |
-| `--dd-tray`            | `#0f0d09` | (recessed is darker)           |
-| `--dd-card`            | `#231f18` |                                |
-| `--dd-line`            | `#352f25` |                                |
-| `--dd-line-strong`     | `#7d7361` | 3.93 / 4.16 / 3.51             |
-| `--dd-ink`             | `#f3ede1` | 15.8 / 16.7 / 14.1             |
-| `--dd-ink-2`           | `#c9c0b0` | 10.2 / 10.8 / 9.10             |
-| `--dd-ink-3`           | `#a39a88` | 6.59 / 6.97 / 5.88             |
-| `--dd-on-ink`          | `#17140f` | primary button is light with dark text |                        |
-| `--dd-brass`           | `#d9a441` | 8.17 / 8.63 / 7.29             |
-| `--dd-brass-text`      | `#d9a441` | same                           |
-| `--dd-focus`           | `#7fb2f5` | 8.39 / 8.86 / 7.49             |
-| `--dd-ok`              | `#7cc79e` | 9.20 / 9.72 / 8.21             |
-| `--dd-danger`          | `#f2877e` | 7.47 / 7.90 / 6.67             |
-| `--dd-danger-wash`     | `#3a1c19` |                                |
-| `--dd-ok-wash`         | `#16301f` |                                |
+| Token              | Hex       | Contrast (paper / tray / card)         |
+| ------------------ | --------- | -------------------------------------- |
+| `--dd-paper`       | `#17140f` |                                        |
+| `--dd-tray`        | `#0f0d09` | (recessed is darker)                   |
+| `--dd-card`        | `#231f18` |                                        |
+| `--dd-line`        | `#352f25` |                                        |
+| `--dd-line-strong` | `#7d7361` | 3.93 / 4.16 / 3.51                     |
+| `--dd-ink`         | `#f3ede1` | 15.8 / 16.7 / 14.1                     |
+| `--dd-ink-2`       | `#c9c0b0` | 10.2 / 10.8 / 9.10                     |
+| `--dd-ink-3`       | `#a39a88` | 6.59 / 6.97 / 5.88                     |
+| `--dd-on-ink`      | `#17140f` | primary button is light with dark text |     |
+| `--dd-brass`       | `#d9a441` | 8.17 / 8.63 / 7.29                     |
+| `--dd-brass-text`  | `#d9a441` | same                                   |
+| `--dd-focus`       | `#7fb2f5` | 8.39 / 8.86 / 7.49                     |
+| `--dd-ok`          | `#7cc79e` | 9.20 / 9.72 / 8.21                     |
+| `--dd-danger`      | `#f2877e` | 7.47 / 7.90 / 6.67                     |
+| `--dd-danger-wash` | `#3a1c19` |                                        |
+| `--dd-ok-wash`     | `#16301f` |                                        |
 
 The primary button is ink on both schemes (dark fill in light, light fill in dark), the same choice Sprint Diary makes, so that no brand hue competes with the tools.
 
 **Tool identity colours.** Taken from each app's own favicon and theme. `mark` is the colour as the tool uses it (for fills, dots, the tab edge). `text` is a variant safe for text and thin strokes on the home page's surfaces.
 
-| Tool           | Token stem      | `mark` (both schemes) | `text` light | `text` dark | Source                                      |
-| -------------- | --------------- | --------------------- | ------------ | ----------- | ------------------------------------------- |
-| Planning Poker | `--dd-poker`    | `#4f46e5`             | `#4f46e5` (5.59 / 4.93 / 6.19) | `#a5a0fa` (7.88 / 8.33 / 7.03) | favicon indigo            |
-| Tidemark       | `--dd-tidemark` | `#487a5a`             | `#356246` (6.25 / 5.51 / 6.92) | `#8fba9d` (8.46 / 8.95 / 7.56) | Sage 50 / 40 / 70         |
-| Sandglass      | `--dd-sandglass`| `#f86505`             | `#a83c00` (5.63 / 4.97 / 6.24) | `#ff8f57` (8.15 / 8.61 / 7.28) | Ember 60 / darkened / 70  |
-| Sprint Diary   | `--dd-sprint`   | `#1f9e8c`             | `#0a6f61` (5.39 / 4.76 / 5.97) | `#4cc4b2` (8.61 / 9.10 / 7.69) | favicon teal (coral `#e2534d` appears only inside its mark) |
+| Tool           | Token stem       | `mark` (both schemes) | `text` light                   | `text` dark                    | Source                                                      |
+| -------------- | ---------------- | --------------------- | ------------------------------ | ------------------------------ | ----------------------------------------------------------- |
+| Planning Poker | `--dd-poker`     | `#4f46e5`             | `#4f46e5` (5.59 / 4.93 / 6.19) | `#a5a0fa` (7.88 / 8.33 / 7.03) | favicon indigo                                              |
+| Tidemark       | `--dd-tidemark`  | `#487a5a`             | `#356246` (6.25 / 5.51 / 6.92) | `#8fba9d` (8.46 / 8.95 / 7.56) | Sage 50 / 40 / 70                                           |
+| Sandglass      | `--dd-sandglass` | `#f86505`             | `#a83c00` (5.63 / 4.97 / 6.24) | `#ff8f57` (8.15 / 8.61 / 7.28) | Ember 60 / darkened / 70                                    |
+| Sprint Diary   | `--dd-sprint`    | `#1f9e8c`             | `#0a6f61` (5.39 / 4.76 / 5.97) | `#4cc4b2` (8.61 / 9.10 / 7.69) | favicon teal (coral `#e2534d` appears only inside its mark) |
 
 Each compartment sets `--dd-tool: <mark>` and `--dd-tool-text: <text>` on itself; everything inside reads those two variables.
 
@@ -326,23 +326,23 @@ Not done: tool-coloured buttons, tool-coloured headings, gradients, tinting the 
 - **Radii**: `--dd-radius-s` 6 px (inputs, buttons, tags), `--dd-radius-m` 10 px (compartments, notices), `--dd-radius-l` 16 px (the tray, auth card, dialogs). Pills only for the avatar.
 - **Borders**: 1 px. Inputs and outlined buttons use `--dd-line-strong`; everything decorative uses `--dd-line`.
 - **Elevation** has two directions:
-  - *Recessed* (the tray): `background: var(--dd-tray); box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.06), inset 0 12px 16px -12px rgb(0 0 0 / 0.18);` (dark scheme: 0.4 and 0.6 alphas). The top inner shadow is the shadow of the desk above the open drawer.
-  - *Raised* (auth card, dialogs, hovered compartment): `box-shadow: 0 1px 0 rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.18);` plus the 1 px line.
+  - _Recessed_ (the tray): `background: var(--dd-tray); box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.06), inset 0 12px 16px -12px rgb(0 0 0 / 0.18);` (dark scheme: 0.4 and 0.6 alphas). The top inner shadow is the shadow of the desk above the open drawer.
+  - _Raised_ (auth card, dialogs, hovered compartment): `box-shadow: 0 1px 0 rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.18);` plus the 1 px line.
 - **Touch targets**: 44 px minimum height for every control; code cells 48 × 56.
 
 ### 4.5 Motion
 
 Tokens: `--dd-dur-fast` 120 ms, `--dd-dur` 200 ms, `--dd-dur-slow` 360 ms, `--dd-ease` `cubic-bezier(0.2, 0.8, 0.2, 1)` (ease-out, no overshoot).
 
-| Moment                         | Motion                                                                                                                                                         |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Moment                                                                             | Motion                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Drawer opens** (home, first view per browser session, keyed in `sessionStorage`) | The tray translates from `translateY(-20px)` and `opacity 0` to rest over 360 ms; its inner top shadow fades in over the same time. Compartments follow with a 40 ms stagger, each `translateY(8px)` → 0 and opacity 0 → 1 over 200 ms. Total under 600 ms. Never replays on back-navigation. |
-| Compartment hover / focus      | Floor tint and tab edge over 120 ms. Mark lifts `translateY(-2px)` over 120 ms. The arrow moves 2 px right.                                                     |
-| Button press                   | `transform: scale(0.98)` over 80 ms.                                                                                                                           |
-| Sign-in card state change      | Outgoing content fades out 120 ms, incoming fades in 200 ms. Card height animates only if `interpolate-size` is supported; otherwise it snaps.                    |
-| Code cell filled               | None. Wrong code: the row shifts 4 px left-right twice over 240 ms, with the error text; the text is the message, the shake is optional garnish.                  |
-| **Handoff**                    | The tool mark rises 12 px and fades to 0 over 360 ms after a 400 ms hold, a 2 px `--dd-line` "drawer lip" stays where it was. Loops only if the redirect is slow (once per 1.2 s). |
-| Passkey row added              | Background from `--dd-ok-wash` to transparent over 2 s.                                                                                                        |
+| Compartment hover / focus                                                          | Floor tint and tab edge over 120 ms. Mark lifts `translateY(-2px)` over 120 ms. The arrow moves 2 px right.                                                                                                                                                                                   |
+| Button press                                                                       | `transform: scale(0.98)` over 80 ms.                                                                                                                                                                                                                                                          |
+| Sign-in card state change                                                          | Outgoing content fades out 120 ms, incoming fades in 200 ms. Card height animates only if `interpolate-size` is supported; otherwise it snaps.                                                                                                                                                |
+| Code cell filled                                                                   | None. Wrong code: the row shifts 4 px left-right twice over 240 ms, with the error text; the text is the message, the shake is optional garnish.                                                                                                                                              |
+| **Handoff**                                                                        | The tool mark rises 12 px and fades to 0 over 360 ms after a 400 ms hold, a 2 px `--dd-line` "drawer lip" stays where it was. Loops only if the redirect is slow (once per 1.2 s).                                                                                                            |
+| Passkey row added                                                                  | Background from `--dd-ok-wash` to transparent over 2 s.                                                                                                                                                                                                                                       |
 
 `prefers-reduced-motion: reduce`: every transform is removed; opacity changes shorten to 120 ms; the drawer-open and handoff animations do not run; the slow-redirect state shows a static "…" instead of a loop. No parallax, no scroll-linked animation, no infinite animation anywhere.
 
@@ -393,71 +393,72 @@ One module, `src/shared/tools.ts`, used by both the Worker and the client. It is
 ```ts
 type Tool = {
   id: "poker" | "tidemark" | "sandglass" | "sprintdiary";
-  name: string;          // "Planning Poker"
-  label: string;         // label-tab text: "CARDS" | "TIDE TABLE" | "TIMER" | "NOTEBOOK"
-  blurb: string;         // one line, max 60 chars
-  note?: string;         // "No account needed for quick rooms"
-  origin: string;        // "https://poker.deskdrawer.work"
-  mark: string;          // "/tools/poker.svg"
-  color: string;         // mark colour
-  textLight: string; textDark: string;
+  name: string; // "Planning Poker"
+  label: string; // label-tab text: "CARDS" | "TIDE TABLE" | "TIMER" | "NOTEBOOK"
+  blurb: string; // one line, max 60 chars
+  note?: string; // "No account needed for quick rooms"
+  origin: string; // "https://poker.deskdrawer.work"
+  mark: string; // "/tools/poker.svg"
+  color: string; // mark colour
+  textLight: string;
+  textDark: string;
 };
 ```
 
 Copy for v1:
 
-| id            | name           | label        | blurb                                                  | note                                |
-| ------------- | -------------- | ------------ | ------------------------------------------------------ | ----------------------------------- |
-| `poker`       | Planning Poker | `CARDS`      | Estimate together, in real time.                       | No account needed for quick rooms.  |
-| `tidemark`    | Tidemark       | `TIDE TABLE` | A quiet reflection at each end of the working day.     |                                     |
-| `sandglass`   | Sandglass      | `TIMER`      | Clock in, count the day down, timesheet filled in.     |                                     |
-| `sprintdiary` | Sprint Diary   | `NOTEBOOK`   | A team sprint diary that becomes your retrospective.   |                                     |
+| id            | name           | label        | blurb                                                | note                               |
+| ------------- | -------------- | ------------ | ---------------------------------------------------- | ---------------------------------- |
+| `poker`       | Planning Poker | `CARDS`      | Estimate together, in real time.                     | No account needed for quick rooms. |
+| `tidemark`    | Tidemark       | `TIDE TABLE` | A quiet reflection at each end of the working day.   |                                    |
+| `sandglass`   | Sandglass      | `TIMER`      | Clock in, count the day down, timesheet filled in.   |                                    |
+| `sprintdiary` | Sprint Diary   | `NOTEBOOK`   | A team sprint diary that becomes your retrospective. |                                    |
 
 ### 5.2 Layout and navigation
 
-| Component        | Description                                                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SiteHeader`     | 56 px tall, page gutter, wordmark left, one action right (`Sign in` or `AccountMenu`). Not sticky. On auth pages: wordmark only, centred.     |
-| `SiteFooter`     | Section 2. `--dd-tray` band, top rule.                                                                                                       |
-| `AccountMenu`    | Button: 28 px avatar circle (initial, `--dd-ink` fill, `--dd-on-ink` text) + first name (hidden < 480 px) + chevron. Menu items: Account, Appearance submenu or inline three-way, Sign out. |
-| `SchemeToggle`   | Three-way segmented control: System · Light · Dark, icons + text. A radio group.                                                             |
-| `SkipLink`       | "Skip to content", first focusable element, visible on focus.                                                                                |
+| Component      | Description                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SiteHeader`   | 56 px tall, page gutter, wordmark left, one action right (`Sign in` or `AccountMenu`). Not sticky. On auth pages: wordmark only, centred.                                                   |
+| `SiteFooter`   | Section 2. `--dd-tray` band, top rule.                                                                                                                                                      |
+| `AccountMenu`  | Button: 28 px avatar circle (initial, `--dd-ink` fill, `--dd-on-ink` text) + first name (hidden < 480 px) + chevron. Menu items: Account, Appearance submenu or inline three-way, Sign out. |
+| `SchemeToggle` | Three-way segmented control: System · Light · Dark, icons + text. A radio group.                                                                                                            |
+| `SkipLink`     | "Skip to content", first focusable element, visible on focus.                                                                                                                               |
 
 ### 5.3 Home
 
-| Component        | Description                                                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Tray`           | `<ul>` with the recessed style, radius-l, padding 8 px. CSS grid: 1 column < 600 px; 2 columns 600–959; 3 columns ≥ 960 (4 tools + the empty slot = 5 cells; the empty slot spans the remaining cell, and with 3 columns the sixth cell is left as bare tray). Gap 8 px. |
-| `Compartment`    | `<li>` containing one `<a>` that fills it. Background `--dd-paper`, radius-m, padding 20 px, min-height 148 px. Layout: label tab (top-left) · mark 48 px (top-right) · name (h2) · blurb · optional note (small, `--dd-ink-3`) · bottom row: status line left (signed-in only), `Open →` right in `--dd-tool-text`. |
-| `EmptyCompartment` | `<li aria-hidden="true">`. 1 px dashed `--dd-line-strong` border at 50% opacity, no fill, mono label "ROOM FOR MORE" centred in `--dd-ink-3`. Not focusable. |
-| `KeyStrip`       | Three items, each icon (key, arrow-right, a simple box) + one sentence. Stacked on mobile, 3 columns ≥ 720 px. Followed by the CTA button.     |
+| Component          | Description                                                                                                                                                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Tray`             | `<ul>` with the recessed style, radius-l, padding 8 px. CSS grid: 1 column < 600 px; 2 columns 600–959; 3 columns ≥ 960 (4 tools + the empty slot = 5 cells; the empty slot spans the remaining cell, and with 3 columns the sixth cell is left as bare tray). Gap 8 px.                                             |
+| `Compartment`      | `<li>` containing one `<a>` that fills it. Background `--dd-paper`, radius-m, padding 20 px, min-height 148 px. Layout: label tab (top-left) · mark 48 px (top-right) · name (h2) · blurb · optional note (small, `--dd-ink-3`) · bottom row: status line left (signed-in only), `Open →` right in `--dd-tool-text`. |
+| `EmptyCompartment` | `<li aria-hidden="true">`. 1 px dashed `--dd-line-strong` border at 50% opacity, no fill, mono label "ROOM FOR MORE" centred in `--dd-ink-3`. Not focusable.                                                                                                                                                         |
+| `KeyStrip`         | Three items, each icon (key, arrow-right, a simple box) + one sentence. Stacked on mobile, 3 columns ≥ 720 px. Followed by the CTA button.                                                                                                                                                                           |
 
 ### 5.4 Forms and auth
 
-| Component        | Description                                                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AuthCard`       | `--dd-card`, raised, radius-l, padding 24 px (32 px ≥ 480), max 400 px, pull motif at top. Contains one `<h1>`.                               |
-| `ToolChip`       | Inline-flex: mark 20 px + tool name (weight 600). `--dd-paper` fill, 1 px `--dd-line`, radius-s, padding 4/8. Values from the registry only.   |
-| `TextField`      | Label above (weight 600), input 48 px tall, 1 px `--dd-line-strong`, radius-s, `--dd-card` fill; hint below in `--dd-ink-3`; error replaces hint in `--dd-danger` with a triangle icon; `aria-describedby` wires both. Focus: 2 px `--dd-focus` outline, 2 px offset. |
+| Component        | Description                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AuthCard`       | `--dd-card`, raised, radius-l, padding 24 px (32 px ≥ 480), max 400 px, pull motif at top. Contains one `<h1>`.                                                                                                                                                                                                                                                                                                           |
+| `ToolChip`       | Inline-flex: mark 20 px + tool name (weight 600). `--dd-paper` fill, 1 px `--dd-line`, radius-s, padding 4/8. Values from the registry only.                                                                                                                                                                                                                                                                              |
+| `TextField`      | Label above (weight 600), input 48 px tall, 1 px `--dd-line-strong`, radius-s, `--dd-card` fill; hint below in `--dd-ink-3`; error replaces hint in `--dd-danger` with a triangle icon; `aria-describedby` wires both. Focus: 2 px `--dd-focus` outline, 2 px offset.                                                                                                                                                     |
 | `CodeInput`      | **One** real `<input>` (`inputmode="numeric"`, `autocomplete="one-time-code"`, `pattern="\d{6}"`, `maxlength="6"`), styled so its six characters sit in six drawn cells: mono 1.5rem, `letter-spacing` sized to the cell pitch, and a background of six 48 × 56 rounded boxes behind it. One input means paste, SMS/email autofill, screen readers and backspace all behave natively; six separate inputs break all four. |
-| `Button`         | 44 px min height, radius-s, weight 600. Variants: `primary` (ink fill), `outlined` (1 px `--dd-line-strong`, transparent), `plain` (text, underlined on hover), `danger-outlined` (text and border-on-hover in `--dd-danger`). Loading state: spinner replaces the leading icon, label changes ("Sending…"), `aria-busy="true"`, stays focusable, ignores clicks. |
-| `ProviderButton` | `outlined` button, full width, leading 18–20 px mark, label left-aligned after the mark, optional trailing `Tag` ("Last used").                |
-| `OrDivider`      | `<div role="separator">` with a rule either side of "or" in `--dd-ink-3`.                                                                    |
-| `Notice`         | Inline message strip: icon + text, radius-m, 12/16 padding. Tones: `info` (`--dd-tray`), `ok` (`--dd-ok-wash`), `danger` (`--dd-danger-wash`). `role="status"` for info/ok, `role="alert"` for danger. |
-| `Tag`            | Mono label style, 2/6 padding, radius-s, 1 px `--dd-line`. "Last used", "This device", "Synced", "Always available".                           |
-| `ResendControl`  | Text + `plain` button with a countdown; while disabled it is `aria-disabled` (not `disabled`), so it stays in the tab order and reads its remaining time. |
-| `HandoffStage`   | Section 3.4: mark, animated lift, status text in a live region, late `Continue` button.                                                       |
+| `Button`         | 44 px min height, radius-s, weight 600. Variants: `primary` (ink fill), `outlined` (1 px `--dd-line-strong`, transparent), `plain` (text, underlined on hover), `danger-outlined` (text and border-on-hover in `--dd-danger`). Loading state: spinner replaces the leading icon, label changes ("Sending…"), `aria-busy="true"`, stays focusable, ignores clicks.                                                         |
+| `ProviderButton` | `outlined` button, full width, leading 18–20 px mark, label left-aligned after the mark, optional trailing `Tag` ("Last used").                                                                                                                                                                                                                                                                                           |
+| `OrDivider`      | `<div role="separator">` with a rule either side of "or" in `--dd-ink-3`.                                                                                                                                                                                                                                                                                                                                                 |
+| `Notice`         | Inline message strip: icon + text, radius-m, 12/16 padding. Tones: `info` (`--dd-tray`), `ok` (`--dd-ok-wash`), `danger` (`--dd-danger-wash`). `role="status"` for info/ok, `role="alert"` for danger.                                                                                                                                                                                                                    |
+| `Tag`            | Mono label style, 2/6 padding, radius-s, 1 px `--dd-line`. "Last used", "This device", "Synced", "Always available".                                                                                                                                                                                                                                                                                                      |
+| `ResendControl`  | Text + `plain` button with a countdown; while disabled it is `aria-disabled` (not `disabled`), so it stays in the tab order and reads its remaining time.                                                                                                                                                                                                                                                                 |
+| `HandoffStage`   | Section 3.4: mark, animated lift, status text in a live region, late `Continue` button.                                                                                                                                                                                                                                                                                                                                   |
 
 ### 5.5 Account
 
-| Component        | Description                                                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Section`        | `<section aria-labelledby>` with h2 + one-line description, top rule, 32 px vertical padding.                                                 |
-| `MethodRow`      | Grid: icon 20 px · title + detail (stacked) · action. On < 480 px the action drops under the text, full width.                                |
-| `PasskeyRow`     | `MethodRow` with inline rename and an overflow menu.                                                                                         |
-| `SessionRow`     | Device icon · "Chrome on macOS" · "Last active 2 hours ago" · optional `Tag` "This device".                                                   |
-| `ConfirmDialog`  | Modal dialog, max 420 px, title, one paragraph, two buttons right-aligned (stacked full-width on mobile, destructive action last). Focus starts on `Cancel`. Escape and backdrop click cancel. |
-| `InlineEdit`     | Text → field swap with `Save` / `Cancel`; Enter saves, Escape cancels, focus returns to the edit button.                                       |
+| Component       | Description                                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Section`       | `<section aria-labelledby>` with h2 + one-line description, top rule, 32 px vertical padding.                                                                                                  |
+| `MethodRow`     | Grid: icon 20 px · title + detail (stacked) · action. On < 480 px the action drops under the text, full width.                                                                                 |
+| `PasskeyRow`    | `MethodRow` with inline rename and an overflow menu.                                                                                                                                           |
+| `SessionRow`    | Device icon · "Chrome on macOS" · "Last active 2 hours ago" · optional `Tag` "This device".                                                                                                    |
+| `ConfirmDialog` | Modal dialog, max 420 px, title, one paragraph, two buttons right-aligned (stacked full-width on mobile, destructive action last). Focus starts on `Cancel`. Escape and backdrop click cancel. |
+| `InlineEdit`    | Text → field swap with `Save` / `Cancel`; Enter saves, Escape cancels, focus returns to the edit button.                                                                                       |
 
 ---
 
@@ -776,7 +777,7 @@ How to keep it small anyway:
 - **Not a PWA.** No manifest `display: standalone`, no service worker. It's a doorway; installing it would only add a stale cache in front of sign-in. Keep the icons and `theme-color` (`#f6f1e7` light, `#17140f` dark).
 - **Headers**: copy Tidemark's `_headers`; keep `/auth/confirm` at `no-referrer`, `no-store`, `noindex`; add the same three to `/continue`. `/sign-in`, `/account`, `/signed-out` are `noindex`. Google sign-in must be a full-page redirect (no Google script on the page), so `script-src` stays as it is.
 
-The lighter alternative (static HTML + CSS + a few hundred lines of TS, no React, no WA) is the right choice only if the architecture work decides sign-in will *not* live on the apex. In that case the home page is a brochure with four links and should be exactly that.
+The lighter alternative (static HTML + CSS + a few hundred lines of TS, no React, no WA) is the right choice only if the architecture work decides sign-in will _not_ live on the apex. In that case the home page is a brochure with four links and should be exactly that.
 
 ### Suggested file layout
 

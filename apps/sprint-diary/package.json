@@ -6,7 +6,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.105.2",
     "@workspace/accounts": "workspace:*",
-    "better-auth": "1.7.15",
+    "better-auth": "1.7.29",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.16",
     "react": "^19.3.1",

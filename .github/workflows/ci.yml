@@ -49,6 +49,7 @@ jobs:
       - run: pnpm --filter tidemark exec playwright install --with-deps chromium
       - run: pnpm --filter tidemark run e2e
       - run: pnpm --filter sandglass run e2e
+      - run: pnpm --filter home run e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -56,6 +57,7 @@ jobs:
           path: |
             apps/tidemark/playwright-report
             apps/sandglass/playwright-report
+            apps/home/playwright-report
           retention-days: 7
 
   # Deploys each product on main after the checks pass, as separate jobs so
@@ -98,6 +100,11 @@ jobs:
           - app: planning-poker
             d1: true
             secrets: BETTER_AUTH_SECRET=random32 RESEND_API_KEY=manual
+          # The deskdrawer.work home page. No database and no secrets: sign-in
+          # and the account page live on the accounts Worker.
+          - app: home
+            d1: false
+            secrets: ""
     # Never run two deploys (or migrations) of one app at once; don't cancel one midway.
     concurrency:
       group: deploy-production-${{ matrix.app }}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Desk Drawer" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round">
+  <!-- Monochrome mark for print and single-colour use (docs/home/design.md §4.7). -->
+  <path d="M14 30V22a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v8"/>
+  <path d="M24 30V18a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v12"/>
+  <path d="M33 30v-6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v6"/>
+  <path d="M43 30V20a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v10"/>
+  <rect x="9" y="30" width="46" height="22" rx="4"/>
+  <rect x="25" y="39" width="14" height="4" rx="2" fill="currentColor" stroke="none"/>
+</svg>

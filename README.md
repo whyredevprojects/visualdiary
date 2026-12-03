@@ -6,6 +6,7 @@ Each product is its own Cloudflare Worker.
 
 | Product                               | What it is                                                 | Domain                        |
 | ------------------------------------- | ---------------------------------------------------------- | ----------------------------- |
+| [Desk Drawer home](apps/home)         | The home page: every tool in one drawer, one account       | `deskdrawer.work`             |
 | [Sprint Diary](apps/sprint-diary)     | Team sprint diary that becomes your retrospective          | `sprintdiary.deskdrawer.work` |
 | [Tidemark](apps/tidemark)             | A quiet personal reflection at each end of the working day | `tidemark.deskdrawer.work`    |
 | [Planning Poker](apps/planning-poker) | Real-time planning poker: quick rooms, or team sessions    | `poker.deskdrawer.work`       |
@@ -13,6 +14,7 @@ Each product is its own Cloudflare Worker.
 
 ```
 apps/
+  home/             The deskdrawer.work home page (Worker + prerendered React pages)
   sprint-diary/     Team sprint diary + retro (Worker + React SPA)
   tidemark/         Daily/weekly/monthly reflection with push nudges and an optional AI coach
   planning-poker/   Real-time planning poker (Angular SPA + Durable Object with Yjs)
@@ -22,6 +24,7 @@ packages/
                     auth middleware, sign-in email, Turnstile)
   dates/            Calendar, time-zone and 04:00 day-rollover arithmetic (pure)
   push/             Web Push: VAPID, aes128gcm encryption, push-service rules
+docs/home/          Home page design
 docs/tidemark/      Product spec and AI coaching design
 docs/sandglass/     Sandglass concept and theming
 scripts/            CI helpers (secret bootstrap)

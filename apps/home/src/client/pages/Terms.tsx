@@ -114,6 +114,15 @@ export function Terms({ boot }: { boot: BootData | null }) {
           that the law does not allow to be limited.
         </p>
 
+        <h2>Which law applies?</h2>
+        <p>
+          These terms are governed by the laws of the Commonwealth of Pennsylvania and the federal
+          laws of the United States, without regard to conflict-of-law rules. Any dispute about them
+          or about Desk Drawer will be heard in the state or federal courts located in Pennsylvania,
+          and you and we agree to those courts' jurisdiction. If you are a consumer, this does not
+          take away any protection that the law where you live gives you and that cannot be waived.
+        </p>
+
         <h2>Changes to these terms</h2>
         <p>
           We may update these terms. The date at the top shows the latest version. If a change

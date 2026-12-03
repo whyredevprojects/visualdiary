@@ -11,12 +11,19 @@ export interface Branding {
    * works in every product, e.g. "Desk Drawer" (SUITE_NAME in ../apps.ts).
    */
   accountName?: string;
+  /** Button colour (white label), e.g. an app's `accentText`. Default: near-black. */
+  accent?: string;
 }
 
 function accountNote(branding: Branding): string {
   return branding.accountName
     ? ` Your ${branding.accountName} account works in all of its apps.`
     : "";
+}
+
+/** Only a plain hex colour reaches the inline style. */
+function safeAccent(accent: string | undefined): string {
+  return accent && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : "#1a1a19";
 }
 
 function escapeHtml(value: string): string {
@@ -69,7 +76,7 @@ export function signInEmail(
           <p style="margin:0 0 24px;font-weight:600">${safeProduct}</p>
           <h1 style="margin:0 0 12px;font-size:20px">Sign in to ${safeProduct}</h1>
           ${intro}
-          <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:#1a1a19;color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Sign in</a></p>
+          <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;background:${safeAccent(branding.accent)};color:#fcfcfb;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">Sign in</a></p>
           <p style="margin:0 0 8px;font-size:12px;color:#77756f">Or paste this link into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>
           <p style="margin:16px 0 0;font-size:12px;color:#77756f">${escapeHtml(footnote)}</p>
         </td></tr>

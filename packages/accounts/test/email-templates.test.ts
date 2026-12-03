@@ -52,3 +52,24 @@ describe("sign-in email", () => {
     expect(linkOnly.text).toContain("The link expires in 15 minutes and works once.");
   });
 });
+
+describe("the button's accent", () => {
+  it("is the app's colour when it is a plain hex colour", () => {
+    const mail = signInEmail({ ...brand, accent: "#356246" }, "a@example.com", LINK, "123456");
+    expect(mail.html).toContain("background:#356246");
+  });
+
+  it.each([undefined, "red", "#fff", "#356246;background-image:url(https://evil.example/x)"])(
+    "falls back to the neutral colour for %s",
+    (accent) => {
+      const mail = signInEmail(
+        accent === undefined ? brand : { ...brand, accent },
+        "a@example.com",
+        LINK,
+        "123456",
+      );
+      expect(mail.html).toContain("background:#1a1a19");
+      expect(mail.html).not.toContain("evil.example");
+    },
+  );
+});

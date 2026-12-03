@@ -1,0 +1,12 @@
+# TEST-ONLY values for the Playwright end-to-end suite (playwright.config.ts
+# selects this file with CLOUDFLARE_ENV=e2e). Committed on purpose: none of
+# these protect anything real. Never use them in production.
+BETTER_AUTH_SECRET=e2e-only-secret-e2e-only-secret-0123456789
+# The e2e dev server's port (playwright.config.ts).
+BETTER_AUTH_URL=http://localhost:5196
+COOKIE_DOMAIN=
+# Sign-in emails land in /api/auth/dev-mailbox instead of being sent.
+DEV_MAILBOX=1
+RESEND_API_KEY=
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=

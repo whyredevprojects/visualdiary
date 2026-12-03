@@ -9,6 +9,7 @@
     "./service": "./src/service/api.ts",
     "./app": "./src/app/index.ts",
     "./server": "./src/server/index.ts",
+    "./central": "./src/central/index.ts",
     "./schema": "./src/server/schema.ts",
     "./client": "./src/client/index.ts",
     "./client/core": "./src/client/core.ts",

@@ -1195,3 +1195,39 @@ Local dev: `pnpm --filter accounts dev` serves on port 5176 with the
 login SPA and this API. Playwright (`.dev.vars.e2e`, `DEV_MAILBOX=1`)
 reads emails from the dev mailbox. Valid local destinations are the
 registry's `http://localhost:<devPort>` origins (16.7).
+
+### 16.9 M2 notes (the accounts Worker)
+
+- **Where the code is.** The login origin's logic is in
+  `packages/accounts/src/central` (`@workspace/accounts/central`): the
+  routes of 16.8, `createCentralAuth`, the `AccountsService` methods
+  (`createAccountsService`) and the return row (`return-to.ts`). It sits on
+  `src/server`, which only gained hooks (`AccountsOptions.central`,
+  `confirmLink(c, redirectFor)`, `senderOf`, the email accent). Nothing in
+  `src/server` imports `src/apps.ts` or `src/service`, so apps still on
+  `./server` keep compiling with their existing `tsconfig.worker.json`
+  includes.
+- **Identity migrations.** Section 8 is followed as written: the accounts
+  Worker binds the existing `visualdiary` database, whose `0000_init`
+  mixes identity and Sprint Diary tables, and Sprint Diary's deploy keeps
+  applying `apps/sprint-diary/migrations`. A new database now would
+  orphan every user id the apps store. The physical move is M7.
+- **CI.** `deploy-accounts` runs after `check` and `e2e` and before the
+  product matrix (whose service bindings need the entrypoint). It creates
+  BETTER_AUTH_SECRET and runs no migrations. As each app is cut over, its
+  matrix entry drops `BETTER_AUTH_SECRET` and `RESEND_API_KEY` (Planning
+  Poker's has). The e2e job runs `pnpm --filter accounts --if-present run e2e`;
+  adding the `e2e` script to `apps/accounts/package.json` turns it on.
+- **Bad email.** `POST /api/auth/sign-in/magic-link` with a malformed
+  address is 400 `VALIDATION_ERROR` in 1.7.29 (tested), as 16.8 says.
+- **Fake as an auxiliary Worker.** `fakeAccountsWorker()` now sets
+  `modulesRoot` to its own folder. Without it, a config outside the
+  package fails at startup with only "internal error", then "no such named
+  entrypoint". Apps can drop their local `modulesRoot` workaround.
+- **TS2883.** A composite `tsc -b` that compiles `createAccountsAuth` needs
+  `zod` resolvable from the app (a dependency), so the declaration can name
+  zod's types. The products had it already; `apps/accounts` lists it for
+  this alone.
+- **Stale build info.** After changing which files a project includes,
+  delete `node_modules/.tmp/*.tsbuildinfo` before trusting a `tsc -b`
+  failure. A stale one kept reporting TS2883 after it was fixed.

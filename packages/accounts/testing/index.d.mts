@@ -6,6 +6,7 @@ export type FakeAccountsWorkerOptions = {
   name: "accounts";
   modules: true;
   scriptPath: string;
+  modulesRoot: string;
   compatibilityDate: string;
   compatibilityFlags: string[];
 };

@@ -49,6 +49,8 @@ jobs:
       - run: pnpm --filter tidemark exec playwright install --with-deps chromium
       - run: pnpm --filter tidemark run e2e
       - run: pnpm --filter sandglass run e2e
+      # The login pages (apps/accounts), once their suite has an e2e script.
+      - run: pnpm --filter accounts --if-present run e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -56,14 +58,69 @@ jobs:
           path: |
             apps/tidemark/playwright-report
             apps/sandglass/playwright-report
+            apps/accounts/playwright-report
           retention-days: 7
+
+  # The login origin (accounts.deskdrawer.work) deploys first: every app's
+  # ACCOUNTS service binding points at its AccountsService entrypoint. It
+  # reads the identity database but never migrates it: Sprint Diary's
+  # deploy below owns those migrations until the split (central-login plan,
+  # M7). Same credentials and skip rule as the product deploys.
+  deploy-accounts:
+    needs: [check, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: deploy-production-accounts
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    defaults:
+      run:
+        working-directory: apps/accounts
+    steps:
+      - id: credentials
+        working-directory: .
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Skipping deploy: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the production environment."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.credentials.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.credentials.outputs.ok == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.credentials.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.credentials.outputs.ok == 'true'
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+      # The suite's session secret lives here alone; the email key is set by hand.
+      - if: steps.credentials.outputs.ok == 'true'
+        name: Ensure secrets
+        run: node ../../scripts/ensure-secrets.ts . BETTER_AUTH_SECRET=random32 RESEND_API_KEY=manual
+      - if: steps.credentials.outputs.ok == 'true'
+        name: Build and deploy
+        run: pnpm run deploy
+      # Again, for a Worker that didn't exist until the deploy above.
+      - if: steps.credentials.outputs.ok == 'true'
+        name: Ensure secrets (after first deploy)
+        run: node ../../scripts/ensure-secrets.ts . BETTER_AUTH_SECRET=random32 RESEND_API_KEY=manual
 
   # Deploys each product on main after the checks pass, as separate jobs so
   # one product's failure never blocks another. Needs the secrets
   # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the "production"
   # environment (Settings → Environments); skips with a notice until then.
   deploy:
-    needs: [check, e2e]
+    needs: [check, e2e, deploy-accounts]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -90,12 +147,12 @@ jobs:
               BETTER_AUTH_SECRET=random32
               VAPID_PRIVATE_JWK=vapid-jwk
               RESEND_API_KEY=manual
-          # Angular app + room Durable Objects. Accounts (teams) use the shared
-          # identity database (migrated by sprint-diary above); its own D1
-          # (`planning-poker`: teams, invites, team sessions) is migrated here.
+          # Angular app + room Durable Objects. Sign-in is central (the
+          # accounts deploy above); its own D1 (`planning-poker`: teams,
+          # invites, team sessions) is migrated here.
           - app: planning-poker
             d1: true
-            secrets: BETTER_AUTH_SECRET=random32 RESEND_API_KEY=manual
+            secrets: ""
     # Never run two deploys (or migrations) of one app at once; don't cancel one midway.
     concurrency:
       group: deploy-production-${{ matrix.app }}

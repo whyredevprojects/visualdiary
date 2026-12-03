@@ -106,7 +106,7 @@ export const DISABLED_AUTH_PATHS = [
 ];
 
 /** better-auth's internal adapter, as hooks and plugin callbacks see it. */
-type InternalAdapter = Parameters<
+export type InternalAdapter = Parameters<
   Parameters<typeof createAuthMiddleware>[0]
 >[0]["context"]["internalAdapter"];
 
@@ -167,13 +167,48 @@ export interface AccountsBindings extends EmailBindings {
   TURNSTILE_SITE_KEY?: string;
   /** Secret: Turnstile secret key; enables the bot check when set. */
   TURNSTILE_SECRET_KEY?: string;
+  /**
+   * Central login only: the registrable domain the session cookie is set
+   * for (`deskdrawer.work`), so every app subdomain receives it. Unset
+   * locally: the cookie is then host-only on localhost, which every dev
+   * port shares.
+   */
+  COOKIE_DOMAIN?: string;
 }
 
-export interface AccountsOptions {
+/**
+ * Central login's part in sending a sign-in link (src/central): the email's
+ * branding, from the request's `metadata`, and storing where the link leads.
+ */
+export type SignInLinkHook = (link: {
+  token: string;
+  metadata: Record<string, unknown> | undefined;
+  adapter: InternalAdapter;
+  expiresAt: Date;
+}) => Promise<Branding>;
+
+export type AccountsOptions = {
   /** The shared identity database (holds the tables in ./schema.ts). */
   db: D1Database;
-  branding: Branding;
-}
+} & (
+  | {
+      /** A product's own sign-in (before its central-login cutover). */
+      branding: Branding;
+      central?: undefined;
+    }
+  | {
+      /**
+       * Central login (apps/accounts, via src/central): the suite-wide
+       * `deskdrawer.*` session cookie (on COOKIE_DOMAIN when set), and each
+       * sign-in email branded and routed by this hook.
+       */
+      central: SignInLinkHook;
+      branding?: undefined;
+    }
+);
+
+/** The cookie prefix of the central session (`__Secure-deskdrawer.session_token`). */
+export const CENTRAL_COOKIE_PREFIX = "deskdrawer";
 
 /** ALLOWED_EMAIL_DOMAINS as a list; empty means open sign-up. */
 export function allowedDomains(env: Pick<AccountsBindings, "ALLOWED_EMAIL_DOMAINS">): string[] {
@@ -272,7 +307,7 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
     throw new MissingAuthSecretError();
   }
   const domains = allowedDomains(env);
-  const { branding } = options;
+  const central = options.central;
   const auth = betterAuth({
     secret: env.BETTER_AUTH_SECRET,
     // When unset, better-auth derives the base URL from each request.
@@ -293,7 +328,7 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
         expiresIn: SIGN_IN_TTL,
         // Only a hash of the token is stored, like session tokens.
         storeToken: "hashed",
-        sendMagicLink: async ({ email, url, token }, ctx) => {
+        sendMagicLink: async ({ email, url, token, metadata }, ctx) => {
           if (!ctx) throw new Error("sendMagicLink needs the endpoint context");
           const adapter = ctx.context.internalAdapter;
           const address = email.toLowerCase();
@@ -316,7 +351,16 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
           // Not better-auth's own GET-consumes link (`url`): our confirm page,
           // on the same origin, which signs in only when its button is pressed.
           const link = confirmLinkUrl(new URL(url).origin, token);
-          sendInBackground(env, signInEmail(branding, address, link, code));
+          const branding = options.central
+            ? await options.central({
+                token,
+                metadata,
+                adapter,
+                expiresAt: new Date(Date.now() + SIGN_IN_TTL * 1000),
+              })
+            : options.branding;
+          const message = signInEmail(branding, address, link, code);
+          sendInBackground(env, central ? { ...message, fromName: branding.productName } : message);
         },
       }),
       // POST /sign-in/email-otp checks the code from that email.
@@ -346,7 +390,13 @@ export function createAccountsAuth(env: AccountsBindings, options: AccountsOptio
     // on Workers. Sign-in routes are throttled by the Workers Rate Limiting
     // binding instead (see middleware.ts).
     rateLimit: { enabled: false },
-    advanced: { useSecureCookies: secureCookiesFor(env.BETTER_AUTH_URL) },
+    advanced: {
+      useSecureCookies: secureCookiesFor(env.BETTER_AUTH_URL),
+      ...(central ? { cookiePrefix: CENTRAL_COOKIE_PREFIX } : {}),
+      ...(central && env.COOKIE_DOMAIN
+        ? { crossSubDomainCookies: { enabled: true, domain: env.COOKIE_DOMAIN } }
+        : {}),
+    },
     // better-auth validates emails; display names and avatars are ours to
     // police (the browser-side zod schema can be bypassed).
     databaseHooks: {

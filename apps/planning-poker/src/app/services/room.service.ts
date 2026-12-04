@@ -3,6 +3,7 @@ import YProvider from "y-partyserver/provider";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { environment } from "../../environments/environment";
+import { POINTS } from "../kinds/core";
 import {
   CHECK_KEY,
   type CheckAction,
@@ -17,6 +18,25 @@ import {
   parseServerMessage,
   type RoomMode,
 } from "../shared/confidence-protocol";
+import {
+  isAnonymous,
+  missingSettings,
+  optionLabels,
+  optionsOf,
+  parseSettings,
+  type ResolvedKind,
+  type SettingValue,
+  summarize,
+} from "../shared/kind";
+import {
+  KIND_KEY,
+  LABS_KEY,
+  PROMOTED_KINDS,
+  roomKind,
+  roundEntry,
+  SETTINGS_KEY,
+  STAGE_KEY,
+} from "../shared/kind-room";
 import { anonymousRoomName, CLOSE_CODES, PARTY } from "../shared/team-api";
 import {
   confidencePlayers,
@@ -24,6 +44,7 @@ import {
   type Player,
   pointPlayers,
   resolveHistory,
+  roundBallots,
 } from "./room-logic";
 
 export type { Player } from "./room-logic";
@@ -95,6 +116,39 @@ export class RoomService {
   readonly timerState = signal<"idle" | "running" | "paused">("idle");
   readonly timerRemainingOnPause = signal(0);
   readonly timerVisible = signal(false);
+
+  // --- The voting kind (see shared/kind.ts). Stored resolved in the doc, so every client plays
+  // the same rules; whatever isn't a kind this client can play reads as point voting. ---
+  private readonly kindRaw = signal<unknown>(undefined);
+  private readonly stageRaw = signal<unknown>(undefined);
+  private readonly settingsRaw = signal<unknown>(undefined);
+  /** Whether the room shows plugin kinds. */
+  readonly labs = signal(false);
+  /** The kind the room picked. Missing in the doc (older rooms) = point voting. */
+  readonly pickedKind = computed(() => {
+    const kind = roomKind(this.kindRaw());
+    return !kind || kind.id === POINTS.id ? POINTS : kind;
+  });
+  /** The kind being played: the picked one, or the one its `next` rules led to. */
+  readonly kind = computed(() => {
+    const picked = this.pickedKind();
+    return picked === POINTS ? picked : (roomKind(this.stageRaw()) ?? picked);
+  });
+  readonly settings = computed(() => parseSettings(this.kind(), this.settingsRaw()));
+  readonly options = computed(() => optionsOf(this.kind(), this.settings()));
+  /** Vote value → the option's text. */
+  readonly labels = computed(() => optionLabels(this.kind(), this.settings()));
+  /** Labels of the settings to fill in before the round can be voted on. */
+  readonly missingSettings = computed(() => missingSettings(this.kind(), this.settings()));
+  /** The round never says who voted what. */
+  readonly anonymous = computed(() => isAnonymous(this.kind(), this.settings()));
+  /** peerId → vote, for the votes that count (see `roundBallots`). */
+  readonly ballots = computed(() =>
+    roundBallots(this.kind(), this.settings(), this.votes(), this.uniquePlayers()),
+  );
+  readonly summary = computed(() =>
+    summarize(this.kind(), this.settings(), Object.values(this.ballots())),
+  );
 
   // --- Confidence check state (mirrored from the doc; `mode`/`check` are server-written) ---
   /** Missing in the doc (older rooms) = point voting. */
@@ -281,6 +335,10 @@ export class RoomService {
       );
       this.timerRemainingOnPause.set((sessionMap.get("timerRemainingOnPause") as number) ?? 0);
       this.timerVisible.set((sessionMap.get("timerVisible") as boolean) ?? false);
+      this.kindRaw.set(sessionMap.get(KIND_KEY));
+      this.stageRaw.set(sessionMap.get(STAGE_KEY));
+      this.settingsRaw.set(sessionMap.get(SETTINGS_KEY));
+      this.labs.set(sessionMap.get(LABS_KEY) === true);
       this.mode.set(sessionMap.get(MODE_KEY) === "confidence" ? "confidence" : "points");
       this.itemUrl.set((sessionMap.get(ITEM_URL_KEY) as string) ?? "");
       this.check.set(sessionMap.has(CHECK_KEY) ? normaliseCheck(sessionMap.get(CHECK_KEY)) : null);
@@ -369,6 +427,10 @@ export class RoomService {
     this.timerState.set("idle");
     this.timerRemainingOnPause.set(0);
     this.timerVisible.set(false);
+    this.kindRaw.set(undefined);
+    this.stageRaw.set(undefined);
+    this.settingsRaw.set(undefined);
+    this.labs.set(false);
     this.mode.set("points");
     this.itemUrl.set("");
     this.check.set(null);
@@ -409,6 +471,12 @@ export class RoomService {
 
   revealVotes(): void {
     if (!this.doc) return;
+    const kind = this.kind();
+    if (kind.closeWhen) {
+      // The server closes this kind's rounds (it may have just done so): ask it to
+      this.send({ type: "close", kind: kind.id });
+      return;
+    }
     const sessionMap = this.doc.getMap("session");
     const votesMap = this.doc.getMap("votes");
     const historyArray = this.doc.getArray<HistoryEntry>("history");
@@ -426,16 +494,30 @@ export class RoomService {
     votesMap.forEach((val, key) => {
       currentVotes[key] = val as string;
     });
+    const story = (sessionMap.get("storyName") as string) || "";
 
     this.doc.transact(() => {
-      historyArray.insert(0, [
-        {
-          story: (sessionMap.get("storyName") as string) || "",
-          timestamp: Date.now(),
-          votes: currentVotes,
-          players: playerNames,
-        },
-      ]);
+      if (kind === POINTS) {
+        historyArray.insert(0, [
+          { story, timestamp: Date.now(), votes: currentVotes, players: playerNames },
+        ]);
+      } else {
+        const ballots = { ...this.ballots() };
+        const { defaultValue } = kind;
+        if (defaultValue !== undefined) {
+          // Everyone present who hasn't chosen gets the kind's default, as a vote like any other
+          for (const p of this.uniquePlayers()) {
+            if (p.offline || p.observer || ballots[p.peerId] !== undefined) continue;
+            ballots[p.peerId] = defaultValue;
+            votesMap.set(p.peerId, defaultValue);
+          }
+        }
+        if (kind.record !== false) {
+          historyArray.insert(0, [
+            roundEntry(kind, this.settings(), ballots, playerNames, story, Date.now()),
+          ]);
+        }
+      }
       sessionMap.set("phase", "revealed");
     });
     this.resetTimer();
@@ -485,6 +567,44 @@ export class RoomService {
       // Reset
       sessionMap.set("phase", "voting");
       sessionMap.set("storyName", "");
+      // Back to the kind the room picked, with a blank form
+      sessionMap.delete(STAGE_KEY);
+      sessionMap.delete(SETTINGS_KEY);
+    });
+    this.resetTimer();
+  }
+
+  // --- Voting kind ---
+
+  /** Switches the room to voting with `kind` (a fresh round, unless it is already picked). */
+  selectKind(kind: ResolvedKind): void {
+    this.playKind(kind);
+    this.setMode("points");
+  }
+
+  setSetting(key: string, value: SettingValue): void {
+    this.doc?.getMap("session").set(SETTINGS_KEY, { ...this.settings(), [key]: value });
+  }
+
+  /** Shows or hides the plugin kinds. Hiding them takes the room off the one it is playing. */
+  toggleLabs(): void {
+    const on = !this.labs();
+    this.doc?.getMap("session").set(LABS_KEY, on);
+    if (!on && !PROMOTED_KINDS.includes(this.pickedKind().id)) this.playKind(POINTS);
+  }
+
+  private playKind(kind: ResolvedKind): void {
+    const doc = this.doc;
+    if (!doc || kind.id === this.pickedKind().id) return;
+    doc.transact(() => {
+      const sessionMap = doc.getMap("session");
+      const votesMap = doc.getMap("votes");
+      if (kind === POINTS) sessionMap.delete(KIND_KEY);
+      else sessionMap.set(KIND_KEY, kind);
+      sessionMap.delete(STAGE_KEY);
+      sessionMap.delete(SETTINGS_KEY);
+      for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
+      sessionMap.set("phase", "voting");
     });
     this.resetTimer();
   }

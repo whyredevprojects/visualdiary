@@ -9,6 +9,13 @@
 # Font Awesome icons copied by scripts/copy-icons.mjs
 /public/icons
 
+# The plugin kinds (plugins/*/kind.json), collected by scripts/check-plugins.ts
+/src/app/kinds/labs.generated.ts
+
+# Playwright (pnpm run e2e)
+/test-results
+/playwright-report
+
 # Node
 /node_modules
 npm-debug.log

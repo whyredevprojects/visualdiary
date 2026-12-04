@@ -6,12 +6,19 @@ import {
   effect,
   inject,
   input,
+  signal,
 } from "@angular/core";
 import confetti from "canvas-confetti";
+import { POINTS } from "../kinds/core";
+import { loadLabKinds } from "../kinds/registry";
 import { type RoomMode, RoomService } from "../services/room.service";
+import type { ResolvedKind } from "../shared/kind";
+import { PROMOTED_KINDS } from "../shared/kind-room";
 import { ActionBarComponent } from "./action-bar/action-bar";
-import { CardGridComponent } from "./card-grid/card-grid";
+import { BallotComponent } from "./ballot/ballot";
 import { ConfidenceCheckComponent } from "./confidence-check/confidence-check";
+import { KindSettingsComponent } from "./kind-settings/kind-settings";
+import { OptionResultsComponent } from "./option-results/option-results";
 import { ParticipantsListComponent } from "./participants-list/participants-list";
 import { SessionHeaderComponent } from "./session-header/session-header";
 import { TimerComponent } from "./timer/timer";
@@ -26,7 +33,9 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
   selector: "app-room-view",
   imports: [
     SessionHeaderComponent,
-    CardGridComponent,
+    BallotComponent,
+    KindSettingsComponent,
+    OptionResultsComponent,
     ParticipantsListComponent,
     ActionBarComponent,
     VotingHistoryComponent,
@@ -40,20 +49,43 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
       <app-session-header [heading]="heading()" [sessionLabel]="sessionLabel()" />
 
       <div class="mode-switch">
-        <div class="segmented" role="radiogroup" aria-label="Room mode">
-          @for (m of modes; track m.value) {
+        <div class="kinds" role="radiogroup" aria-label="Room mode">
+          <div class="segmented">
+            @for (m of modes; track m.value) {
+              <wa-button
+                size="s"
+                [attr.variant]="playing(m.value) ? 'brand' : 'neutral'"
+                [attr.appearance]="playing(m.value) ? 'filled' : 'outlined'"
+                role="radio"
+                [attr.aria-checked]="playing(m.value)"
+                [attr.disabled]="
+                  room.checkPhase() === 'checking' || !room.canRequestChecks() ? '' : null
+                "
+                (click)="m.value === 'points' ? room.selectKind(points) : room.setMode(m.value)"
+              >
+                {{ m.label }}
+              </wa-button>
+            }
+          </div>
+          @for (kind of pluginKinds(); track kind.id) {
             <wa-button
               size="s"
-              [attr.variant]="room.mode() === m.value ? 'brand' : 'neutral'"
-              [attr.appearance]="room.mode() === m.value ? 'filled' : 'outlined'"
+              [attr.variant]="playing(kind) ? 'brand' : 'neutral'"
+              [attr.appearance]="playing(kind) ? 'filled' : 'outlined'"
               role="radio"
-              [attr.aria-checked]="room.mode() === m.value"
+              [attr.aria-checked]="playing(kind)"
               [attr.disabled]="
-                room.checkPhase() === 'checking' || !room.canRequestChecks() ? '' : null
+                room.checkPhase() === 'checking' ||
+                (room.mode() === 'confidence' && !room.canRequestChecks())
+                  ? ''
+                  : null
               "
-              (click)="room.setMode(m.value)"
+              (click)="room.selectKind(kind)"
             >
-              {{ m.label }}
+              {{ kind.title }}
+              @if (!promoted.includes(kind.id)) {
+                <wa-badge variant="warning" pill>Labs</wa-badge>
+              }
             </wa-button>
           }
         </div>
@@ -64,6 +96,18 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
         } @else if (room.checkPhase() === 'checking') {
           <span class="mode-hint">Finish or cancel this check to change mode</span>
         }
+        <wa-button
+          class="labs-toggle"
+          size="s"
+          variant="neutral"
+          [attr.appearance]="room.labs() ? 'filled' : 'plain'"
+          [attr.aria-pressed]="room.labs()"
+          title="Voting types that are still being tried out"
+          (click)="room.toggleLabs()"
+        >
+          <wa-icon slot="start" name="flask"></wa-icon>
+          Labs
+        </wa-button>
       </div>
 
       @if (room.mode() === 'confidence') {
@@ -96,8 +140,17 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
           <app-timer [isObserver]="room.isObserver()" />
         }
 
+        @if (room.kind().settings) {
+          <app-kind-settings />
+        }
         @if (!room.isObserver()) {
-          <app-card-grid />
+          <app-ballot />
+        }
+        @if (
+          room.kind().results.layout === 'per-option' &&
+          (room.phase() === 'revealed' || room.kind().visibility === 'live')
+        ) {
+          <app-option-results />
         }
       }
       <app-participants-list />
@@ -118,8 +171,19 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
       gap: var(--wa-space-s);
     }
 
+    .kinds {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--wa-space-s);
+    }
+
     .segmented {
       display: inline-flex;
+    }
+
+    .labs-toggle {
+      margin-inline-start: auto;
     }
 
     .segmented wa-button:first-child::part(base) {
@@ -157,23 +221,29 @@ export class RoomViewComponent {
     { value: "confidence", label: "Confidence check" },
   ];
 
+  readonly points = POINTS;
+  readonly promoted = PROMOTED_KINDS;
+  private readonly labKinds = signal<readonly ResolvedKind[]>([]);
+  /** The plugin kinds this room can pick: all of them with Labs on, else the promoted ones. */
+  readonly pluginKinds = computed(() =>
+    this.labKinds().filter((kind) => this.room.labs() || PROMOTED_KINDS.includes(kind.id)),
+  );
+
   private confettiFired = false;
 
-  readonly hasConsensus = computed(() => {
-    const phase = this.room.phase();
-    if (phase !== "revealed") return false;
-    const votes = this.room.votes();
-    const players = this.room.uniquePlayers();
-    const observerIds = new Set(players.filter((p) => p.observer).map((p) => p.peerId));
-    const voteValues = Object.entries(votes)
-      .filter(([peerId]) => !observerIds.has(peerId))
-      .map(([, v]) => v)
-      .filter((v) => v !== "?");
-    if (voteValues.length < 2) return false;
-    return voteValues.every((v) => v === voteValues[0]);
-  });
+  /** The revealed round is one to celebrate (the kind says when: see `summarize`). */
+  readonly hasConsensus = computed(
+    () => this.room.phase() === "revealed" && this.room.summary().celebrate,
+  );
 
   constructor() {
+    effect(() => {
+      if (!this.room.labs() && PROMOTED_KINDS.length === 0) return;
+      loadLabKinds().then(
+        (kinds) => this.labKinds.set(kinds),
+        (err: unknown) => console.error("Failed to load the Labs voting types", err),
+      );
+    });
     // Confidence check: celebrate only when we watched the check finish, not on load/join
     let lastCheckPhase = this.room.checkPhase();
     effect(() => {
@@ -191,6 +261,13 @@ export class RoomViewComponent {
         this.confettiFired = false;
       }
     });
+  }
+
+  /** Whether the room is in this mode or, in point-voting mode, voting with this kind. */
+  playing(what: RoomMode | ResolvedKind): boolean {
+    if (what === "confidence") return this.room.mode() === "confidence";
+    const kind = what === "points" ? POINTS : what;
+    return this.room.mode() === "points" && this.room.pickedKind().id === kind.id;
   }
 
   private fireConfetti(): void {

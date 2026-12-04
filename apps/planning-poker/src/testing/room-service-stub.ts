@@ -1,5 +1,6 @@
 import { computed, signal } from "@angular/core";
 import { vi } from "vitest";
+import { POINTS } from "../app/kinds/core";
 import type {
   CheckOutcome,
   CheckPhase,
@@ -8,15 +9,42 @@ import type {
   RoomEnd,
   RoomMode,
 } from "../app/services/room.service";
+import { roundBallots } from "../app/services/room-logic";
+import {
+  isAnonymous,
+  missingSettings,
+  optionLabels,
+  optionsOf,
+  type ResolvedKind,
+  type Settings,
+  type SettingValue,
+  summarize,
+} from "../app/shared/kind";
 
 /** Writable-signal stand-in for RoomService, for component tests. */
 export function createRoomServiceStub() {
   const connected = signal(true);
   const serverReady = signal(true);
+  const votes = signal<Record<string, string>>({});
+  const uniquePlayers = signal<Player[]>([]);
+  // The kind and what RoomService derives from it, through the same functions
+  const kind = signal<ResolvedKind>(POINTS);
+  const settings = signal<Settings>({});
+  const ballots = computed(() => roundBallots(kind(), settings(), votes(), uniquePlayers()));
   return {
     phase: signal<"voting" | "revealed">("voting"),
-    votes: signal<Record<string, string>>({}),
-    uniquePlayers: signal<Player[]>([]),
+    votes,
+    uniquePlayers,
+    kind,
+    pickedKind: kind,
+    settings,
+    labs: signal(false),
+    options: computed(() => optionsOf(kind(), settings())),
+    labels: computed(() => optionLabels(kind(), settings())),
+    missingSettings: computed(() => missingSettings(kind(), settings())),
+    anonymous: computed(() => isAnonymous(kind(), settings())),
+    ballots,
+    summary: computed(() => summarize(kind(), settings(), Object.values(ballots()))),
     checkPlayers: signal<Player[]>([]),
     checkPhase: signal<CheckPhase>("setup"),
     connected,
@@ -46,6 +74,12 @@ export function createRoomServiceStub() {
     connect: vi.fn<(code: string, name: string) => void>(),
     connectTo: vi.fn<(roomName: string, name: string, stateKey?: string) => void>(),
     disconnect: vi.fn<() => void>(),
+    vote: vi.fn<(value: string) => void>(),
+    clearVote: vi.fn<() => void>(),
+    selectKind: vi.fn<(kind: ResolvedKind) => void>(),
+    setSetting: vi.fn<(key: string, value: SettingValue) => void>(),
+    toggleLabs: vi.fn<() => void>(),
+    toggleTimerVisible: vi.fn<() => void>(),
     revealVotes: vi.fn<() => void>(),
     resetRound: vi.fn<() => void>(),
     newRound: vi.fn<() => void>(),

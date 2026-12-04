@@ -6,7 +6,9 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { POINTS } from "../../kinds/core";
 import { type HistoryEntry, RoomService } from "../../services/room.service";
+import { summarize } from "../../shared/kind";
 import { parseTicketUrl } from "../confidence-check/ticket-url";
 
 @Component({
@@ -63,7 +65,7 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
                   ></wa-icon>
                 </div>
               }
-              <div class="meta">
+              <div class="meta" [class.kind]="!!entry.kindId">
                 <span class="timestamp">{{ entry.timestamp | date: 'M/d/yyyy h:mm a' }}</span>
                 @if (entry.kind === 'confidence') {
                   @if (entry.result === 'confident') {
@@ -73,6 +75,18 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
                       Not confident (skipped)
                     </wa-tag>
                   }
+                } @else if (entry.kindId) {
+                  <span class="average">
+                    {{ entry.line }}
+                    @if (entry.outcome; as value) {
+                      <wa-copy-button
+                        [attr.value]="value"
+                        copy-label="Copy result"
+                        success-label="Copied!"
+                      ></wa-copy-button>
+                    }
+                  </span>
+                  <span class="timestamp">{{ entry.kindTitle }}</span>
                 } @else {
                   <span class="average">
                     {{ calcAverage(entry.votes) }}
@@ -90,12 +104,21 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
             <wa-divider style="margin: var(--wa-space-s) 0"></wa-divider>
             @if (entry.kind === 'confidence') {
               <span class="check-summary">{{ checkSummary(entry) }}</span>
+            } @else if (entry.anonymous) {
+              <div class="wa-grid wa-gap-2xs" style="--min-column-size: 160px">
+                @for (option of tally(entry); track option.text) {
+                  <div class="vote-entry">
+                    <span class="voter-name">{{ option.text }}</span>
+                    <span class="vote-value">{{ option.count }}</span>
+                  </div>
+                }
+              </div>
             } @else {
               <div class="wa-grid wa-gap-2xs" style="--min-column-size: 160px">
                 @for (vote of entry.votes | keyvalue; track vote.key) {
                   <div class="vote-entry">
                     <span class="voter-name">{{ entry.players[vote.key] || 'Unknown' }}</span>
-                    <span class="vote-value">{{ vote.value }}</span>
+                    <span class="vote-value">{{ voteText(entry, vote.value) }}</span>
                   </div>
                 }
               </div>
@@ -179,6 +202,12 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
       flex-shrink: 0;
     }
 
+    /* A kind's result line can be long: it wraps instead of widening the card */
+    .meta.kind {
+      flex-shrink: 1;
+      min-width: 7.5rem;
+    }
+
     .timestamp {
       display: block;
       color: var(--wa-color-neutral-on-quiet);
@@ -218,12 +247,14 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      min-width: 30%;
     }
 
+    /* A long answer wraps next to the name; a number never has to */
     .vote-value {
       font-weight: 700;
       color: var(--wa-color-brand-fill-loud);
-      flex-shrink: 0;
+      text-align: end;
     }
   `,
 })
@@ -273,17 +304,28 @@ export class VotingHistoryComponent {
     return parts.join("  ·  ");
   }
 
+  /** A vote as the round showed it; point-voting rounds stored the text itself. */
+  voteText(entry: HistoryEntry, vote: string): string {
+    return entry.labels?.[vote] ?? vote;
+  }
+
+  /** An anonymous round: how many chose each option. */
+  tally(entry: HistoryEntry): { text: string; count: number }[] {
+    const counts = new Map<string, number>();
+    for (const vote of Object.values(entry.votes)) {
+      const text = this.voteText(entry, vote);
+      counts.set(text, (counts.get(text) ?? 0) + 1);
+    }
+    return Array.from(counts, ([text, count]) => ({ text, count }));
+  }
+
+  // Point-voting rounds store only the votes: they are summed up as point voting does today.
+
   averageValue(votes: Record<string, string>): string | null {
-    const nums = Object.values(votes)
-      .map((v) => parseFloat(v))
-      .filter((v) => !Number.isNaN(v));
-    if (nums.length === 0) return null;
-    const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
-    return avg % 1 === 0 ? avg.toString() : avg.toFixed(1);
+    return summarize(POINTS, {}, Object.values(votes)).outcome || null;
   }
 
   calcAverage(votes: Record<string, string>): string {
-    const value = this.averageValue(votes);
-    return value === null ? "No numeric votes" : `Avg: ${value}`;
+    return summarize(POINTS, {}, Object.values(votes)).line;
   }
 }

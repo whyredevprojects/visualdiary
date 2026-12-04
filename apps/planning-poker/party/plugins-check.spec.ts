@@ -1,0 +1,139 @@
+// scripts/check-plugins.ts, run the way CI runs it: plain Node, no build. It is the only gate
+// between a plugin pull request and production, so what it refuses is pinned here.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const SCRIPT = join(import.meta.dirname, "../scripts/check-plugins.ts");
+const KIND = {
+  schema: 1,
+  id: "mood",
+  title: "Mood",
+  prompt: "",
+  options: [
+    { value: "up", label: "Up" },
+    { value: "down", label: "Down" },
+  ],
+  ballot: "radios",
+  visibility: "hidden",
+  results: { layout: "per-person", stat: "mode" },
+};
+
+let dir: string;
+
+/** Writes `content` (JSON unless it is text) to `path` under the plugins folder. */
+function put(path: string, content: unknown): void {
+  const file = join(dir, path);
+  mkdirSync(dirname(file), { recursive: true });
+  const raw = typeof content === "string" || content instanceof Uint8Array;
+  writeFileSync(file, raw ? content : JSON.stringify(content));
+}
+
+function run(...args: string[]): { ok: boolean; out: string } {
+  const result = spawnSync(process.execPath, [SCRIPT, "--check", ...args], { encoding: "utf8" });
+  return { ok: result.status === 0, out: result.stdout + result.stderr };
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pp-plugins-"));
+});
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("check-plugins.ts", () => {
+  it("PLUG-01: the repository's own plugin kinds pass", () => {
+    const { ok, out } = run();
+    expect(out).toMatch(/^Plugin kinds: \d+ OK/);
+    expect(ok).toBe(true);
+  });
+
+  it("PLUG-02: a folder per kind, each with its kind.json, and a README", () => {
+    put("mood/kind.json", KIND);
+    put("vibe/kind.json", { ...KIND, id: "vibe" });
+    put("README.md", "# Plugins");
+    expect(run(dir)).toEqual({ ok: true, out: "Plugin kinds: 2 OK (mood, vibe)\n" });
+  });
+
+  it("PLUG-03: an empty folder is fine", () => {
+    expect(run(dir)).toEqual({ ok: true, out: "Plugin kinds: 0 OK ()\n" });
+  });
+
+  it.each([
+    ["a file beside the folders", "notes.txt", "x", "plugins/notes.txt: only README.md and one"],
+    ["a second file in a kind's folder", "mood/helper.js", "x", "must hold exactly one file"],
+    ["a folder in a kind's folder", "mood/assets/a.json", {}, "must hold exactly one file"],
+    ["a folder without a manifest", "empty/readme.txt", "x", "plugins/empty: must hold exactly"],
+    ["a README that is a folder", "README.md/kind.json", KIND, '"id" must be "README.md"'],
+    ["a hidden file", ".env", "x", "plugins/.env: only README.md"],
+  ])("PLUG-04: refuses %s", (_, path, content, problem) => {
+    put("mood/kind.json", KIND);
+    put(path, content);
+    const { ok, out } = run(dir);
+    expect(out).toContain(problem);
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-05: refuses links", () => {
+    put("mood/kind.json", KIND);
+    mkdirSync(join(dir, "vibe"));
+    symlinkSync(join(dir, "mood/kind.json"), join(dir, "vibe/kind.json"));
+    symlinkSync(join(dir, "mood"), join(dir, "copy"));
+    const { ok, out } = run(dir);
+    expect(out).toContain("plugins/vibe: must hold exactly one file, kind.json");
+    expect(out).toContain("plugins/copy: only README.md and one folder per kind");
+    expect(ok).toBe(false);
+  });
+
+  it.each([
+    ["text that isn't JSON", "{ schema: 1 }", "not valid JSON"],
+    ["JSON that isn't a kind", [], "the kind must be an object"],
+    ["a kind with another id than its folder", { ...KIND, id: "vibe" }, '"id" must be "mood"'],
+    ["a key the schema doesn't know", { ...KIND, script: "alert(1)" }, 'unknown key "script"'],
+    ["a schema from the future", { ...KIND, schema: 2 }, '"schema" must be 1'],
+    ["a manifest over 4 kB", { ...KIND, prompt: "x".repeat(4096) }, "the limit is 4096"],
+    ["bytes that aren't UTF-8", Uint8Array.of(0x22, 0xff, 0x22), "not valid JSON"],
+  ])("PLUG-06: refuses %s", (_, content, problem) => {
+    put("mood/kind.json", content);
+    const { ok, out } = run(dir);
+    expect(out).toContain("✗ plugins/mood/kind.json: ");
+    expect(out).toContain(problem);
+    expect(out).toContain("See plugins/README.md");
+    expect(ok).toBe(false);
+  });
+
+  it.each(["points", "confidence"])("PLUG-07: refuses the built-in id %s", (id) => {
+    put(`${id}/kind.json`, { ...KIND, id });
+    const { ok, out } = run(dir);
+    expect(out).toContain(`"${id}" is the id of a built-in voting type`);
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-08: refuses a `next` that names no plugin kind, or loops", () => {
+    const gate = { ...KIND, closeWhen: "all-answered" };
+    put("mood/kind.json", { ...gate, next: [{ kind: "points" }] });
+    put("loop/kind.json", { ...gate, id: "loop", next: [{ kind: "loop" }] });
+    const { ok, out } = run(dir);
+    expect(out).toContain('plugins/mood/kind.json: "next" names "points", which is not a plugin');
+    expect(out).toContain('plugins/loop/kind.json: its "next" rules chain more than 3 kinds');
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-09: refuses more than 24 kinds", () => {
+    for (let i = 0; i < 25; i++) put(`kind-${i}/kind.json`, { ...KIND, id: `kind-${i}` });
+    const { ok, out } = run(dir);
+    expect(out).toContain("plugins: 25 kinds; the limit is 24");
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-10: reports every problem in one run", () => {
+    put("mood/kind.json", { ...KIND, title: "", ballot: "dial" });
+    put("vibe/kind.json", "nope");
+    const { out } = run(dir);
+    expect(out).toContain('"title" must be');
+    expect(out).toContain('"ballot" must be');
+    expect(out).toContain("plugins/vibe/kind.json: not valid JSON");
+    expect(out).toContain("Plugin kinds: 3 problem(s).");
+  });
+});

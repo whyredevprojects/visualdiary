@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "triage",
+  "title": "Triage refinement",
+  "prompt": "Does it fit?",
+  "options": [
+    { "value": "fits", "label": "Fits", "icon": "🟢" },
+    { "value": "probably", "label": "Probably", "icon": "🟡" },
+    { "value": "no", "label": "Doesn't fit", "icon": "🔴" },
+    { "value": "question", "label": "Question", "icon": "❓" }
+  ],
+  "ballot": "radios",
+  "defaultValue": "probably",
+  "visibility": "live",
+  "results": { "layout": "per-person", "stat": "mode" }
+}

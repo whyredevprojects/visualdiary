@@ -113,7 +113,12 @@ import { RoomService } from "../../services/room.service";
             {{ statusMessage() }}
           </span>
           <div slot="end" class="wa-cluster wa-gap-s">
-            <wa-button variant="brand" appearance="filled" (click)="revealAndCopy()">
+            <wa-button
+              variant="brand"
+              appearance="filled"
+              [attr.disabled]="room.kind().closeWhen && !room.canRequestChecks() ? '' : null"
+              (click)="revealAndCopy()"
+            >
               <wa-icon slot="start" name="eye"></wa-icon>
               Reveal Votes
             </wa-button>
@@ -165,14 +170,14 @@ import { RoomService } from "../../services/room.service";
 export class ActionBarComponent {
   readonly room = inject(RoomService);
 
-  readonly voteCount = computed(() => Object.keys(this.room.votes()).length);
+  readonly voteCount = computed(() => Object.keys(this.room.ballots()).length);
 
   readonly voters = computed(() => this.room.uniquePlayers().filter((p) => !p.observer));
 
   readonly allVoted = computed(() => {
     const voters = this.voters();
-    const votes = this.room.votes();
-    return voters.length > 0 && voters.every((p) => votes[p.peerId] != null);
+    const ballots = this.room.ballots();
+    return voters.length > 0 && voters.every((p) => ballots[p.peerId] != null);
   });
 
   readonly statusMessage = computed(() => {
@@ -196,25 +201,22 @@ export class ActionBarComponent {
     }
   });
 
-  /** Final points for the revealed round (formatted average), or null if no numeric votes. */
-  readonly averageValue = computed(() => {
-    const numericVotes = Object.values(this.room.votes())
-      .map((v) => parseFloat(v))
-      .filter((v) => !Number.isNaN(v));
-    if (numericVotes.length === 0) return null;
-    const avg = numericVotes.reduce((a, b) => a + b, 0) / numericVotes.length;
-    return avg % 1 === 0 ? avg.toString() : avg.toFixed(1);
-  });
+  /**
+   * Final points for the round (formatted average); null if there are no numeric votes, or the
+   * kind doesn't average.
+   */
+  readonly averageValue = computed(() =>
+    this.room.kind().results.stat === "mean" ? this.room.summary().outcome || null : null,
+  );
 
-  readonly averageText = computed(() => {
-    const value = this.averageValue();
-    return value === null ? "No numeric votes" : `Avg: ${value}`;
-  });
+  /** The round's result in one line, as the kind sums it up. */
+  readonly averageText = computed(() => this.room.summary().line);
 
   /** Reveals votes and copies the final points (average) to the clipboard. */
   revealAndCopy(): void {
-    const value = this.averageValue();
     this.room.revealVotes();
+    // Read after the reveal, which may have counted the kind's default for some
+    const value = this.averageValue();
     if (value === null) return;
     navigator.clipboard
       .writeText(value)

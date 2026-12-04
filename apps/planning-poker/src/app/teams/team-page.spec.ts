@@ -300,6 +300,75 @@ describe("members", () => {
   });
 });
 
+describe("admins", () => {
+  const ADA = member({ userId: "user-ada", name: "Ada", role: "admin" });
+  const OWNER = member({ userId: "user-olive", name: "Olive", role: "owner" });
+
+  it("TEAM-35: the row menus follow section 3.3's table", async () => {
+    const asOwner = await setup(teamDetail({ members: [member(), ADA, BOB] }));
+    expect(asOwner.memberActions(member())).toEqual([]);
+    expect(asOwner.memberActions(ADA)).toEqual(["remove-admin", "make-owner", "remove"]);
+    expect(asOwner.memberActions(BOB)).toEqual(["make-admin", "make-owner", "remove"]);
+
+    const me = member({ role: "admin" });
+    const asAdmin = await setup(teamDetail({ role: "admin", members: [OWNER, me, ADA, BOB] }));
+    expect(asAdmin.canManage()).toBe(true);
+    expect(asAdmin.isOwner()).toBe(false);
+    expect(asAdmin.memberActions(OWNER)).toEqual([]);
+    expect(asAdmin.memberActions(ADA)).toEqual(["remove-admin", "remove"]);
+    expect(asAdmin.memberActions(me)).toEqual([]);
+    expect(asAdmin.memberActions(BOB)).toEqual(["make-admin", "remove"]);
+
+    const asMember = await setup(teamDetail({ role: "member", members: [OWNER, ADA, BOB] }));
+    expect(asMember.canManage()).toBe(false);
+    expect([OWNER, ADA, BOB].flatMap((m) => asMember.memberActions(m))).toEqual([]);
+  });
+
+  it("TEAM-36: make admin asks first; remove admin doesn't", async () => {
+    const c = await setup(teamDetail({ members: [member(), BOB] }));
+    api.makeAdmin.mockResolvedValue(teamDetail({ members: [member(), { ...BOB, role: "admin" }] }));
+    c.confirmMakeAdmin(BOB);
+    expect(c.pending()).toMatchObject({ title: "Make Bob an admin?", confirmLabel: "Make admin" });
+    expect(c.pending()?.message).toContain("They can't delete the team");
+    await c.runPending();
+    expect(api.makeAdmin).toHaveBeenCalledWith(TEAM_ID, BOB.userId);
+    expect(c.team()?.members[1]?.role).toBe("admin");
+
+    api.removeAdmin.mockResolvedValue(teamDetail({ members: [member(), BOB] }));
+    await c.removeAdmin({ ...BOB, role: "admin" });
+    expect(api.removeAdmin).toHaveBeenCalledWith(TEAM_ID, BOB.userId);
+    expect(c.pending()).toBeNull();
+    expect(c.team()?.members[1]?.role).toBe("member");
+  });
+
+  it("TEAM-37: make owner says you stay as an admin", async () => {
+    const c = await setup(teamDetail({ members: [member(), BOB] }));
+    c.confirmMakeOwner(BOB);
+    expect(c.pending()?.message).toBe(
+      "They'll be able to delete the team and manage its admins. You'll stay in the team as an admin.",
+    );
+  });
+
+  it("TEAM-38: badges and the meta line show the roles", async () => {
+    api.team.mockResolvedValue(
+      teamDetail({ role: "admin", members: [OWNER, member({ role: "admin" }), BOB] }),
+    );
+    const fixture = TestBed.createComponent(TeamPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain("3 members · you're an admin");
+    const badges = Array.from(el.querySelectorAll(".rows wa-badge")).map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(badges).toEqual(["Owner", "Admin"]);
+    // An admin's menus: only Bob's row has one
+    expect(el.querySelectorAll(".rows wa-dropdown")).toHaveLength(1);
+    fixture.destroy();
+  });
+});
+
 describe("rendering", () => {
   it("TEAM-40: rows, Live now, members and archived rooms render", async () => {
     api.team.mockResolvedValue(

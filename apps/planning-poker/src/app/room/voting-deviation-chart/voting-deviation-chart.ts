@@ -136,9 +136,9 @@ export class VotingDeviationChartComponent {
     },
   };
 
-  /** Point-voting rounds only; confidence checks have no numbers to chart. */
+  /** Point-voting rounds only; confidence checks and other kinds have no points to chart. */
   readonly pointHistory = computed(() =>
-    this.room.resolvedHistory().filter((e) => e.kind !== "confidence"),
+    this.room.resolvedHistory().filter((e) => e.kind !== "confidence" && !e.kindId),
   );
 
   readonly chartData = computed((): ChartData<"line"> => {

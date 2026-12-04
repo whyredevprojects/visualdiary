@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "poll",
+  "title": "Poll",
+  "prompt": "{question}",
+  "settings": [
+    { "key": "question", "label": "Question", "type": "text" },
+    { "key": "options", "label": "Option", "type": "list", "min": 2, "max": 10 },
+    { "key": "anonymous", "label": "Anonymous", "type": "checkbox" }
+  ],
+  "options": { "fromSetting": "options" },
+  "ballot": "radios",
+  "visibility": "hidden",
+  "anonymous": { "whenSetting": "anonymous" },
+  "results": { "layout": "per-option", "stat": "mode" }
+}

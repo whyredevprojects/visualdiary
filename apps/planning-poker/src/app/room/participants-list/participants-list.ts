@@ -54,6 +54,7 @@ import { RoomService } from "../../services/room.service";
                 </wa-tag>
               } @else {
                 <wa-tag
+                  class="vote"
                   variant="brand"
                   appearance="filled"
                   size="s"
@@ -118,6 +119,20 @@ import { RoomService } from "../../services/room.service";
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+
+    /* A long answer wraps inside its tag and leaves the name its room */
+    .status-badge {
+      max-width: 65%;
+    }
+
+    .vote {
+      height: auto;
+      min-height: calc(var(--wa-form-control-height) * 0.8);
+      padding-block: 0.25em;
+      line-height: 1.3;
+      white-space: normal;
+      text-align: end;
+    }
   `,
 })
 export class ParticipantsListComponent {
@@ -132,13 +147,11 @@ export class ParticipantsListComponent {
       .toUpperCase();
   }
 
+  /** The player's vote as text, for when it shows (see `statusClass`). */
   statusText(peerId: string): string {
-    const votes = this.room.votes();
-    const phase = this.room.phase();
-    if (phase === "revealed") {
-      return votes[peerId] ?? "–";
-    }
-    return votes[peerId] != null ? "Voted ✓" : "Waiting…";
+    const vote = this.room.ballots()[peerId];
+    if (vote == null || this.room.anonymous()) return "–";
+    return this.room.labels()[vote] ?? vote;
   }
 
   /**
@@ -160,11 +173,17 @@ export class ParticipantsListComponent {
     }
   }
 
+  /**
+   * `revealed` shows the player's vote: once the round is revealed or, for a kind with live
+   * votes, as soon as it is cast. An anonymous round only ever shows who voted.
+   */
   statusClass(peerId: string): string {
     if (this.room.mode() === "confidence") return "none";
-    const votes = this.room.votes();
-    const phase = this.room.phase();
-    if (phase === "revealed") return "revealed";
-    return votes[peerId] != null ? "voted" : "waiting";
+    const voted = this.room.ballots()[peerId] != null;
+    if (this.room.phase() === "revealed") {
+      return voted && this.room.anonymous() ? "voted" : "revealed";
+    }
+    if (!voted) return "waiting";
+    return this.room.kind().visibility === "live" ? "revealed" : "voted";
   }
 }

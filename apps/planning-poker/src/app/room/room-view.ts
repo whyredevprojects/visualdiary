@@ -6,12 +6,19 @@ import {
   effect,
   inject,
   input,
+  signal,
 } from "@angular/core";
 import confetti from "canvas-confetti";
+import { POINTS } from "../kinds/core";
+import { loadPluginKinds } from "../kinds/registry";
 import { type RoomMode, RoomService } from "../services/room.service";
+import type { ResolvedKind } from "../shared/kind";
+import type { TeamKindsDto } from "../shared/team-api";
 import { ActionBarComponent } from "./action-bar/action-bar";
-import { CardGridComponent } from "./card-grid/card-grid";
+import { BallotComponent } from "./ballot/ballot";
 import { ConfidenceCheckComponent } from "./confidence-check/confidence-check";
+import { KindSettingsComponent } from "./kind-settings/kind-settings";
+import { OptionResultsComponent } from "./option-results/option-results";
 import { ParticipantsListComponent } from "./participants-list/participants-list";
 import { SessionHeaderComponent } from "./session-header/session-header";
 import { TimerComponent } from "./timer/timer";
@@ -26,7 +33,9 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
   selector: "app-room-view",
   imports: [
     SessionHeaderComponent,
-    CardGridComponent,
+    BallotComponent,
+    KindSettingsComponent,
+    OptionResultsComponent,
     ParticipantsListComponent,
     ActionBarComponent,
     VotingHistoryComponent,
@@ -40,20 +49,77 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
       <app-session-header [heading]="heading()" [sessionLabel]="sessionLabel()" />
 
       <div class="mode-switch">
-        <div class="segmented" role="radiogroup" aria-label="Room mode">
-          @for (m of modes; track m.value) {
+        <div class="kinds" role="radiogroup" aria-label="Room mode">
+          <div class="segmented">
+            @for (m of shownModes(); track m.value) {
+              <wa-button
+                size="s"
+                [attr.variant]="playing(m.value) ? 'brand' : 'neutral'"
+                [attr.appearance]="playing(m.value) ? 'filled' : 'outlined'"
+                role="radio"
+                [attr.aria-checked]="playing(m.value)"
+                [attr.disabled]="
+                  room.checkPhase() === 'checking' || !room.canRequestChecks() ? '' : null
+                "
+                (click)="m.value === 'points' ? room.selectKind(points) : room.setMode(m.value)"
+              >
+                {{ m.label }}
+                @if (m.value === 'points' && pointsRemoved()) {
+                  <wa-badge variant="neutral" pill>Removed</wa-badge>
+                }
+              </wa-button>
+            }
+          </div>
+          @for (kind of pluginKinds(); track kind.id) {
             <wa-button
               size="s"
-              [attr.variant]="room.mode() === m.value ? 'brand' : 'neutral'"
-              [attr.appearance]="room.mode() === m.value ? 'filled' : 'outlined'"
+              [attr.variant]="playing(kind) ? 'brand' : 'neutral'"
+              [attr.appearance]="playing(kind) ? 'filled' : 'outlined'"
               role="radio"
-              [attr.aria-checked]="room.mode() === m.value"
+              [attr.aria-checked]="playing(kind)"
               [attr.disabled]="
-                room.checkPhase() === 'checking' || !room.canRequestChecks() ? '' : null
+                room.checkPhase() === 'checking' ||
+                (room.mode() === 'confidence' && !room.canRequestChecks())
+                  ? ''
+                  : null
               "
-              (click)="room.setMode(m.value)"
+              (click)="room.selectKind(kind)"
             >
-              {{ m.label }}
+              {{ kind.title }}
+            </wa-button>
+          }
+          @for (saved of savedKinds(); track saved.kind.id) {
+            <wa-button
+              size="s"
+              [attr.variant]="playing(saved.kind) ? 'brand' : 'neutral'"
+              [attr.appearance]="playing(saved.kind) ? 'filled' : 'outlined'"
+              role="radio"
+              [attr.aria-checked]="playing(saved.kind)"
+              [attr.title]="saved.hint"
+              [attr.disabled]="
+                room.checkPhase() === 'checking' ||
+                (room.mode() === 'confidence' && !room.canRequestChecks())
+                  ? ''
+                  : null
+              "
+              (click)="room.selectKind(saved.kind, saved.rev)"
+            >
+              {{ saved.label }}
+              <wa-badge variant="brand" appearance="outlined" pill>Custom</wa-badge>
+            </wa-button>
+          }
+          @if (removedKind(); as removed) {
+            <wa-button
+              size="s"
+              [attr.variant]="playing(removed) ? 'brand' : 'neutral'"
+              [attr.appearance]="playing(removed) ? 'filled' : 'outlined'"
+              role="radio"
+              [attr.aria-checked]="playing(removed)"
+              title="Turned off for this team. It stays until the room picks another type."
+              [attr.disabled]="''"
+            >
+              {{ removed.title }}
+              <wa-badge variant="neutral" pill>Removed</wa-badge>
             </wa-button>
           }
         </div>
@@ -96,8 +162,17 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
           <app-timer [isObserver]="room.isObserver()" />
         }
 
+        @if (room.kind().settings) {
+          <app-kind-settings />
+        }
         @if (!room.isObserver()) {
-          <app-card-grid />
+          <app-ballot />
+        }
+        @if (
+          room.kind().results.layout === 'per-option' &&
+          (room.phase() === 'revealed' || room.kind().visibility === 'live')
+        ) {
+          <app-option-results />
         }
       }
       <app-participants-list />
@@ -112,6 +187,13 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .mode-switch {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--wa-space-s);
+    }
+
+    .kinds {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
@@ -151,29 +233,117 @@ export class RoomViewComponent {
   readonly heading = input("Planning Poker");
   /** What the header's copy-link button shows; defaults to the room code from the URL. */
   readonly sessionLabel = input<string | null>(null);
+  /**
+   * A team room: the picker offers exactly the voting types the team has on (`kindList`). A
+   * quick room offers every built-in one (point voting, the confidence check and the plugin
+   * kinds) and the saved types in `kindList`.
+   */
+  readonly team = input(false);
+  /**
+   * Team rooms: the team's list (`GET /teams/:id/kinds`), null while it loads. Quick rooms: the
+   * signed-in person's saved types (`off` empty), or null.
+   */
+  readonly kindList = input<TeamKindsDto | null>(null);
 
   readonly modes: { value: RoomMode; label: string }[] = [
     { value: "points", label: "Point voting" },
     { value: "confidence", label: "Confidence check" },
   ];
 
-  private confettiFired = false;
-
-  readonly hasConsensus = computed(() => {
-    const phase = this.room.phase();
-    if (phase !== "revealed") return false;
-    const votes = this.room.votes();
-    const players = this.room.uniquePlayers();
-    const observerIds = new Set(players.filter((p) => p.observer).map((p) => p.peerId));
-    const voteValues = Object.entries(votes)
-      .filter(([peerId]) => !observerIds.has(peerId))
-      .map(([, v]) => v)
-      .filter((v) => v !== "?");
-    if (voteValues.length < 2) return false;
-    return voteValues.every((v) => v === voteValues[0]);
+  readonly points = POINTS;
+  private readonly loadedPlugins = signal<readonly ResolvedKind[] | null>(null);
+  private readonly off = computed(() => new Set(this.kindList()?.off ?? []));
+  /**
+   * The plugin kinds this room can pick: those not turned off (a quick room turns none off).
+   * Team rooms offer none until the team's list loads too.
+   */
+  readonly pluginKinds = computed(() => {
+    if (this.team() && !this.kindList()) return [];
+    return (this.loadedPlugins() ?? []).filter((kind) => !this.off().has(kind.id));
+  });
+  /**
+   * The saved types offered, by title. A button whose title another one in the picker shares
+   * adds its creator's name.
+   */
+  readonly savedKinds = computed(() => {
+    const saved = this.kindList()?.kinds ?? [];
+    const titles = [
+      ...this.modes.map((m) => m.label),
+      ...this.pluginKinds().map((k) => k.title),
+      ...saved.map((k) => k.kind.title),
+    ];
+    return saved.map((entry) => {
+      const by = entry.createdByName ?? "a former member";
+      const shared = titles.filter((t) => t === entry.kind.title).length > 1;
+      return {
+        kind: entry.kind,
+        rev: entry.rev,
+        label: shared ? `${entry.kind.title} · ${by}` : entry.kind.title,
+        hint: this.team() ? `By ${by} · only in this team` : `By ${by}`,
+      };
+    });
+  });
+  /**
+   * Team rooms: nothing the team has on can be played (every type off, or the saved ones need
+   * fixing), so point voting stays offered as the fallback.
+   */
+  private readonly nothingOn = computed(
+    () =>
+      this.team() &&
+      this.kindList() !== null &&
+      this.loadedPlugins() !== null &&
+      this.off().has(POINTS.id) &&
+      this.pluginKinds().length === 0 &&
+      this.savedKinds().length === 0,
+  );
+  /** Team rooms: whether the team has point voting (or the confidence check) on. */
+  private readonly modeOn = (mode: RoomMode): boolean =>
+    !this.team() || !this.off().has(mode) || (mode === "points" && this.nothingOn());
+  /** The room plays point voting though the team turned it off: shown, marked Removed. */
+  readonly pointsRemoved = computed(
+    () => !this.modeOn("points") && this.room.pickedKind().id === POINTS.id,
+  );
+  readonly shownModes = computed(() =>
+    this.modes.filter(
+      (m) => this.modeOn(m.value) || (m.value === "points" && this.pointsRemoved()),
+    ),
+  );
+  /**
+   * Team rooms: the picked kind once the team's list no longer offers it (turned off, deleted,
+   * or needing fixing). The room keeps playing its copy until it picks another type.
+   */
+  readonly removedKind = computed(() => {
+    const picked = this.room.pickedKind();
+    if (!this.team() || !this.kindList() || this.loadedPlugins() === null || picked === POINTS) {
+      return null;
+    }
+    const offered = [...this.pluginKinds(), ...this.savedKinds().map((k) => k.kind)];
+    return offered.some((k) => k.id === picked.id) ? null : picked;
   });
 
+  private confettiFired = false;
+
+  /** The revealed round is one to celebrate (the kind says when: see `summarize`). */
+  readonly hasConsensus = computed(
+    () => this.room.phase() === "revealed" && this.room.summary().celebrate,
+  );
+
   constructor() {
+    effect(() => this.room.setKindList(this.kindList()?.kinds ?? []));
+    // A team that turned point voting off: a room still on it, before anyone voted, moves to the
+    // first type the team has on. Every client picks the same one, so their writes agree.
+    effect(() => {
+      if (!this.pointsRemoved() || this.room.mode() !== "points") return;
+      if (this.room.phase() !== "voting" || Object.keys(this.room.votes()).length > 0) return;
+      const [plugin] = this.pluginKinds();
+      const [saved] = this.savedKinds();
+      if (plugin) this.room.selectKind(plugin);
+      else if (saved) this.room.selectKind(saved.kind, saved.rev);
+    });
+    loadPluginKinds().then(
+      (kinds) => this.loadedPlugins.set(kinds),
+      (err: unknown) => console.error("Failed to load the plugin voting types", err),
+    );
     // Confidence check: celebrate only when we watched the check finish, not on load/join
     let lastCheckPhase = this.room.checkPhase();
     effect(() => {
@@ -191,6 +361,13 @@ export class RoomViewComponent {
         this.confettiFired = false;
       }
     });
+  }
+
+  /** Whether the room is in this mode or, in point-voting mode, voting with this kind. */
+  playing(what: RoomMode | ResolvedKind): boolean {
+    if (what === "confidence") return this.room.mode() === "confidence";
+    const kind = what === "points" ? POINTS : what;
+    return this.room.mode() === "points" && this.room.pickedKind().id === kind.id;
   }
 
   private fireConfetti(): void {

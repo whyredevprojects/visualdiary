@@ -5,6 +5,9 @@ import type { TeamRoomDto, TeamSessionDto } from "../shared/team-api";
 /** Team and room details refresh this often while the page is visible (counts, live state). */
 export const REFRESH_MS = 30_000;
 
+/** The room page refetches the team's voting types on refocus at most this often. */
+export const KINDS_REFRESH_MS = 60_000;
+
 const dayMonth = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 const dayMonthYear = new Intl.DateTimeFormat(undefined, {
   day: "numeric",

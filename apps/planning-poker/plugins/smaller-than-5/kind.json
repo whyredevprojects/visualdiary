@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "smaller-than-5",
+  "title": "Smaller than a 5?",
+  "prompt": "Is it smaller than a 5?",
+  "options": [
+    { "value": "unsure", "label": "Not sure" },
+    { "value": "lt5", "label": "<5", "weight": 3 },
+    { "value": "2", "label": "2", "weight": 2 },
+    { "value": "1", "label": "1", "weight": 1 }
+  ],
+  "ballot": "radios",
+  "defaultValue": "unsure",
+  "visibility": "hidden",
+  "results": { "layout": "per-person", "stat": "mean" }
+}

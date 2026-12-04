@@ -29,6 +29,18 @@ const signedInGuard = lazyGuard((m) => m.signedInGuard);
 const teamElements = () => import("./shared/web-awesome-teams");
 const roomElements = () => import("./room/web-awesome");
 
+/** The voting type editor: its preview renders room components, its JSON a wa-textarea. */
+const editor = () =>
+  Promise.all([
+    import("./voting-types/kind-editor"),
+    teamElements(),
+    roomElements(),
+    import("./voting-types/web-awesome-editor"),
+  ]).then(([m]) => m.KindEditorComponent);
+
+/** Leaving the editor with unsaved changes asks first. */
+const unsavedChanges = (page: { canLeave(): boolean }) => page.canLeave();
+
 export const routes: Routes = [
   {
     path: "",
@@ -55,7 +67,10 @@ export const routes: Routes = [
     path: "team/:teamId",
     canActivate: [signedInGuard],
     loadComponent: () =>
-      Promise.all([import("./teams/team-page"), teamElements()]).then(([m]) => m.TeamPageComponent),
+      // Room elements too: the Voting types' View dialog previews a ballot
+      Promise.all([import("./teams/team-page"), teamElements(), roomElements()]).then(
+        ([m]) => m.TeamPageComponent,
+      ),
   },
   {
     path: "team/:teamId/room/:roomId",
@@ -64,6 +79,29 @@ export const routes: Routes = [
       Promise.all([import("./teams/team-room-page"), roomElements(), teamElements()]).then(
         ([m]) => m.TeamRoomPageComponent,
       ),
+  },
+  {
+    path: "voting-types",
+    title: "My voting types · Planning Poker",
+    canActivate: [signedInGuard],
+    loadComponent: () =>
+      Promise.all([import("./voting-types/voting-types-page"), teamElements()]).then(
+        ([m]) => m.VotingTypesPageComponent,
+      ),
+  },
+  {
+    path: "voting-types/new",
+    title: "New voting type · Planning Poker",
+    canActivate: [signedInGuard],
+    canDeactivate: [unsavedChanges],
+    loadComponent: editor,
+  },
+  {
+    path: "voting-types/:kindId",
+    title: "Voting type · Planning Poker",
+    canActivate: [signedInGuard],
+    canDeactivate: [unsavedChanges],
+    loadComponent: editor,
   },
   // Old session links: replaced by the session's room URL
   {

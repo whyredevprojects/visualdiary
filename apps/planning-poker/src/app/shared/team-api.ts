@@ -1,5 +1,6 @@
 // The Worker's /api contract for accounts and teams, shared by the Angular app and party/api.
 // Times are Unix epoch milliseconds. Errors are `ApiErrorBody` with the HTTP status.
+import type { ResolvedKind } from "./kind";
 
 /** The PartyServer party (Durable Object namespace) every room lives in. */
 export const PARTY = "planning-poker";
@@ -87,9 +88,31 @@ export const LIMITS = {
   roomsPerTeam: 30,
   /** Ended sessions per page of a room's history (`SessionPageDto`). */
   sessionsPerPage: 20,
+  /** Voting types one person can save (open question 4 of custom-kinds-ux.md). */
+  kindsPerPerson: 20,
+  /** Saved voting types enabled in one team (open question 4). */
+  kindsPerTeam: 12,
+  /** A saved voting type with its stages inlined, as JSON bytes: bounds what a room doc holds. */
+  kindResolvedBytes: 16 * 1024,
+  /** The body of a request that saves a voting type, in bytes, checked before parsing. */
+  kindRequestBytes: 32 * 1024,
 } as const;
 
-export type TeamRole = "owner" | "member";
+/**
+ * A member's role. One owner per team; any of the others can be admins. An admin can do what the
+ * owner can, except deleting the team, changing its owner and managing admins.
+ */
+export type TeamRole = "owner" | "admin" | "member";
+
+/** Owner or admin: renames the team, manages the invite link, members, rooms and voting types. */
+export const canManage = (role: TeamRole): boolean => role !== "member";
+
+/**
+ * Who makes, unmakes and removes admins: the owner and admins (the owner's decision on open
+ * question 1 of custom-kinds-ux.md). Nobody can act on the owner. The Worker's SQL says the same
+ * in `CALLER_MANAGES_ADMINS` (party/api/store.ts).
+ */
+export const canManageAdmins = (role: TeamRole): boolean => role !== "member";
 
 export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> };
@@ -118,6 +141,36 @@ export const ROOM_ERROR_CODES = {
 } as const;
 
 export type RoomErrorCode = (typeof ROOM_ERROR_CODES)[keyof typeof ROOM_ERROR_CODES];
+
+/**
+ * `ApiErrorBody.error.code` values of the voting type endpoints (section 10 of
+ * docs/planning-poker/custom-kinds-ux.md).
+ */
+export const KIND_ERROR_CODES = {
+  /**
+   * 400 on saving a voting type that fails the check (`fields.manifest`: the problems, one per
+   * line); 409 on enabling one that no longer passes it.
+   */
+  invalidKind: "invalid_kind",
+  /**
+   * 409: the person has LIMITS.kindsPerPerson voting types, or the team LIMITS.kindsPerTeam
+   * saved types on.
+   */
+  kindLimit: "kind_limit",
+  /** 409: another of the person's voting types has that `id` (in its JSON). */
+  idTaken: "id_taken",
+  /** 409 on deleting a voting type another of the person's types names in `next`. */
+  kindInUse: "kind_in_use",
+  /** 403 on creating a voting type without being owner or admin of any team. */
+  notEligible: "not_eligible",
+  /**
+   * 409 on turning off (or deleting) the last voting type on in a team. The confidence check
+   * doesn't count: a team keeps at least one voting type on.
+   */
+  lastKind: "last_kind",
+} as const;
+
+export type KindErrorCode = (typeof KIND_ERROR_CODES)[keyof typeof KIND_ERROR_CODES];
 
 export interface UserDto {
   id: string;
@@ -200,6 +253,12 @@ export interface TeamDetailDto {
   closedSessions: TeamSessionDto[];
   /** The team's current invite link (any member may share it), or null when it is turned off. */
   invite: InviteDto | null;
+  /**
+   * The team's voting types: the built-in ones (on unless turned off), then the saved types on,
+   * by title. For an owner or admin also the saved types that are off: those their creator added
+   * to the team, and the caller's own not added yet.
+   */
+  kinds: TeamKindSummaryDto[];
 }
 
 /** A team's invite link. Share `${origin}${path}`. */
@@ -245,13 +304,14 @@ export interface TeamSessionDetailDto {
 // --- Rooms ---
 //
 // Endpoints of the rooms contract. Under /api: 401 signed out, 404 not a member or no such room,
-// 403 owner-only.
+// 403 for a member where the owner or an admin is needed.
 //   GET    /teams/:id                               member  TeamDetailDto (with rooms)
 //   POST   /teams                                   anyone  CreateTeamResponse; also creates "General"
 //   POST   /teams/:id/rooms                         member  201 TeamRoomDto; 409 name_taken | room_limit
 //   GET    /teams/:id/rooms/:roomId                 member  TeamRoomDetailDto
-//   PATCH  /teams/:id/rooms/:roomId                 member (name) / owner (archived)  TeamRoomDto
-//   DELETE /teams/:id/rooms/:roomId                 owner   204 (sessions go with it)
+//   PATCH  /teams/:id/rooms/:roomId                 member (name) / owner, admin (archived)
+//                                                           TeamRoomDto
+//   DELETE /teams/:id/rooms/:roomId                 owner, admin  204 (sessions go with it)
 //   GET    /teams/:id/rooms/:roomId/sessions?before= member SessionPageDto
 //   POST   /teams/:id/rooms/:roomId/sessions        member  201 / 200 StartSessionResponse;
 //                                                           409 room_archived
@@ -311,8 +371,8 @@ export interface CreateRoomRequest {
 }
 
 /**
- * PATCH /api/teams/:teamId/rooms/:roomId → `TeamRoomDto`. Any member may rename (`name`); only
- * the owner may archive or unarchive (`archived`).
+ * PATCH /api/teams/:teamId/rooms/:roomId → `TeamRoomDto`. Any member may rename (`name`); the
+ * owner and admins may archive or unarchive (`archived`).
  */
 export interface UpdateRoomRequest {
   name?: string;
@@ -334,4 +394,113 @@ export interface StartSessionRequest {
 export interface StartSessionResponse {
   session: TeamSessionDto;
   started: boolean;
+}
+
+// --- Voting types ---
+//
+// A person saves voting types to their account (docs/planning-poker/custom-kinds-ux.md). Each
+// team turns voting types on and off: the built-in ones (core and the repository's plugins/)
+// are on unless an owner or admin turns one off; a saved type goes on in a team first by its
+// creator, as owner or admin there, and after that any owner or admin turns it off and on.
+// Under /api:
+//   GET    /kinds                         anyone   MyKindsDto
+//   POST   /kinds {manifest}              owner or admin of any team  201 CustomKindDto;
+//                                                 400 invalid_kind, 403 not_eligible,
+//                                                 409 kind_limit | id_taken
+//   GET    /kinds/available               anyone   AvailableKindsDto (for quick rooms)
+//   GET    /kinds/:kindId                 creator  CustomKindDto (anyone else: 404)
+//   PUT    /kinds/:kindId {manifest}      creator  CustomKindDto; 400 invalid_kind, 409 id_taken
+//   DELETE /kinds/:kindId                 creator  204; 409 kind_in_use | last_kind
+//   GET    /teams/:id/kinds               member   TeamKindsDto (what the room picker offers)
+//   GET    /teams/:id/kinds/:kindId       member   TeamKindViewDto, for a saved type they see
+//   PUT    /teams/:id/kinds/:kindId       owner or admin (a saved type's first time: its
+//                                                 creator)  204; 409 kind_limit | invalid_kind
+//   DELETE /teams/:id/kinds/:kindId       owner or admin  204; 409 last_kind
+
+/** A saved voting type's id: also a valid `KIND_ID`, so rooms and history take it as it is. */
+export const CUSTOM_KIND_ID = /^custom-[0-9a-f]{20}$/;
+
+/** One of my voting types. */
+export interface CustomKindDto {
+  /** `custom-…`: the kind's id in rooms and history. */
+  id: string;
+  /** As stored: the checked manifest. `unknown` because it may no longer pass the check. */
+  manifest: unknown;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Why it can't be used right now (the running code's check), or null. */
+  problems: string[] | null;
+  /** Teams it is on in, by name. All are teams the caller is in. */
+  teams: { id: string; name: string }[];
+}
+
+/** GET /api/kinds. */
+export interface MyKindsDto {
+  /** By title (case-insensitive). */
+  kinds: CustomKindDto[];
+  /** Owner or admin of at least one team, and under LIMITS.kindsPerPerson. */
+  canCreate: boolean;
+  /** Owner or admin of at least one team (whatever the count). */
+  eligible: boolean;
+}
+
+/** POST /api/kinds, PUT /api/kinds/:kindId: the manifest (the JSON of a `kind.json`). */
+export interface SaveKindRequest {
+  manifest: unknown;
+}
+
+/** What a team's rooms can pick. */
+export interface TeamKindDto {
+  /** Resolved; its id and its stages' ids are `custom-…`. */
+  kind: ResolvedKind;
+  /** The newest `updatedAt` of the type and the stages it inlines. */
+  rev: number;
+  createdBy: string;
+  createdByName: string | null;
+}
+
+/** GET /api/teams/:teamId/kinds: what the team's room picker offers. */
+export interface TeamKindsDto {
+  /** The built-in ids the team turned off (core, `confidence`, plugin kinds). */
+  off: string[];
+  /** The saved types on, usable ones only, by title. */
+  kinds: TeamKindDto[];
+}
+
+/** GET /api/kinds/available: the saved types a signed-in person's quick rooms offer. */
+export interface AvailableKindsDto {
+  /** Their own usable types and those on in any team they are in, each once, by title. */
+  kinds: TeamKindDto[];
+}
+
+/** In `TeamDetailDto.kinds`, for the team page's Voting types. */
+export interface TeamKindSummaryDto {
+  /** A built-in id (`points`, `confidence`, a plugin's) or a saved type's `custom-…`. */
+  id: string;
+  title: string;
+  /** Core or from the repository's plugins/: on unless turned off. Else a saved type. */
+  builtIn: boolean;
+  enabled: boolean;
+  /**
+   * A saved type its creator has turned on in the team at some point, so any owner or admin may
+   * turn it on. False: one of the caller's own, not added yet. Always true for built-ins.
+   */
+  added: boolean;
+  /** Saved types: who saved it. Null for built-ins. */
+  createdBy: string | null;
+  createdByName: string | null;
+  /** False: a saved type that needs fixing; it isn't offered in rooms. */
+  usable: boolean;
+}
+
+/** GET /api/teams/:teamId/kinds/:kindId, for the View dialog: this type's and its stages' JSON. */
+export interface TeamKindViewDto {
+  id: string;
+  manifest: unknown;
+  /** The saved manifests of the types its `next` rules lead to, each once. */
+  stages: unknown[];
+  createdBy: string;
+  createdByName: string | null;
+  updatedAt: number;
 }

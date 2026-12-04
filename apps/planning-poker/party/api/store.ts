@@ -32,6 +32,28 @@ export interface SessionRow {
   closed_by: string | null;
 }
 
+/*
+ * Roles. `team_members.role` is 'owner', 'admin' or 'member', one owner per team (migration
+ * 0004). Everything that isn't the owner can be removed, can leave and can be handed the team.
+ */
+
+/** The `team_members` row is the owner's or an admin's: a "manager" (`canManage`). */
+export const IS_MANAGER = "role IN ('owner', 'admin')";
+
+/**
+ * The caller's row `c` may make, unmake and remove admins: the owner and admins (the owner's
+ * decision on open question 1 of custom-kinds-ux.md). Nobody acts on the owner: every statement
+ * that does this also requires the target's `role <> 'owner'`. The client says the same in
+ * `canManageAdmins` (shared/team-api.ts).
+ */
+const CALLER_MANAGES_ADMINS = "c.role IN ('owner', 'admin')";
+
+/**
+ * After a handover the old owner stays in the team as an admin (open question 3 of
+ * custom-kinds-ux.md). False would make them a plain member.
+ */
+const FORMER_OWNER_STAYS_ADMIN = true;
+
 export interface TeamListRow extends TeamRow {
   role: TeamRole;
   member_count: number;
@@ -145,8 +167,8 @@ export async function deleteTeam(
 export async function members(db: D1Database, teamId: string): Promise<MemberRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT team_id, user_id, role, joined_at FROM team_members WHERE team_id = ?
-       ORDER BY role = 'owner' DESC, joined_at`,
+      `SELECT m.team_id, m.user_id, m.role, m.joined_at FROM team_members m
+       WHERE m.team_id = ? ORDER BY m.role = 'owner' DESC, m.role = 'admin' DESC, m.joined_at`,
     )
     .bind(teamId)
     .all<MemberRow>();
@@ -167,7 +189,7 @@ export async function memberRole(
   userId: string,
 ): Promise<TeamRole | null> {
   const row = await db
-    .prepare("SELECT role FROM team_members WHERE team_id = ? AND user_id = ?")
+    .prepare(`SELECT m.role FROM team_members m WHERE team_id = ? AND user_id = ?`)
     .bind(teamId, userId)
     .first<{ role: TeamRole }>();
   return row?.role ?? null;
@@ -198,30 +220,58 @@ export async function addMemberByInvite(
 }
 
 /**
- * Removes `userId` while they are a plain member (never the owner: a concurrent ownership
- * transfer can't make this delete the new owner) and, with `ownerId`, while that user is still
- * the owner. False when nothing was removed.
+ * Removes `userId` while they aren't the owner (a concurrent ownership transfer can't make this
+ * delete the new owner) and, with `callerId`, while the caller may remove them: the owner and
+ * admins remove members, and admins too while they may manage admins (`CALLER_MANAGES_ADMINS`).
+ * So a concurrent handover to the target or demotion of the caller makes it a no-op. False when nothing was removed.
  */
 export async function removeMember(
   db: D1Database,
   teamId: string,
   userId: string,
-  ownerId: string | null = null,
+  callerId: string | null = null,
 ): Promise<boolean> {
   const res = await db
     .prepare(
-      `DELETE FROM team_members WHERE team_id = ?1 AND user_id = ?2 AND role = 'member'
-         AND (?3 IS NULL OR EXISTS (SELECT 1 FROM team_members
-                                    WHERE team_id = ?1 AND user_id = ?3 AND role = 'owner'))`,
+      `DELETE FROM team_members WHERE team_id = ?1 AND user_id = ?2 AND role <> 'owner'
+         AND (?3 IS NULL OR EXISTS (
+           SELECT 1 FROM team_members c WHERE c.team_id = ?1 AND c.user_id = ?3
+             AND (${CALLER_MANAGES_ADMINS}
+                  OR (c.role = 'admin' AND team_members.role = 'member'))))`,
     )
-    .bind(teamId, userId, ownerId)
+    .bind(teamId, userId, callerId)
     .run();
   return res.meta.changes > 0;
 }
 
 /**
- * Makes `newOwner` (a member) the owner and `oldOwner` a member, atomically. False (and nothing
- * changed) when `newOwner` isn't a member or `oldOwner` isn't the owner any more.
+ * Makes `userId` an admin (`admin` true) or a plain member, while they aren't the owner and the
+ * caller may manage admins (`CALLER_MANAGES_ADMINS`). Idempotent: true also when nothing changed.
+ * False when the target isn't a member or admin of the team, or the caller lacks the right.
+ */
+export async function setAdmin(
+  db: D1Database,
+  teamId: string,
+  userId: string,
+  callerId: string,
+  admin: boolean,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `UPDATE team_members SET role = ?4
+       WHERE team_id = ?1 AND user_id = ?2 AND role <> 'owner'
+         AND EXISTS (SELECT 1 FROM team_members c
+                     WHERE c.team_id = ?1 AND c.user_id = ?3 AND ${CALLER_MANAGES_ADMINS})`,
+    )
+    .bind(teamId, userId, callerId, admin ? "admin" : "member")
+    .run();
+  return res.meta.changes > 0;
+}
+
+/**
+ * Makes `newOwner` (a member or an admin) the owner and `oldOwner` an admin
+ * (`FORMER_OWNER_STAYS_ADMIN`), atomically. Other admins stay admins. False (and nothing changed)
+ * when `newOwner` isn't in the team or `oldOwner` isn't the owner any more.
  */
 export async function transferOwnership(
   db: D1Database,
@@ -235,19 +285,19 @@ export async function transferOwnership(
     db
       .prepare(
         `UPDATE team_members SET role = 'owner'
-         WHERE team_id = ?1 AND user_id = ?2 AND role = 'member'
+         WHERE team_id = ?1 AND user_id = ?2 AND role <> 'owner'
            AND EXISTS (SELECT 1 FROM team_members
                        WHERE team_id = ?1 AND user_id = ?3 AND role = 'owner')`,
       )
       .bind(teamId, newOwner, oldOwner),
     db
       .prepare(
-        `UPDATE team_members SET role = 'member'
+        `UPDATE team_members SET role = ?4
          WHERE team_id = ?1 AND user_id = ?2 AND role = 'owner'
            AND EXISTS (SELECT 1 FROM team_members
                        WHERE team_id = ?1 AND user_id = ?3 AND role = 'owner')`,
       )
-      .bind(teamId, oldOwner, newOwner),
+      .bind(teamId, oldOwner, newOwner, FORMER_OWNER_STAYS_ADMIN ? "admin" : "member"),
   ]);
   return (promote?.meta.changes ?? 0) > 0;
 }
@@ -624,16 +674,16 @@ export async function renameRoom(
 }
 
 /**
- * Archives the room while `ownerId` is the team's owner, and ends its live session (closed_by
- * NULL: ended automatically), in one transaction. `archived` is false when it was archived
- * already, is gone, or the caller is no longer owner; `endedSessionIds` are the sessions this
+ * Archives the room while `managerId` is the team's owner or an admin, and ends its live session
+ * (closed_by NULL: ended automatically), in one transaction. `archived` is false when it was
+ * archived already, is gone, or the caller is no longer a manager; `endedSessionIds` are the sessions this
  * call ended (their channels need disconnecting).
  */
 export async function archiveRoom(
   db: D1Database,
   teamId: string,
   roomId: string,
-  ownerId: string,
+  managerId: string,
   now: number,
 ): Promise<{ archived: boolean; endedSessionIds: string[] }> {
   const [archive, ended] = await db.batch([
@@ -642,9 +692,9 @@ export async function archiveRoom(
         `UPDATE team_rooms SET archived_at = ?4, archived_by = ?3
          WHERE id = ?1 AND team_id = ?2 AND archived_at IS NULL
            AND EXISTS (SELECT 1 FROM team_members
-                       WHERE team_id = ?2 AND user_id = ?3 AND role = 'owner')`,
+                       WHERE team_id = ?2 AND user_id = ?3 AND ${IS_MANAGER})`,
       )
-      .bind(roomId, teamId, ownerId, now),
+      .bind(roomId, teamId, managerId, now),
     // Only when the statement above archived it (archived_at is exactly this call's `now`).
     db
       .prepare(
@@ -654,7 +704,7 @@ export async function archiveRoom(
                        AND archived_by = ?3)
          RETURNING id`,
       )
-      .bind(roomId, now, ownerId),
+      .bind(roomId, now, managerId),
   ]);
   const archived = (archive?.meta.changes ?? 0) > 0;
   const ids = ((ended?.results ?? []) as { id: string }[]).map((r) => r.id);
@@ -662,7 +712,8 @@ export async function archiveRoom(
 }
 
 /**
- * Unarchives the room while `ownerId` is the team's owner, in one conditional statement: only
+ * Unarchives the room while `managerId` is the team's owner or an admin, in one conditional
+ * statement: only
  * while the team has fewer than `limit` active rooms and none called like this one. Returns
  * null when it is active now (also when it was already), else the rule it broke or `missing`.
  */
@@ -670,7 +721,7 @@ export async function unarchiveRoom(
   db: D1Database,
   teamId: string,
   roomId: string,
-  ownerId: string,
+  managerId: string,
   limit: number,
 ): Promise<RoomConflict | "missing" | null> {
   const res = await db
@@ -679,9 +730,9 @@ export async function unarchiveRoom(
        WHERE id = ?1 AND team_id = ?2 AND archived_at IS NOT NULL
          AND NOT ${NAME_CLASH.replace("?3", "team_rooms.name")} AND NOT ${AT_LIMIT}
          AND EXISTS (SELECT 1 FROM team_members
-                     WHERE team_id = ?2 AND user_id = ?3 AND role = 'owner')`,
+                     WHERE team_id = ?2 AND user_id = ?3 AND ${IS_MANAGER})`,
     )
-    .bind(roomId, teamId, ownerId, limit)
+    .bind(roomId, teamId, managerId, limit)
     .run();
   if (res.meta.changes > 0) return null;
   const room = await roomOf(db, teamId, roomId);
@@ -691,14 +742,15 @@ export async function unarchiveRoom(
 }
 
 /**
- * Deletes the room and its sessions (ON DELETE CASCADE) while `ownerId` is the team's owner.
+ * Deletes the room and its sessions (ON DELETE CASCADE) while `managerId` is the team's owner or
+ * an admin.
  * `liveSessionIds` are the sessions that were live when it went, read in the same transaction.
  */
 export async function deleteRoom(
   db: D1Database,
   teamId: string,
   roomId: string,
-  ownerId: string,
+  managerId: string,
 ): Promise<{ deleted: boolean; liveSessionIds: string[] }> {
   const [live, del] = await db.batch([
     db.prepare("SELECT id FROM team_sessions WHERE room_id = ? AND closed_at IS NULL").bind(roomId),
@@ -706,9 +758,9 @@ export async function deleteRoom(
       .prepare(
         `DELETE FROM team_rooms WHERE id = ?1 AND team_id = ?2
            AND EXISTS (SELECT 1 FROM team_members
-                       WHERE team_id = ?2 AND user_id = ?3 AND role = 'owner')`,
+                       WHERE team_id = ?2 AND user_id = ?3 AND ${IS_MANAGER})`,
       )
-      .bind(roomId, teamId, ownerId),
+      .bind(roomId, teamId, managerId),
   ]);
   const deleted = (del?.meta.changes ?? 0) > 0;
   const ids = ((live?.results ?? []) as { id: string }[]).map((r) => r.id);

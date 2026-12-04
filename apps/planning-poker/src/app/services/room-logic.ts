@@ -1,6 +1,8 @@
 // Pure derivations behind RoomService's computed signals (kept free of Angular/Yjs so they
 // can be tested as plain functions).
+import { POINTS } from "../kinds/core";
 import type { CheckOutcome, CheckPhase, HistoryEntry } from "../shared/confidence-protocol";
+import { parseVote, type ResolvedKind, type Settings } from "../shared/kind";
 
 export interface Player {
   name: string;
@@ -13,6 +15,25 @@ export interface Player {
 /** peerIds confident in `round` (values from older rounds are ignored). */
 export function confidentIdsForRound(raw: Record<string, unknown>, round: number): Set<string> {
   return new Set(Object.keys(raw).filter((id) => raw[id] === round));
+}
+
+/**
+ * The votes that count in a round (peerId → vote): one of the round's options, and not an
+ * observer's. Point voting predates kinds, so there anything stored as a vote counts as cast.
+ */
+export function roundBallots(
+  kind: ResolvedKind,
+  settings: Settings,
+  votes: Record<string, string>,
+  players: Player[],
+): Record<string, string> {
+  const observers = new Set(players.filter((p) => p.observer).map((p) => p.peerId));
+  return Object.fromEntries(
+    Object.entries(votes).filter(
+      ([peerId, vote]) =>
+        !observers.has(peerId) && (kind === POINTS || parseVote(kind, settings, vote) !== null),
+    ),
+  );
 }
 
 /** Point voting: deduped by name, keeping departed voters until the round is cleared. */

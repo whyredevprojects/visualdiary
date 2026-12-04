@@ -1,0 +1,14 @@
+{
+  // The Playwright smoke tests (e2e/) and their config: Node, not the Angular app.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "preserve",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["playwright.config.ts", "e2e"]
+}

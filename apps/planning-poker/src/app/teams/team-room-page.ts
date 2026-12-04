@@ -17,9 +17,11 @@ import { ApiError, errorMessage, isNotFound, TeamApiService } from "../services/
 import { formatDateTime, plural } from "../shared/format";
 import { inputValue } from "../shared/input-value";
 import {
+  canManage,
   LIMITS,
   ROOM_ERROR_CODES,
   type SessionPageDto,
+  type TeamKindsDto,
   type TeamRoomDetailDto,
   type TeamRoomDto,
   type TeamSessionDto,
@@ -31,6 +33,7 @@ import {
   copyText,
   defaultSessionName,
   initials,
+  KINDS_REFRESH_MS,
   REFRESH_MS,
   roomUrl,
   sessionSummary,
@@ -145,6 +148,7 @@ export function mergeHistory(
             [channel]="s.channel"
             [heading]="roomName()"
             [sessionLabel]="s.name"
+            [kindList]="teamKinds()"
             (trouble)="onSessionTrouble($event)"
           />
         }
@@ -227,7 +231,7 @@ export function mergeHistory(
               @if (detail(); as d) {
                 <app-room-menu
                   [room]="d.room"
-                  [isOwner]="isOwner()"
+                  [canManage]="canManage()"
                   (action)="onRoomAction($event)"
                 />
               }
@@ -256,7 +260,7 @@ export function mergeHistory(
           @if (view() === "archived") {
             <div class="archived-line wa-stack wa-gap-s">
               <p>This room is archived. Its history is kept.</p>
-              @if (isOwner()) {
+              @if (canManage()) {
                 <div>
                   <wa-button
                     variant="brand"
@@ -665,6 +669,9 @@ export class TeamRoomPageComponent implements OnInit {
 
   readonly teamId = this.route.snapshot.paramMap.get("teamId") ?? "";
   readonly roomId = this.route.snapshot.paramMap.get("roomId") ?? "";
+  /** What the team's room picker offers (section 6 of custom-kinds-ux.md); null until loaded. */
+  readonly teamKinds = signal<TeamKindsDto | null>(null);
+  private kindsLoadedAt = 0;
   /** `?session=` from the old session links: that history row is scrolled to and highlighted. */
   readonly highlightId = this.route.snapshot.queryParamMap.get("session");
 
@@ -701,7 +708,8 @@ export class TeamRoomPageComponent implements OnInit {
   private readonly seenEnded = signal<string | null>(null);
   private readonly dismissedEnded = signal<string | null>(null);
 
-  readonly isOwner = computed(() => this.detail()?.role === "owner");
+  /** Owner or admin: archives, unarchives and deletes the room. */
+  readonly canManage = computed(() => canManage(this.detail()?.role ?? "member"));
   readonly teamName = computed(() => this.detail()?.team.name ?? "Back to the team");
 
   /** True when the lobby's state is the latest word (it spoke after the last REST request began). */
@@ -829,6 +837,10 @@ export class TeamRoomPageComponent implements OnInit {
         else void this.onUnauthorized();
       });
     });
+    // Each session that goes live gets the team's current voting types
+    effect(() => {
+      if (this.liveSession()?.id) untracked(() => void this.loadKinds(true));
+    });
     // Back from reconnecting: ask the API, the lobby may have missed nothing or everything
     let previous = this.lobby.status();
     effect(() => {
@@ -841,13 +853,16 @@ export class TeamRoomPageComponent implements OnInit {
 
   ngOnInit(): void {
     void this.load();
+    void this.loadKinds(true);
     const timer = setInterval(() => {
       if (document.visibilityState === "visible" && this.detail() && !this.failure()) {
         void this.load(true);
       }
     }, REFRESH_MS);
     const onVisible = () => {
-      if (document.visibilityState === "visible") this.restoreTitle();
+      if (document.visibilityState !== "visible") return;
+      this.restoreTitle();
+      void this.loadKinds(false);
     };
     document.addEventListener("visibilitychange", onVisible);
     this.destroyRef.onDestroy(() => {
@@ -860,6 +875,21 @@ export class TeamRoomPageComponent implements OnInit {
       this.restoreTitle();
       this.lobby.disconnect();
     });
+  }
+
+  /**
+   * Loads the team's voting types for the picker: on open, when a session goes live, and when
+   * the tab becomes visible (at most once a minute unless `force`). A failure keeps the list.
+   */
+  async loadKinds(force: boolean): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.kindsLoadedAt < KINDS_REFRESH_MS) return;
+    this.kindsLoadedAt = now;
+    try {
+      this.teamKinds.set(await this.api.teamKinds(this.teamId));
+    } catch {
+      // Keep the previous list; the next refocus or session tries again
+    }
   }
 
   /** Loads the room and the first page of its history; `quiet` keeps the page on failure. */

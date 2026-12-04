@@ -1,0 +1,17 @@
+{
+  // scripts/check-plugins.ts, which Node runs as it is (type stripping): only erasable syntax,
+  // and imports spelled with their .ts extension. That goes for what it imports, too.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "preserve",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["check-plugins.ts"]
+}

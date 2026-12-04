@@ -44,6 +44,8 @@ import { LIMITS, type TeamSummaryDto } from "../shared/team-api";
                   </span>
                   @if (team.role === "owner") {
                     <wa-badge variant="neutral" appearance="outlined">Owner</wa-badge>
+                  } @else if (team.role === "admin") {
+                    <wa-badge variant="neutral" appearance="outlined">Admin</wa-badge>
                   }
                   <wa-icon name="chevron-right" class="chevron"></wa-icon>
                 </a>

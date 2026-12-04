@@ -80,6 +80,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   query = {};
   api = createTeamApiStub();
+  api.teamKinds.mockResolvedValue({ off: [], kinds: [] });
   lobby = createLobbyServiceStub();
   accounts = createFakeAccounts();
   TestBed.configureTestingModule({
@@ -521,5 +522,40 @@ describe("rendering", () => {
     expect(text).toContain("Session s1");
     fixture.destroy();
     expect(lobby.disconnect).toHaveBeenCalled();
+  });
+});
+
+describe("the team's voting types", () => {
+  const LIST = { off: ["confidence"], kinds: [] };
+
+  it("ROOMPAGE-KINDS-01: loaded on open and when a session goes live; a failure keeps the list", async () => {
+    api.teamKinds.mockResolvedValue(LIST);
+    const c = await setup();
+    await c.loadKinds(true);
+    expect(api.teamKinds).toHaveBeenCalledWith(TEAM_ID);
+    expect(c.teamKinds()).toEqual(LIST);
+    api.teamKinds.mockRejectedValue(new ApiError(0, "network", "Offline"));
+    await c.loadKinds(true);
+    expect(c.teamKinds()).toEqual(LIST);
+    const calls = api.teamKinds.mock.calls.length;
+    api.teamKinds.mockResolvedValue(LIST);
+    await c.load();
+    api.room.mockResolvedValue(roomDetail({ liveSession: teamSession() }));
+    await c.load(true);
+    TestBed.tick();
+    await flush();
+    expect(api.teamKinds.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("ROOMPAGE-KINDS-02: on refocus at most once a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const c = await setup();
+    await c.loadKinds(true);
+    const calls = api.teamKinds.mock.calls.length;
+    await c.loadKinds(false);
+    expect(api.teamKinds.mock.calls.length).toBe(calls);
+    vi.setSystemTime(Date.now() + 61_000);
+    await c.loadKinds(false);
+    expect(api.teamKinds.mock.calls.length).toBe(calls + 1);
   });
 });

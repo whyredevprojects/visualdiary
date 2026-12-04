@@ -4,6 +4,7 @@ import type {
   MemberDto,
   SessionPageDto,
   TeamDetailDto,
+  TeamRole,
   TeamRoomDetailDto,
   TeamRoomDto,
   TeamSessionDetailDto,
@@ -31,6 +32,8 @@ export function createTeamApiStub() {
     leaveTeam: fn<"leaveTeam">(),
     removeMember: fn<"removeMember">(),
     makeOwner: fn<"makeOwner">(),
+    makeAdmin: fn<"makeAdmin">(),
+    removeAdmin: fn<"removeAdmin">(),
     createRoom: fn<"createRoom">(),
     room: fn<"room">(),
     updateRoom: fn<"updateRoom">(),
@@ -40,6 +43,15 @@ export function createTeamApiStub() {
     session: fn<"session">(),
     closeSession: fn<"closeSession">(),
     reopenSession: fn<"reopenSession">(),
+    myKinds: fn<"myKinds">(),
+    createKind: fn<"createKind">(),
+    kind: fn<"kind">(),
+    updateKind: fn<"updateKind">(),
+    deleteKind: fn<"deleteKind">(),
+    teamKinds: fn<"teamKinds">(),
+    teamKind: fn<"teamKind">(),
+    availableKinds: fn<"availableKinds">(),
+    setTeamKind: fn<"setTeamKind">(),
     previewInvite: fn<"previewInvite">(),
     acceptInvite: fn<"acceptInvite">(),
   } satisfies ApiMethods;
@@ -88,12 +100,13 @@ export const teamDetail = (over: Partial<TeamDetailDto> = {}): TeamDetailDto => 
   openSessions: [],
   closedSessions: [],
   invite: { token: "tok", path: "/join/tok", createdAt: 5 },
+  kinds: [],
   ...over,
 });
 
 export const sessionDetail = (
   session: Partial<TeamSessionDto> = {},
-  role: "owner" | "member" = "member",
+  role: TeamRole = "member",
 ): TeamSessionDetailDto => ({
   team: { id: TEAM_ID, name: "Platform" },
   role,
@@ -125,7 +138,7 @@ export const sessionPage = (
 export const roomDetail = (
   room: Partial<TeamRoomDto> = {},
   history: SessionPageDto = sessionPage(),
-  role: "owner" | "member" = "member",
+  role: TeamRole = "member",
 ): TeamRoomDetailDto => ({
   team: { id: TEAM_ID, name: "Platform" },
   role,

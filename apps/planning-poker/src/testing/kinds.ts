@@ -1,0 +1,78 @@
+import { parseKind, type ResolvedKind, type Settings } from "../app/shared/kind";
+
+/** A resolved kind from its stored form, for tests. */
+export function kindOf(raw: unknown): ResolvedKind {
+  const kind = parseKind(raw);
+  if (!kind) throw new Error("not a valid kind");
+  return kind;
+}
+
+/** Radios, a default, the mean. */
+export const SIZE = kindOf({
+  schema: 1,
+  id: "size",
+  title: "Size",
+  prompt: "How big?",
+  options: [
+    { value: "s", label: "Small", weight: 1 },
+    { value: "l", label: "Large", weight: 4 },
+    { value: "unsure", label: "Not sure" },
+  ],
+  ballot: "radios",
+  defaultValue: "unsure",
+  visibility: "hidden",
+  results: { layout: "per-person", stat: "mean" },
+});
+
+/** Cards with emoji, votes shown live, the mode. */
+export const MOOD = kindOf({
+  schema: 1,
+  id: "mood",
+  title: "Mood",
+  prompt: "",
+  options: [
+    { value: "up", label: "Up", icon: "🟢" },
+    { value: "down", label: "Down", icon: "🔴" },
+  ],
+  ballot: "cards",
+  visibility: "live",
+  results: { layout: "per-person", stat: "mode" },
+});
+
+/** The room writes the question and the options; optionally anonymous; results per option. */
+export const POLL = kindOf({
+  schema: 1,
+  id: "poll",
+  title: "Poll",
+  prompt: "{question}",
+  settings: [
+    { key: "question", label: "Question", type: "text" },
+    { key: "link", label: "Link", type: "url", optional: true, placeholder: "https://…" },
+    { key: "choices", label: "Choice", type: "list", min: 2, max: 4 },
+    { key: "secret", label: "Anonymous", type: "checkbox" },
+  ],
+  options: { fromSetting: "choices" },
+  ballot: "radios",
+  visibility: "hidden",
+  anonymous: { whenSetting: "secret" },
+  results: { layout: "per-option", stat: "mode" },
+});
+export const POLL_SETTINGS: Settings = { question: "Lunch?", choices: ["Pizza", "Sushi"] };
+
+/** Closed by the server, never recorded; leads on to SIZE or MOOD. */
+export const GATE = kindOf({
+  schema: 1,
+  id: "gate",
+  title: "Gate",
+  prompt: "Small?",
+  options: [
+    { value: "yes", label: "Yes" },
+    { value: "no", label: "No" },
+  ],
+  ballot: "radios",
+  visibility: "hidden",
+  results: { layout: "per-person", stat: "none" },
+  closeWhen: "all-answered",
+  record: false,
+  next: [{ when: { all: "yes" }, kind: SIZE }, { kind: MOOD }],
+});

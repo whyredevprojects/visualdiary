@@ -21,6 +21,10 @@ import { ACCOUNT_NAME_MAX, AuthService } from "./auth.service";
           {{ user.name }}
         </wa-button>
         <h3>{{ user.email }}</h3>
+        <wa-dropdown-item value="voting-types">
+          <wa-icon slot="icon" name="layer-group"></wa-icon>
+          My voting types
+        </wa-dropdown-item>
         <wa-dropdown-item value="name">
           <wa-icon slot="icon" name="pen"></wa-icon>
           Change your name
@@ -99,7 +103,8 @@ export class AccountMenuComponent {
 
   onSelect(event: Event): void {
     const value = (event as CustomEvent<{ item?: { value?: string } }>).detail?.item?.value;
-    if (value === "name") this.startEditing();
+    if (value === "voting-types") void this.router.navigateByUrl("/voting-types");
+    else if (value === "name") this.startEditing();
     else if (value === "sign-out") void this.signOut();
   }
 

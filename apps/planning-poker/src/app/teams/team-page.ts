@@ -13,12 +13,21 @@ import { AccountMenuComponent } from "../auth/account-menu";
 import { AuthService } from "../auth/auth.service";
 import { errorMessage, isNotFound, TeamApiService } from "../services/team-api.service";
 import { formatDateTime, plural } from "../shared/format";
-import { LIMITS, type MemberDto, type TeamDetailDto, type TeamRoomDto } from "../shared/team-api";
+import {
+  canManage,
+  canManageAdmins,
+  LIMITS,
+  type MemberDto,
+  type TeamDetailDto,
+  type TeamRole,
+  type TeamRoomDto,
+} from "../shared/team-api";
 import { ConfirmDialogComponent, type PendingConfirm } from "./confirm-dialog";
 import { NameDialogComponent } from "./name-dialog";
 import { archiveConfirm, deleteConfirm, nameError } from "./room-actions";
 import { copyText, REFRESH_MS, roomStatus, roomUrl } from "./room-format";
 import { type RoomAction, RoomMenuComponent } from "./room-menu";
+import { TeamKindsComponent } from "./team-kinds";
 
 export type { PendingConfirm } from "./confirm-dialog";
 
@@ -32,6 +41,15 @@ export type NameDialog =
   | { kind: "new-room" }
   | { kind: "rename-room"; room: TeamRoomDto }
   | { kind: "rename-team" };
+
+/** What the `⋯` menu of a row in Members offers (section 3.3 of custom-kinds-ux.md). */
+export type MemberAction = "make-admin" | "remove-admin" | "make-owner" | "remove";
+
+const YOU_ARE: Record<TeamRole, string> = {
+  owner: "the owner",
+  admin: "an admin",
+  member: "a member",
+};
 
 const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
@@ -48,6 +66,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
     ConfirmDialogComponent,
     NameDialogComponent,
     RoomMenuComponent,
+    TeamKindsComponent,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -75,8 +94,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
           <div class="wa-stack wa-gap-2xs title">
             <h1 [title]="t.name">{{ t.name }}</h1>
             <p class="meta">
-              {{ plural(t.members.length, "member") }} · you're
-              {{ isOwner() ? "the owner" : "a member" }}
+              {{ plural(t.members.length, "member") }} · you're {{ youAre[t.role] }}
             </p>
           </div>
           <div class="wa-cluster wa-gap-xs">
@@ -104,7 +122,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
                 <wa-icon slot="icon" name="user-plus"></wa-icon>
                 Invite
               </wa-dropdown-item>
-              @if (isOwner()) {
+              @if (canManage()) {
                 <wa-dropdown-item value="rename">
                   <wa-icon slot="icon" name="pen"></wa-icon>
                   Rename team
@@ -202,7 +220,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
                   </a>
                   <app-room-menu
                     [room]="row.room"
-                    [isOwner]="isOwner()"
+                    [canManage]="canManage()"
                     (action)="onRoomAction(row.room, $event)"
                   />
                 </li>
@@ -243,31 +261,52 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
                       }
                       @if (m.role === "owner") {
                         <wa-badge variant="brand" appearance="outlined">Owner</wa-badge>
+                      } @else if (m.role === "admin") {
+                        <wa-badge variant="neutral" appearance="outlined">Admin</wa-badge>
                       }
                     </span>
                     <span class="meta">Joined {{ formatDateTime(m.joinedAt) }}</span>
                   </div>
-                  @if (isOwner() && m.userId !== me()) {
-                    <div class="wa-cluster wa-gap-xs">
-                      <wa-button
-                        size="s"
-                        appearance="plain"
-                        variant="neutral"
-                        [loading]="busy() === 'owner:' + m.userId"
-                        (click)="confirmMakeOwner(m)"
-                      >
-                        Make owner
-                      </wa-button>
-                      <wa-button
-                        size="s"
-                        appearance="plain"
-                        variant="danger"
-                        [loading]="busy() === 'remove:' + m.userId"
-                        (click)="confirmRemove(m)"
-                      >
-                        Remove
-                      </wa-button>
-                    </div>
+                  @if (memberActions(m); as actions) {
+                    @if (actions.length > 0) {
+                      <wa-dropdown placement="bottom-end" (wa-select)="onMemberMenu(m, $event)">
+                        <wa-button
+                          slot="trigger"
+                          size="s"
+                          appearance="plain"
+                          variant="neutral"
+                          [loading]="busy()?.endsWith(':' + m.userId) ?? false"
+                          [attr.aria-label]="'Actions for ' + m.name"
+                        >
+                          <wa-icon name="ellipsis" label="Actions"></wa-icon>
+                        </wa-button>
+                        @if (actions.includes("make-admin")) {
+                          <wa-dropdown-item value="make-admin">
+                            <wa-icon slot="icon" name="user-shield"></wa-icon>
+                            Make admin
+                          </wa-dropdown-item>
+                        }
+                        @if (actions.includes("remove-admin")) {
+                          <wa-dropdown-item value="remove-admin">
+                            <wa-icon slot="icon" name="user"></wa-icon>
+                            Remove admin
+                          </wa-dropdown-item>
+                        }
+                        @if (actions.includes("make-owner")) {
+                          <wa-dropdown-item value="make-owner">
+                            <wa-icon slot="icon" name="crown"></wa-icon>
+                            Make owner
+                          </wa-dropdown-item>
+                        }
+                        @if (actions.length > 1) {
+                          <wa-divider></wa-divider>
+                        }
+                        <wa-dropdown-item value="remove" variant="danger">
+                          <wa-icon slot="icon" name="user-minus"></wa-icon>
+                          Remove
+                        </wa-dropdown-item>
+                      </wa-dropdown>
+                    }
                   }
                 </li>
               }
@@ -276,6 +315,13 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
               <p class="meta">To leave the team, make someone else the owner first.</p>
             }
           </wa-details>
+
+          <app-team-kinds
+            [teamId]="teamId"
+            [kinds]="t.kinds"
+            [canManage]="canManage()"
+            (changed)="load(true)"
+          />
 
           @if (archivedRooms().length > 0) {
             <wa-details>
@@ -296,7 +342,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
                     </a>
                     <app-room-menu
                       [room]="r"
-                      [isOwner]="isOwner()"
+                      [canManage]="canManage()"
                       (action)="onRoomAction(r, $event)"
                     />
                   </li>
@@ -318,7 +364,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
             <wa-input readonly aria-label="Invite link" [value]="url"></wa-input>
             <wa-copy-button [value]="url" copy-label="Copy invite link"></wa-copy-button>
           </div>
-        } @else if (isOwner()) {
+        } @else if (canManage()) {
           <p class="meta">There's no invite link. Create one to let people join.</p>
         } @else {
           <p class="meta">
@@ -326,7 +372,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
           </p>
         }
       </div>
-      @if (isOwner()) {
+      @if (canManage()) {
         <wa-button
           slot="footer"
           appearance="outlined"
@@ -603,6 +649,7 @@ export class TeamPageComponent implements OnInit {
 
   readonly plural = plural;
   readonly formatDateTime = formatDateTime;
+  readonly youAre = YOU_ARE;
 
   readonly teamId = this.route.snapshot.paramMap.get("teamId") ?? "";
   readonly team = signal<TeamDetailDto | null>(null);
@@ -626,6 +673,8 @@ export class TeamPageComponent implements OnInit {
 
   readonly me = computed(() => this.auth.user()?.id ?? null);
   readonly isOwner = computed(() => this.team()?.role === "owner");
+  /** Owner or admin: rename, invite link, members, rooms, voting types. */
+  readonly canManage = computed(() => canManage(this.team()?.role ?? "member"));
   readonly owner = computed(() => this.team()?.members.find((m) => m.role === "owner") ?? null);
   /** The owner can't leave while others remain (they'd leave the team without an owner). */
   readonly ownerMustHandOver = computed(
@@ -715,6 +764,26 @@ export class TeamPageComponent implements OnInit {
     else if (value === "delete") this.confirmDelete();
   }
 
+  /** The row menu's items for member `m`, for the caller's role (hidden when not allowed). */
+  memberActions(m: MemberDto): MemberAction[] {
+    const role = this.team()?.role ?? "member";
+    if (m.role === "owner" || m.userId === this.me() || !canManage(role)) return [];
+    if (!canManageAdmins(role)) return m.role === "member" ? ["remove"] : [];
+    return [
+      m.role === "admin" ? "remove-admin" : "make-admin",
+      ...(role === "owner" ? (["make-owner"] as const) : []),
+      "remove",
+    ];
+  }
+
+  onMemberMenu(m: MemberDto, event: Event): void {
+    const value = (event as CustomEvent<{ item?: { value?: string } }>).detail?.item?.value;
+    if (value === "make-admin") this.confirmMakeAdmin(m);
+    else if (value === "remove-admin") void this.removeAdmin(m);
+    else if (value === "make-owner") this.confirmMakeOwner(m);
+    else if (value === "remove") this.confirmRemove(m);
+  }
+
   onRoomAction(room: TeamRoomDto, action: RoomAction): void {
     switch (action) {
       case "copy":
@@ -798,11 +867,33 @@ export class TeamPageComponent implements OnInit {
     });
   }
 
+  confirmMakeAdmin(m: MemberDto): void {
+    this.ask({
+      title: `Make ${m.name} an admin?`,
+      message:
+        "Admins can rename the team, replace the invite link, make and remove admins, remove " +
+        "members, and archive and delete rooms. They can't delete the team or change its owner.",
+      confirmLabel: "Make admin",
+      variant: "brand",
+      run: () =>
+        this.act(`admin:${m.userId}`, async () => {
+          this.show(await this.api.makeAdmin(this.teamId, m.userId));
+        }),
+    });
+  }
+
+  /** No confirm: it's reversible, and the voting types they enabled stay. */
+  removeAdmin(m: MemberDto): Promise<void> {
+    return this.act(`admin:${m.userId}`, async () => {
+      this.show(await this.api.removeAdmin(this.teamId, m.userId));
+    });
+  }
+
   confirmMakeOwner(m: MemberDto): void {
     this.ask({
       title: `Make ${m.name} the owner?`,
       message:
-        "They'll manage the team, its members and the invite link. You'll stay in the team as a member.",
+        "They'll be able to delete the team and manage its admins. You'll stay in the team as an admin.",
       confirmLabel: "Make owner",
       run: () =>
         this.act(`owner:${m.userId}`, async () => {

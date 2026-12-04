@@ -16,6 +16,14 @@ import {
   type RoomMode,
   type ServerMessage,
 } from "../src/app/shared/confidence-protocol";
+import { nextKind, parseSettings, parseVote } from "../src/app/shared/kind";
+import {
+  KIND_KEY,
+  roomKind,
+  roundEntry,
+  SETTINGS_KEY,
+  STAGE_KEY,
+} from "../src/app/shared/kind-room";
 import { CLOSE_CODES, sessionIdOfChannel } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
 import { roomAccess } from "./api/store";
@@ -46,6 +54,10 @@ const SERVER_ORIGIN = "planning-poker-server";
 // `session.check`, `session.mode` and confidence history entries. It stamps start times
 // with its own clock, ends rounds via a DO alarm, and ends them early when every
 // connected non-observer player (by peerId, from server-side awareness) is confident.
+//
+// The same goes for rounds of a voting kind with `closeWhen` (shared/kind.ts): the server
+// closes them, records them and moves the room on to the next kind. Every other round is
+// revealed by a client, as point voting always was.
 export class PlanningPoker extends YServer<Env> {
   // NOTE: this class relies on `hibernate` being false (the partyserver default): the Yjs doc,
   // server-side awareness, the evaluation state below and getConnections() all live in memory
@@ -147,7 +159,9 @@ export class PlanningPoker extends YServer<Env> {
         this.queueEvaluate();
         return;
       }
-      if (msg) {
+      if (msg?.type === "close") {
+        this.closeRound(msg.kind);
+      } else if (msg) {
         // Requests name the round the client saw; a stale request (e.g. a late Cancel that
         // arrives after someone restarted) must not act on a newer round.
         if (msg.round !== this.readCheck().round) {
@@ -338,6 +352,7 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   private async evaluate(): Promise<void> {
+    this.closeRound();
     const check = this.readCheck();
     if (this.phase() !== "checking" || check.startedAt == null) return;
     const deadline = check.startedAt + CHECK_DURATION_MS;
@@ -396,6 +411,60 @@ export class PlanningPoker extends YServer<Env> {
     });
     if (allConfident) await this.disarmAlarm();
     await this.onSave();
+  }
+
+  /**
+   * Closes the round of a kind with `closeWhen`: once every connected player has answered or,
+   * when a client asks (`requested` is the kind it saw), with the answers so far. Records the
+   * round, then starts one of the kind its `next` rules lead to, or else reveals it. No-op for
+   * any other kind, outside point-voting mode, and for a round that is already revealed.
+   */
+  private closeRound(requested?: string): void {
+    if (this.mode() !== "points" || this.session.get("phase") === "revealed") return;
+    const picked = roomKind(this.session.get(KIND_KEY));
+    const kind = picked && (roomKind(this.session.get(STAGE_KEY)) ?? picked);
+    if (!kind?.closeWhen || (requested !== undefined && requested !== kind.id)) return;
+
+    const settings = parseSettings(kind, this.session.get(SETTINGS_KEY));
+    const votes = this.document.getMap<unknown>("votes");
+    const names = this.document.getMap<unknown>("names");
+    const present = this.connectedPlayers();
+    const ballots: Record<string, string> = {};
+    const players: Record<string, string> = {};
+    votes.forEach((raw, peerId) => {
+      const vote = parseVote(kind, settings, raw);
+      if (vote === null) return;
+      ballots[peerId] = vote;
+      const name = names.get(peerId);
+      if (typeof name === "string") players[peerId] = name;
+    });
+    const waiting = [...present.keys()].filter((peerId) => !Object.hasOwn(ballots, peerId));
+    if (requested === undefined && (present.size === 0 || waiting.length > 0)) return;
+    const { defaultValue } = kind;
+    if (defaultValue !== undefined) for (const peerId of waiting) ballots[peerId] = defaultValue;
+    Object.assign(players, Object.fromEntries(present));
+
+    const next = nextKind(kind, Object.values(ballots));
+    this.transact(() => {
+      if (kind.record !== false) {
+        const story = this.sessionString("storyName");
+        const entry = roundEntry(kind, settings, ballots, players, story, Date.now());
+        this.document.getArray<HistoryEntry>("history").insert(0, [entry]);
+      }
+      if (next) {
+        this.session.set(STAGE_KEY, next);
+        // Settings both kinds have (same key) carry over
+        this.session.set(SETTINGS_KEY, parseSettings(next, settings));
+        for (const peerId of Array.from(votes.keys())) votes.delete(peerId);
+      } else {
+        if (defaultValue !== undefined)
+          for (const peerId of waiting) votes.set(peerId, defaultValue);
+        this.session.set("phase", "revealed");
+      }
+      this.session.set("timerState", "idle");
+      this.session.set("timerEndTime", null);
+      this.session.set("timerRemainingOnPause", 0);
+    });
   }
 
   // --- Helpers ---

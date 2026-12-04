@@ -61,6 +61,11 @@ export type CheckAction = "start" | "cancel" | "skip" | "next";
 export type ClientMessage =
   | { type: "check"; action: CheckAction; round: number }
   | { type: "mode"; mode: RoomMode; round: number }
+  /**
+   * Reveal now, for a kind whose rounds the server closes (`closeWhen`). `kind` is the id of the
+   * kind the client saw being played; the server ignores the request for any other.
+   */
+  | { type: "close"; kind: string }
   /** Sent on every (re)connect: this client's awareness clientID, so the server knows it's live. */
   | { type: "hello"; clientId: number };
 
@@ -78,8 +83,20 @@ export interface HistoryEntry {
   timestamp: number;
   votes: Record<string, string>;
   players: Record<string, string>;
-  /** Missing = point-voting round. */
+  /** Missing = a voting round (of point voting, unless `kindId` says otherwise). */
   kind?: "confidence";
+  // A round of any kind but point voting records what it meant when it closed, so the entry
+  // reads the same after the kind changes or goes away (see `roundEntry`).
+  /** The kind's id. Missing = point voting. */
+  kindId?: string;
+  kindTitle?: string;
+  /** The round's `Summary`. */
+  outcome?: string;
+  line?: string;
+  /** Vote value → the option's text. */
+  labels?: Record<string, string>;
+  /** Nobody is named: `votes` has made-up keys and `players` is empty. */
+  anonymous?: boolean;
   /** Confidence entries: the item id. */
   id?: string;
   url?: string;
@@ -108,6 +125,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (!isRecord(data)) return null;
   if (data["type"] === "hello") {
     return isFiniteNumber(data["clientId"]) ? { type: "hello", clientId: data["clientId"] } : null;
+  }
+  if (data["type"] === "close") {
+    return typeof data["kind"] === "string" ? { type: "close", kind: data["kind"] } : null;
   }
   if (!isFiniteNumber(data["round"])) return null;
   const round = data["round"];

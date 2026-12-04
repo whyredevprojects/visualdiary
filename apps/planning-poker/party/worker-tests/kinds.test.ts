@@ -3,7 +3,7 @@
 // the one voting type a team keeps on.
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { BUILTIN_KINDS, BUILTIN_VOTING_IDS } from "../../src/app/kinds/builtin";
+import { BUILTIN_IDS, BUILTIN_KINDS } from "../../src/app/kinds/builtin";
 import {
   type AvailableKindsDto,
   type CreateTeamResponse,
@@ -116,7 +116,7 @@ describe("my voting types", () => {
       'the kind has an unknown key "colour"',
       '"title" must be 1 to 40 characters',
     ]);
-    for (const id of ["points", "confidence", "custom-mine"]) {
+    for (const id of ["points", "custom-mine"]) {
       const bad = await owner.error("POST", "/api/kinds", { manifest: manifest(id) }, 400);
       expect(bad.error.code).toBe("invalid_kind");
     }
@@ -379,7 +379,7 @@ describe("a team's voting types", () => {
     await enable(admin, t, j.id);
     await enable(admin, t, off.id);
     await admin.json("DELETE", `${t}/kinds/${off.id}`, undefined, 204);
-    await owner.json("DELETE", `${t}/kinds/confidence`, undefined, 204);
+    await owner.json("DELETE", `${t}/kinds/poll`, undefined, 204);
     // A stored manifest the running code no longer accepts
     await env.DB.prepare("UPDATE custom_kinds SET manifest = ? WHERE id = ?")
       .bind(JSON.stringify({ ...manifest("sizes"), ballot: "dial" }), j.id)
@@ -387,7 +387,7 @@ describe("a team's voting types", () => {
     const asMember = await member.json<TeamDetailDto>("GET", t);
     const builtIn = asMember.kinds.filter((x) => x.builtIn);
     expect(builtIn.map((x) => [x.id, x.enabled])).toEqual(
-      BUILTIN_KINDS.map(({ id }) => [id, id !== "confidence"]),
+      BUILTIN_KINDS.map(({ id }) => [id, id !== "poll"]),
     );
     expect(builtIn[0]).toMatchObject({ title: "Point voting", createdBy: null, usable: true });
     const saved = (d: TeamDetailDto) =>
@@ -408,7 +408,7 @@ describe("a team's voting types", () => {
     expect(own.id).toBeTruthy();
     // Left out of pickers, flagged to its creator, never rewritten
     expect(await member.json<TeamKindsDto>("GET", `${t}/kinds`)).toEqual({
-      off: ["confidence"],
+      off: ["poll"],
       kinds: [expect.objectContaining({ createdBy: owner.id })],
     });
     const mine = await admin.json<CustomKindDto>("GET", `/api/kinds/${j.id}`);
@@ -451,22 +451,19 @@ describe("a team's voting types", () => {
   it("KIND-28: built-ins are on by default; owners and admins turn them off and on", async () => {
     const { owner, admin, member, t, team } = await setup();
     expect(await member.json<TeamKindsDto>("GET", `${t}/kinds`)).toEqual({ off: [], kinds: [] });
-    for (const id of ["points", "confidence", "triage"]) {
+    for (const id of ["points", "poll", "triage"]) {
       await member.error("DELETE", `${t}/kinds/${id}`, undefined, 403);
       await admin.json("DELETE", `${t}/kinds/${id}`, undefined, 204);
     }
     await member.error("PUT", `${t}/kinds/points`, undefined, 403);
     expect((await member.json<TeamKindsDto>("GET", `${t}/kinds`)).off).toEqual([
       "points",
-      "confidence",
+      "poll",
       "triage",
     ]);
     await enable(owner, t, "points");
     await enable(owner, t, "points");
-    expect((await member.json<TeamKindsDto>("GET", `${t}/kinds`)).off).toEqual([
-      "confidence",
-      "triage",
-    ]);
+    expect((await member.json<TeamKindsDto>("GET", `${t}/kinds`)).off).toEqual(["poll", "triage"]);
     // Another team is untouched
     const { team: other } = await owner.json<CreateTeamResponse>(
       "POST",
@@ -478,9 +475,9 @@ describe("a team's voting types", () => {
     expect(team.id).not.toBe(other.id);
   });
 
-  it("KIND-29: no one can turn off the last voting type; the confidence check doesn't count", async () => {
+  it("KIND-29: no one can turn off the last voting type", async () => {
     const { owner, admin, t, team } = await setup();
-    const [last, ...rest] = BUILTIN_VOTING_IDS;
+    const [last, ...rest] = BUILTIN_IDS;
     if (!last) throw new Error("no built-ins");
     for (const id of rest) await admin.json("DELETE", `${t}/kinds/${id}`, undefined, 204);
     const err = await owner.error("DELETE", `${t}/kinds/${last}`, undefined, 409);
@@ -488,9 +485,6 @@ describe("a team's voting types", () => {
       code: "last_kind",
       message: "A team needs at least one voting type on. Turn another one on first.",
     });
-    // The confidence check can go; it isn't a voting type
-    await owner.json("DELETE", `${t}/kinds/confidence`, undefined, 204);
-    await owner.error("DELETE", `${t}/kinds/${last}`, undefined, 409);
     // A saved type on counts
     const k = await save(admin, manifest());
     await enable(admin, t, k.id);
@@ -512,7 +506,7 @@ describe("a team's voting types", () => {
       custom: true,
       now: Date.now(),
       limit: LIMITS.kindsPerTeam,
-      builtins: BUILTIN_VOTING_IDS,
+      builtins: BUILTIN_IDS,
     });
     expect(failed).toBe("last_kind");
     await enable(owner, t, last);
@@ -589,7 +583,7 @@ describe("concurrent changes", () => {
       custom: CUSTOM_KIND_ID.test(kindId),
       now: Date.now(),
       limit: LIMITS.kindsPerTeam,
-      builtins: BUILTIN_VOTING_IDS,
+      builtins: BUILTIN_IDS,
     });
 
   it("KIND-30: adding after the creator was demoted changes nothing", async () => {
@@ -627,7 +621,7 @@ describe("concurrent changes", () => {
 
   it("KIND-33: two admins turning off the last two voting types leave one on", async () => {
     const { owner, admin, team, t } = await setup();
-    const [a, b, ...rest] = BUILTIN_VOTING_IDS;
+    const [a, b, ...rest] = BUILTIN_IDS;
     if (!a || !b) throw new Error("too few built-ins");
     for (const id of rest) await owner.json("DELETE", `${t}/kinds/${id}`, undefined, 204);
     const results = await Promise.all([
@@ -637,7 +631,7 @@ describe("concurrent changes", () => {
     expect(results.filter((r) => r === null)).toHaveLength(1);
     expect(results.filter((r) => r === "last_kind")).toHaveLength(1);
     expect((await owner.json<TeamKindsDto>("GET", `${t}/kinds`)).off).toHaveLength(
-      BUILTIN_VOTING_IDS.length - 1,
+      BUILTIN_IDS.length - 1,
     );
   });
 });

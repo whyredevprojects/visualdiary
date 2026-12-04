@@ -10,7 +10,7 @@ Two features. Team admins (section 3) are specified first because custom voting 
 
 A voting type is one JSON file. Until now the only way to get one into the app was a pull request to `plugins/`, and then it reached every team. This spec adds a second home: a person saves voting types to their own account and turns each one on for the teams they help run. Those teams' rooms offer it straight away, without a pull request or a deploy. The schema and the check are the same in both places, so the repository becomes the way to promote a type to everyone.
 
-Each team also chooses what its rooms offer. The built-in types (Point voting, the confidence check and the repository's `plugins/`) are on by default; the team's owner and admins turn any of them off, and turn saved types on. A team room offers exactly what is on. Quick rooms offer every built-in type, and a signed-in person also gets their own saved types and those on in their teams there.
+Each team also chooses what its rooms offer. The built-in types (Point voting and the repository's `plugins/`, among them the confidence check) are on by default; the team's owner and admins turn any of them off, and turn saved types on. A team room offers exactly what is on. Quick rooms offer every built-in type, and a signed-in person also gets their own saved types and those on in their teams there.
 
 Teams get a middle role, **admin**, so the owner isn't the only person who can do this.
 
@@ -24,7 +24,7 @@ Teams get a middle role, **admin**, so the owner isn't the only person who can d
 | Who turns types on and off in a team    | The team's owner and admins, built-in and saved types alike. Members can't.                                                                                                                               | The same people who run the rest of the team.                                                                              |
 | The first turn-on of a saved type       | **Its creator only**, as owner or admin of that team. Once added, any owner or admin can turn it off and on again. The record of who added it stays when it is turned off.                                | A type enters a team only by its creator's choice; other admins can't bring in types nobody added (owner decision).        |
 | Another admin wants a type never added  | They copy the JSON into their own voting types and turn the copy on.                                                                                                                                      | A copy is cheap, and it stays put when the original changes.                                                               |
-| At least one type on                    | A team always has at least one voting type on. The confidence check doesn't count: it isn't a way to vote on an item. Turning off (or deleting) the last one is refused, 409 `last_kind`.                 | A room must always have something to vote with. Checked inside the SQL, so two admins turning off the last two can't race. |
+| At least one type on                    | A team always has at least one voting type on. Turning off (or deleting) the last one is refused, 409 `last_kind`.                                                                                        | A room must always have something to vote with. Checked inside the SQL, so two admins turning off the last two can't race. |
 | Reference or copy                       | A team refers to the saved type (edits reach the team). A room copies the definition when a round starts, as before.                                                                                      | Edits are the point of a fast lane; a running round must not change under people.                                          |
 | Where saved types are offered           | Team rooms: those on in the team, always in the picker. Quick rooms: a signed-in person's own and those on in any of their teams. Signed out: the built-in types only, and nobody is sent to log in.      | A team turning it on is the opt-in. A quick room has no team, so it follows the person.                                    |
 | Ids                                     | A saved type gets its own id, `custom-…`, which is what rooms and history see. The `id` in the JSON only names it among its creator's types.                                                              | Collisions with core, plugin or other people's types become impossible instead of checked (section 7).                     |
@@ -42,23 +42,23 @@ Teams get a middle role, **admin**, so the owner isn't the only person who can d
 | -------------------- | ------------------------------------------------------------------------------------ |
 | **Voting type**      | What a room votes with. Already the UI word (plugins README).                        |
 | **My voting types**  | The types a person has saved. Only they can edit them.                               |
-| **Built-in** (badge) | On the team page: Point voting, the confidence check, or a type from `plugins/`.     |
+| **Built-in** (badge) | On the team page: Point voting or a type from `plugins/`.                            |
 | **Custom** (badge)   | A saved voting type. On the team page "Custom · by Dana K.", in the picker "Custom". |
 | **On in {team}**     | The team's rooms offer the type.                                                     |
 | **Admin**            | A team member who can manage the team, short of deleting it or changing owner.       |
 
 ### Words in the code
 
-| Thing                        | Name in code                                                                  | Notes                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| A saved voting type          | `CustomKind` (`custom_kinds`, `CustomKindDto`)                                | "Kind" stays the code word, as in `kind.ts`.                       |
-| The JSON a person saved      | manifest (`KindDef`)                                                          | The word `checkManifest` already uses.                             |
-| Its id in rooms and history  | `custom-` + 20 hex characters (`CUSTOM_KIND_ID`), the row's primary key       | Matches `KIND_ID`, so `parseKind` accepts it.                      |
-| The `id` inside the JSON     | manifest id (`custom_kinds.manifest_id`)                                      | Unique per creator. `next` rules refer to it.                      |
-| A team's choice for one type | a row of `team_kind_settings` (`enabled`, `added_by`)                         | Overrides the default: built-in on, saved off.                     |
-| What a team's picker offers  | `TeamKindsDto`: `off` (built-in ids turned off) and `kinds` (`TeamKindDto[]`) | `TeamKindDto.kind` is a `ResolvedKind`, ready for a room.          |
-| The built-in types           | `BUILTIN_KINDS`, `BUILTIN_VOTING_IDS` (`src/app/kinds/builtin.ts`)            | The second leaves out the confidence check, for the "one on" rule. |
-| Owner or admin               | "manager": `canManage(role)`, `managerAccess()`                               | Replaces most of the earlier `isOwner` / `ownerAccess`.            |
+| Thing                        | Name in code                                                                  | Notes                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------- |
+| A saved voting type          | `CustomKind` (`custom_kinds`, `CustomKindDto`)                                | "Kind" stays the code word, as in `kind.ts`.              |
+| The JSON a person saved      | manifest (`KindDef`)                                                          | The word `checkManifest` already uses.                    |
+| Its id in rooms and history  | `custom-` + 20 hex characters (`CUSTOM_KIND_ID`), the row's primary key       | Matches `KIND_ID`, so `parseKind` accepts it.             |
+| The `id` inside the JSON     | manifest id (`custom_kinds.manifest_id`)                                      | Unique per creator. `next` rules refer to it.             |
+| A team's choice for one type | a row of `team_kind_settings` (`enabled`, `added_by`)                         | Overrides the default: built-in on, saved off.            |
+| What a team's picker offers  | `TeamKindsDto`: `off` (built-in ids turned off) and `kinds` (`TeamKindDto[]`) | `TeamKindDto.kind` is a `ResolvedKind`, ready for a room. |
+| The built-in types           | `BUILTIN_KINDS`, `BUILTIN_IDS` (`src/app/kinds/builtin.ts`)                   | The second is their ids, for the "one on" rule.           |
+| Owner or admin               | "manager": `canManage(role)`, `managerAccess()`                               | Replaces most of the earlier `isOwner` / `ownerAccess`.   |
 
 ## 2. Information architecture
 
@@ -287,9 +287,8 @@ A dialog, opened by `Teams` in the editor, by "Turn on in teams…" in the list,
 A third `wa-details`, between Members and Archived rooms. It is the team's one list of what its rooms offer.
 
 ```
-▾ Voting types (6)
+▾ Voting types (5)
   Point voting                    [Built-in]                               [ on  ]
-  Confidence check                [Built-in]                               [ on  ]
   Planning Poker                  [Built-in]                               [ off ]
   Triage                          [Built-in]                               [ on  ]
   Triage refinement               [Custom · by Dana K.]          [ View ]  [ on  ]
@@ -299,11 +298,11 @@ A third `wa-details`, between Members and Archived rooms. It is the team's one l
   Create a voting type    My voting types →
 ```
 
-- **Rows.** The built-in types first (Point voting, Confidence check, then `plugins/` in their order), badge **Built-in**. Then the saved types by title, badge **Custom · by {name}** ("a former member" when the account is gone).
+- **Rows.** The built-in types first (Point voting, then `plugins/` in their order), badge **Built-in**. Then the saved types by title, badge **Custom · by {name}** ("a former member" when the account is gone).
 - **Members** see the types that are on, with View on saved ones. No switches, no links.
 - **Owners and admins** see every built-in type, every saved type that was ever added to the team (on or off), and their own saved types not yet added. Each row has a `wa-switch` labelled "Turn on {title}" / "Turn off {title}". A switch applies at once; a refusal shows inline under the row, and the list reloads.
 - **Adding.** A saved type not yet added shows only to its creator, as owner or admin. Their first switch-on adds it; from then on it shows to every owner and admin. Other admins never see someone else's types that were never added, so they can't bring them in. Turning it off keeps the row (and who added it).
-- **At least one on.** Turning off the last type that is on fails with "A team needs at least one voting type on. Turn another one on first." The confidence check doesn't count. When it is off, its button is hidden in the team's rooms.
+- **At least one on.** Turning off the last type that is on fails with "A team needs at least one voting type on. Turn another one on first." A built-in type that is off has its button hidden in the team's rooms.
 - **Unavailable** marks a saved type that no longer passes the check (section 8). It isn't offered in rooms and can't be turned on until its creator fixes it; it can be turned off.
 - **View** (everyone, saved types) opens a dialog with the preview (4.4) and the JSON, read-only, including the JSON of any stages its `next` rules lead to. Buttons: `Copy JSON` and `Copy to my voting types`, which opens the editor on a copy. A member can view only the types that are on.
 - The data rides on the team page's existing 30-second poll (`TeamDetailDto.kinds`: summaries only, no definitions).
@@ -313,18 +312,18 @@ A third `wa-details`, between Members and Archived rooms. It is the team's one l
 **Team rooms.** `TeamRoomPageComponent` loads `GET /teams/:id/kinds` and passes it through `TeamSessionViewComponent` to `RoomViewComponent` (inputs `team` and `kindList`). The picker offers exactly what the team has on.
 
 ```
-[ Point voting | Confidence check ]  [ Planning Poker ]  [ Triage ]  [ T-shirt sizes ·Custom ]
+[ Point voting ]  [ Planning Poker ]  [ Triage ]  [ T-shirt sizes ·Custom ]
 ```
 
 Order, left to right:
 
-1. **Core:** Point voting and Confidence check, the segmented pair, each only if on. No badge.
+1. **Core:** Point voting, only if on. No badge.
 2. **Plugin types** that are on, in `plugins/` order. No badge.
 3. **Saved types** that are on, by title. Badge **Custom** (`wa-badge variant="brand" appearance="outlined" pill`). The button's `title` says "By Dana K. · only in this team".
 
 **Quick rooms** offer every built-in type (core and every plugin type, with no badge and no toggle), plus, for a signed-in person, their own usable saved types and those on in any team they are in, each once (`GET /kinds/available`), badge **Custom**, always shown. `room/quick-kinds.ts` is imported dynamically by the room, so `AuthService` and the API client stay out of the initial bundle. It asks `AuthService.ready()` and never sends anyone to log in; signed out, or if the request fails, it offers nothing extra. The websocket gate doesn't change.
 
-All buttons stay `role="radio"` in the existing group, and the badge text is part of the accessible name. Saved types are disabled under the same conditions as plugin types (a confidence check in progress).
+All buttons stay `role="radio"` in the existing group, and the badge text is part of the accessible name. Saved types behave like plugin types.
 
 Rules the engineer needs:
 
@@ -343,7 +342,7 @@ Later: push list changes through the lobby socket; fold the types into a menu wh
 
 ### 7.1 Two ids
 
-- The **manifest id** is the `id` in the JSON (`triage`). It must be unique among its creator's types and is what their `next` rules name. It may not be `points`, `confidence`, or start with `custom-`. It may equal a plugin's id (someone tweaking `triage` keeps the name): the two never meet in a room.
+- The **manifest id** is the `id` in the JSON (`triage`). It must be unique among its creator's types and is what their `next` rules name. It may not be `points`, or start with `custom-`. It may equal a plugin's id (someone tweaking `triage` keeps the name): the two never meet in a room.
 - The **kind id** is generated on first save: `custom-` plus 20 hex characters. It is the row's key, the id in API paths, and the `id` of the `ResolvedKind` a room gets (stages inlined by `next` carry their own). History entries record it as `kindId`.
 
 `scripts/check-plugins.ts` refuses plugin folders whose name starts with `custom-`, through a `CUSTOM_KIND_PREFIX` constant in `kind.ts`. With that, a saved type can't collide with a core kind, with a plugin kind present or future, or with another person's type in the same team, and no lookup is needed to prove it. The kill switch still works: a `custom-…` id can go into `DISABLED_KINDS`.
@@ -374,7 +373,7 @@ A `next` rule names another of the creator's own types by manifest id. Stages ar
 | --------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Voting types per person     | 20 (`LIMITS.kindsPerPerson`) | In the insert statement. 409 `kind_limit`.                                                                     |
 | Saved types on per team     | 12 (`LIMITS.kindsPerTeam`)   | In the turn-on statement. 409 `kind_limit`. Built-in types don't count; saved types that are off don't either. |
-| At least one type on        | 1                            | In the turn-off and delete statements. 409 `last_kind`. The confidence check doesn't count.                    |
+| At least one type on        | 1                            | In the turn-off and delete statements. 409 `last_kind`.                                                        |
 | Size of one manifest        | `KIND_LIMITS.bytes` (4096)   | On the canonical text (two-space indent), which is what Copy JSON gives.                                       |
 | Size with stages inlined    | 16 KiB                       | On save and on read. Bounds what goes into a room doc.                                                         |
 | Request body                | 32 KiB                       | Before parsing. 413 `too_large`.                                                                               |
@@ -429,7 +428,7 @@ Accessibility: problem lists are `role="alert"` and are announced when they chan
    - "**For every team.** Send the JSON to the app's owner, who adds it to the repository as `apps/planning-poker/plugins/<id>/kind.json`."
      Lead with the first route. Give the second in full only when the person asks for the type to be in the repository or available to everyone.
 2. **"Check, try, merge"** keeps its content under a heading for the repository route, after a new short section for the app route (the editor shows the same problems as the check, and the preview replaces running the app locally).
-3. **"The file"** gains the two homes: in the app the `id` only has to be unique among your own voting types; in the repository it is the folder's name. In both, `points`, `confidence` and ids starting with `custom-` are taken.
+3. **"The file"** gains the two homes: in the app the `id` only has to be unique among your own voting types; in the repository it is the folder's name. In both, `points` and ids starting with `custom-` are taken.
 4. **"A `next` rule"**: `kind` is "the `id` of another kind in the same place: your own voting types in the app, the plugins folder in the repository".
 5. **Stages:** "An idea with stages needs one JSON per stage. In the app, save the later stages first and turn on only the first one."
 6. **After the Limits table**, one sentence: "In the app a person can save 20 voting types and a team can have 12 of them on."
@@ -577,7 +576,7 @@ In the style of `store.ts`: the condition lives in the statement, so a concurren
 - **Create:** `INSERT INTO custom_kinds … SELECT … WHERE EXISTS (a team_members row of the caller with role IN ('owner', 'admin')) AND (SELECT COUNT(*) FROM custom_kinds WHERE created_by = ?) < :limit`. A unique-index failure is 409 `id_taken`.
 - **Turn on a saved type:** `INSERT INTO team_kind_settings … SELECT … FROM custom_kinds k WHERE k.id = ? AND (the caller is a manager of the team) AND (k.created_by = :caller OR a settings row for it exists in the team) AND (saved types on in the team, other than this one) < :limit ON CONFLICT DO UPDATE SET enabled = 1`. `added_by` is written only by the insert. The route checks first that the type passes today's check (409 `invalid_kind`).
 - **Turn on a built-in type:** an upsert of `enabled = 1`, guarded by the caller being a manager.
-- **Turn off** (either kind): an upsert or update of `enabled = 0`, guarded by the caller being a manager **and** at least one other type staying on: `(built-in voting ids without an enabled = 0 row, other than this one) + (saved types on, other than this one) >= 1`. The built-in ids are bound as JSON (`json_each`), the confidence check left out.
+- **Turn off** (either kind): an upsert or update of `enabled = 0`, guarded by the caller being a manager **and** at least one other type staying on: `(built-in voting ids without an enabled = 0 row, other than this one) + (saved types on, other than this one) >= 1`. The built-in ids are bound as JSON (`json_each`).
 - **Delete a saved type:** one batch: delete the type if it is the caller's and no team where it is on would be left with nothing else on, then delete its settings rows only if the type is gone.
 - **Leaving, removal, joining:** don't touch the settings. A creator's types stay on.
 
@@ -587,7 +586,7 @@ The old Worker keeps running for a moment after each migration.
 
 - **0004.** Requests that hit `team_members` during the swap may fail for a moment (accepted, 3.6). The old Worker only writes `'owner'` and `'member'`, and no admin exists until the new Worker makes one; an old isolate that meets an admin can't let them leave, be removed or be made owner until it is replaced.
 - **0005.** The old Worker doesn't know the tables, and nothing it does touches them.
-- **New client, old Worker:** the `/kinds` and `/teams/:id/kinds` endpoints answer 404 for those seconds. A team room picker offers Point voting and the confidence check until the list loads; a quick room offers the built-in types; My voting types shows its load error with Try again.
+- **New client, old Worker:** the `/kinds` and `/teams/:id/kinds` endpoints answer 404 for those seconds. A team room picker offers Point voting until the list loads; a quick room offers the built-in types; My voting types shows its load error with Try again.
 
 ### Deleting
 
@@ -612,4 +611,4 @@ Built in this order, each step a commit (admins first):
 3. **After a transfer, the old owner becomes an admin.** Answered: yes, in the same batch as the promotion.
 4. **Caps.** Answered: 20 saved types per person, 12 saved types on per team.
 5. **Quick rooms.** Answered: a signed-in person gets their own saved types and those on in their teams; signed out, the built-in types only, and nobody is sent to log in.
-6. **Does the confidence check count toward "at least one type on"?** Decided in the build: no. It isn't a way to vote on an item, so a team with only the confidence check on would have nothing to vote with. When it is off, its button is hidden. Open if the owner wants otherwise.
+6. **Does the confidence check count toward "at least one type on"?** It used to be a room mode and didn't. It is now a plugin voting type (`plugins/confidence`, with a `timer` and `closeWhen: { "all": "yes" }`), so it counts like any other.

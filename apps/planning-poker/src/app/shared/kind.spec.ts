@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkManifest,
+  closesNow,
   isAnonymous,
   KIND_LIMITS,
   type KindDef,
@@ -84,6 +85,17 @@ const GATE = {
   ],
 };
 
+/** Closes early once everyone said yes, or when its countdown runs out. */
+const TIMED = {
+  ...GATE,
+  id: "timed",
+  defaultValue: "no",
+  closeWhen: { all: "yes" },
+  timer: { seconds: 60 },
+  record: undefined,
+  next: undefined,
+};
+
 function manifest(raw: unknown): KindDef {
   const checked = checkManifest(raw);
   if (checked.problems) throw new Error(checked.problems.join("; "));
@@ -123,6 +135,15 @@ describe("checkManifest", () => {
     expect(problemsOf(raw)).toEqual([]);
     // What comes out is the manifest, key for key
     expect(manifest(raw)).toEqual(raw);
+  });
+
+  it("KIND-01b: accepts a timer and closeWhen { all }, with or without next", () => {
+    const { record: _, next: __, ...plain } = TIMED;
+    expect(manifest(TIMED)).toEqual(plain);
+    expect(problemsOf({ ...GATE, closeWhen: { all: "yes" } })).toEqual([]);
+    for (const seconds of [KIND_LIMITS.timerMin, KIND_LIMITS.timerMax]) {
+      expect(problemsOf({ ...TIMED, timer: { seconds } })).toEqual([]);
+    }
   });
 
   it("KIND-02: drops what only repeats the defaults", () => {
@@ -167,7 +188,18 @@ describe("checkManifest", () => {
     [{ ...POLL, settings: [{ key: "choices", label: "C", type: "list", min: 3, max: 2 }] }, "min"],
     [{ ...POLL, settings: [{ key: "choices", label: "C", type: "list", min: 2, max: 99 }] }, "max"],
     [{ ...POLL, settings: [] }, '"settings" must be a list of 1 to 6'],
-    [{ ...GATE, closeWhen: "timeout" }, '"closeWhen" can only be'],
+    [{ ...GATE, closeWhen: "timeout" }, '"closeWhen" must be "all-answered" or { "all"'],
+    [{ ...GATE, closeWhen: { all: "maybe" } }, '"closeWhen" must be'],
+    [{ ...GATE, closeWhen: { any: "yes" } }, '"closeWhen" has an unknown key "any"'],
+    [{ ...GATE, closeWhen: {} }, '"closeWhen" must be'],
+    [{ ...POLL, closeWhen: { all: "a" } }, '"closeWhen" must be'],
+    [{ ...TIMED, closeWhen: undefined }, '"timer" needs "closeWhen"'],
+    [{ ...TIMED, timer: { seconds: 9 } }, '"timer.seconds" must be a whole number from 10 to 600'],
+    [{ ...TIMED, timer: { seconds: 601 } }, '"timer.seconds" must be'],
+    [{ ...TIMED, timer: { seconds: 30.5 } }, '"timer.seconds" must be'],
+    [{ ...TIMED, timer: { seconds: "60" } }, '"timer.seconds" must be'],
+    [{ ...TIMED, timer: 60 }, '"timer" must be an object'],
+    [{ ...TIMED, timer: { seconds: 60, autostart: true } }, '"timer" has an unknown key'],
     [{ ...GATE, closeWhen: undefined }, '"next" needs "closeWhen"'],
     [{ ...GATE, record: "no" }, '"record" must be'],
     [{ ...GATE, next: [] }, '"next" must be a list of 1 to 4'],
@@ -388,6 +420,36 @@ describe("summarize", () => {
     // Without weights every option counts
     expect(summarize(cheer, {}, ["up", "up"]).celebrate).toBe(true);
     expect(summarize(cheer, {}, ["up", "down"]).celebrate).toBe(false);
+  });
+});
+
+describe("closesNow", () => {
+  const timed = resolved(TIMED);
+  const gate = resolved(GATE, [SIZE, MOOD]);
+
+  it.each([
+    [["yes", "yes"], true],
+    [["yes", "no"], false],
+    [["yes", undefined], false],
+    [[], false],
+  ])("KIND-31: closeWhen { all: yes } after %o: %s", (votes, closes) => {
+    expect(closesNow(timed, votes)).toBe(closes);
+  });
+
+  it.each([
+    [["yes", "no"], true],
+    [["yes", undefined], false],
+    [[], false],
+  ])("KIND-32: all-answered after %o: %s", (votes, closes) => {
+    expect(closesNow(gate, votes)).toBe(closes);
+  });
+
+  it("KIND-33: a kind without closeWhen never closes by itself", () => {
+    expect(closesNow(resolved(SIZE), ["s"])).toBe(false);
+  });
+
+  it("KIND-34: a stored kind keeps its timer and closeWhen { all }", () => {
+    expect(parseKind(JSON.parse(JSON.stringify(timed)))).toEqual(timed);
   });
 });
 

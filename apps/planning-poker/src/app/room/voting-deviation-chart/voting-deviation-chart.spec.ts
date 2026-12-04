@@ -28,9 +28,9 @@ beforeEach(() => {
 describe("chartData", () => {
   const names = { p1: "Ann", p2: "Bob", p3: "Cy" };
 
-  it("CHART-01: confidence entries are left out", () => {
+  it("CHART-01: rounds of other kinds are left out", () => {
     stub.resolvedHistory.set([
-      { ...R({}, {}), kind: "confidence", result: "confident" },
+      { ...R({}, {}), kindId: "triage", line: "x" },
       R({ p1: "1" }, names),
     ]);
     expect(c.pointHistory()).toHaveLength(1);

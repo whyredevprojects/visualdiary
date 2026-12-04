@@ -7,7 +7,7 @@
 
 import { badRequest, forbidden, HttpError, notFound, requireUser } from "@workspace/accounts/app";
 import { type Context, Hono } from "hono";
-import { BUILTIN_KINDS, BUILTIN_VOTING_IDS } from "../../src/app/kinds/builtin";
+import { BUILTIN_IDS, BUILTIN_KINDS } from "../../src/app/kinds/builtin";
 import {
   brokenBySave,
   checkCustomKind,
@@ -249,10 +249,10 @@ export const kindRoutes = new Hono<AppEnv>()
         `${user.title} uses this as a next stage. Change that first.`,
       );
     }
-    const deleted = await kinds.deleteKind(DB, kindId, userId, BUILTIN_VOTING_IDS);
+    const deleted = await kinds.deleteKind(DB, kindId, userId, BUILTIN_IDS);
     if (deleted === "missing") throw notFound("Voting type");
     if (deleted === "last_kind") {
-      const teams = await kinds.teamsWhereLast(DB, kindId, BUILTIN_VOTING_IDS);
+      const teams = await kinds.teamsWhereLast(DB, kindId, BUILTIN_IDS);
       throw new HttpError(
         409,
         KIND_ERROR_CODES.lastKind,
@@ -485,7 +485,7 @@ export async function setTeamKind(
     custom,
     now: Date.now(),
     limit: LIMITS.kindsPerTeam,
-    builtins: BUILTIN_VOTING_IDS,
+    builtins: BUILTIN_IDS,
   });
   if (failed === "missing") throw notFound("Voting type");
   if (failed === "forbidden") throw forbidden(MANAGERS_ONLY);

@@ -76,3 +76,29 @@ export const GATE = kindOf({
   record: false,
   next: [{ when: { all: "yes" }, kind: SIZE }, { kind: MOOD }],
 });
+
+/**
+ * Locked until someone starts its countdown; closes early once everyone is confident; no answer
+ * counts as not confident (like plugins/confidence).
+ */
+export const CHECK = kindOf({
+  schema: 1,
+  id: "check",
+  title: "Check",
+  prompt: "Confident about {item}?",
+  settings: [
+    { key: "item", label: "Item name", type: "text" },
+    { key: "ticket", label: "Ticket URL", type: "url", optional: true },
+  ],
+  options: [
+    { value: "no", label: "Not confident" },
+    { value: "yes", label: "Confident", icon: "✅" },
+  ],
+  ballot: "radios",
+  defaultValue: "no",
+  visibility: "hidden",
+  results: { layout: "per-person", stat: "mode" },
+  closeWhen: { all: "yes" },
+  timer: { seconds: 60 },
+});
+export const CHECK_SETTINGS: Settings = { item: "Login page" };

@@ -19,6 +19,7 @@ import { OptionResultsComponent } from "../room/option-results/option-results";
 import { RoomService } from "../services/room.service";
 import { type Player, roundBallots } from "../services/room-logic";
 import {
+  closesNow,
   isAnonymous,
   missingSettings,
   nextKind,
@@ -40,6 +41,11 @@ export class PreviewRoom {
   readonly kind = signal<ResolvedKind | null>(null);
   readonly myPeerId = signal(YOU);
   readonly phase = signal<"voting" | "revealed">("voting");
+  /** A kind with a `timer`: someone pressed Start (the preview doesn't count down). */
+  readonly timerStarted = signal(false);
+  readonly ballotLocked = computed(
+    () => !!this.kind()?.timer && this.phase() === "voting" && !this.timerStarted(),
+  );
   private readonly settingsRaw = signal<unknown>(undefined);
   /** Your vote and Ben's; Ana always answers the first option. */
   private readonly ownVotes = signal<Record<string, string>>({});
@@ -57,7 +63,7 @@ export class PreviewRoom {
   readonly anonymous = computed(() => isAnonymous(this.playing(), this.settings()));
   readonly votes = computed(() => {
     const first = this.options()[0]?.value;
-    const ready = this.missingSettings().length === 0;
+    const ready = this.missingSettings().length === 0 && !this.ballotLocked();
     return { ...(first && ready ? { [ANA]: first } : {}), ...this.ownVotes() };
   });
   readonly ballots = computed(() =>
@@ -68,7 +74,8 @@ export class PreviewRoom {
   );
 
   vote(value: string): void {
-    if (this.phase() === "voting") this.ownVotes.update((v) => ({ ...v, [YOU]: value }));
+    if (this.phase() === "voting" && !this.ballotLocked())
+      this.ownVotes.update((v) => ({ ...v, [YOU]: value }));
   }
 
   clearVote(): void {
@@ -81,7 +88,8 @@ export class PreviewRoom {
 
   answerForBen(): void {
     const last = this.options().at(-1)?.value;
-    if (last && this.phase() === "voting") this.ownVotes.update((v) => ({ ...v, [BEN]: last }));
+    if (last && this.phase() === "voting" && !this.ballotLocked())
+      this.ownVotes.update((v) => ({ ...v, [BEN]: last }));
   }
 
   /** Reveals, counting the kind's default for whoever hasn't chosen (as the room does). */
@@ -103,6 +111,7 @@ export class PreviewRoom {
     this.settingsRaw.set(undefined);
     this.ownVotes.set({});
     this.phase.set("voting");
+    this.timerStarted.set(false);
   }
 }
 
@@ -152,8 +161,20 @@ export class PreviewRoom {
         <div class="wa-cluster wa-gap-s">
           @if (revealed()) {
             <wa-button size="s" variant="neutral" (click)="room.start(kind)">New round</wa-button>
+          } @else if (room.ballotLocked()) {
+            <wa-button
+              size="s"
+              variant="brand"
+              data-testid="preview-start-timer"
+              [attr.disabled]="room.missingSettings().length > 0 ? '' : null"
+              (click)="room.timerStarted.set(true)"
+            >
+              Start timer ({{ kind.timer?.seconds }} s)
+            </wa-button>
           } @else {
-            <wa-button size="s" variant="brand" (click)="room.reveal()">Reveal</wa-button>
+            <wa-button size="s" variant="brand" (click)="room.reveal()">
+              {{ kind.timer ? 'Time’s up' : 'Reveal' }}
+            </wa-button>
             @if (benWaiting()) {
               <wa-button size="s" appearance="outlined" variant="neutral" (click)="room.answerForBen()">
                 Answer for Ben
@@ -210,11 +231,13 @@ export class KindPreviewComponent {
         this.room.start(kind);
       });
     });
-    // With closeWhen, the round closes once all three have answered, as the server would
+    // With closeWhen, the round closes once all three have answered as it says, as the server
+    // would
     effect(() => {
       const kind = this.room.kind();
-      const all = Object.keys(this.room.ballots()).length === this.room.uniquePlayers().length;
-      if (kind?.closeWhen && all && this.room.phase() === "voting") {
+      const ballots = this.room.ballots();
+      const votes = this.room.uniquePlayers().map((p) => ballots[p.peerId]);
+      if (kind && closesNow(kind, votes) && this.room.phase() === "voting") {
         untracked(() => this.room.reveal());
       }
     });

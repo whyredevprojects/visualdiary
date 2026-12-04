@@ -2,28 +2,29 @@ import type { Connection, ConnectionContext } from "partyserver";
 import { YServer } from "y-partyserver";
 import * as Y from "yjs";
 import {
-  CHECK_DURATION_MS,
-  CHECK_KEY,
-  type CheckState,
-  CONFIDENCE_MAP,
-  checkPhase,
-  type HistoryEntry,
-  ITEM_URL_KEY,
-  isRecord,
-  MODE_KEY,
-  normaliseCheck,
-  parseClientMessage,
-  type RoomMode,
-  type ServerMessage,
-} from "../src/app/shared/confidence-protocol";
-import { nextKind, parseSettings, parseVote } from "../src/app/shared/kind";
+  closesNow,
+  nextKind,
+  parseSettings,
+  parseVote,
+  type ResolvedKind,
+} from "../src/app/shared/kind";
 import {
   KIND_KEY,
+  kindDeadline,
   roomKind,
   roundEntry,
   SETTINGS_KEY,
   STAGE_KEY,
+  TIMER_END_KEY,
+  TIMER_PAUSED_KEY,
+  TIMER_STATE_KEY,
 } from "../src/app/shared/kind-room";
+import {
+  type HistoryEntry,
+  isRecord,
+  parseClientMessage,
+  type ServerMessage,
+} from "../src/app/shared/room-protocol";
 import { CLOSE_CODES, sessionIdOfChannel } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
 import { roomAccess } from "./api/store";
@@ -49,15 +50,11 @@ const SERVER_ORIGIN = "planning-poker-server";
 // connected; a full-state snapshot is written to the DO's own storage so the
 // room survives everyone leaving (equivalent to y-partykit's `snapshot` mode).
 //
-// The DO is also the single authority for confidence checks: clients send requests
-// (start / cancel / skip / next / mode) as custom messages, and only the server writes
-// `session.check`, `session.mode` and confidence history entries. It stamps start times
-// with its own clock, ends rounds via a DO alarm, and ends them early when every
-// connected non-observer player (by peerId, from server-side awareness) is confident.
-//
-// The same goes for rounds of a voting kind with `closeWhen` (shared/kind.ts): the server
-// closes them, records them and moves the room on to the next kind. Every other round is
-// revealed by a client, as point voting always was.
+// The DO closes the rounds of a voting kind with `closeWhen` (shared/kind.ts): once everyone
+// connected (non-observers, by peerId, from server-side awareness) has answered as the kind
+// says, when a client asks, or, for a kind with a `timer`, when the countdown a client started
+// runs out (a DO alarm). It records them and moves the room on to the next kind. Every other
+// round is revealed by a client, as point voting always was.
 export class PlanningPoker extends YServer<Env> {
   // NOTE: this class relies on `hibernate` being false (the partyserver default): the Yjs doc,
   // server-side awareness, the evaluation state below and getConnections() all live in memory
@@ -66,8 +63,6 @@ export class PlanningPoker extends YServer<Env> {
   private evaluateQueued = false;
   /** Deadline the DO alarm was last armed for (null = none armed by this instance). */
   private armedDeadline: number | null = null;
-  /** Who was confident at the last evaluation before the deadline (late toggles don't count). */
-  private preDeadline: { round: number; confident: Set<string> } | null = null;
 
   override async onLoad(): Promise<void> {
     const snapshot = await this.ctx.storage.get<Uint8Array>(SNAPSHOT_KEY);
@@ -87,7 +82,7 @@ export class PlanningPoker extends YServer<Env> {
     });
     // Fires when players join, leave (connection closed) or toggle observer
     this.document.awareness.on("change", () => this.queueEvaluate());
-    // A check may have been running when the DO was evicted: make sure its deadline fires
+    // A countdown may have been running when the DO was evicted: make sure its deadline fires
     this.queueEvaluate();
   }
 
@@ -159,32 +154,7 @@ export class PlanningPoker extends YServer<Env> {
         this.queueEvaluate();
         return;
       }
-      if (msg?.type === "close") {
-        this.closeRound(msg.kind);
-      } else if (msg) {
-        // Requests name the round the client saw; a stale request (e.g. a late Cancel that
-        // arrives after someone restarted) must not act on a newer round.
-        if (msg.round !== this.readCheck().round) {
-          // ignore
-        } else if (msg.type === "mode") {
-          this.setMode(msg.mode);
-        } else {
-          switch (msg.action) {
-            case "start":
-              await this.startCheck();
-              break;
-            case "cancel":
-              this.cancelCheck();
-              break;
-            case "skip":
-              this.skipItem();
-              break;
-            case "next":
-              this.nextItem();
-              break;
-          }
-        }
-      }
+      if (msg?.type === "close") this.closeRound(msg.kind);
       // Reply with the server clock so the client can refresh its offset estimate
       this.sendTime(conn);
     } catch (err) {
@@ -195,15 +165,7 @@ export class PlanningPoker extends YServer<Env> {
   override async onAlarm(): Promise<void> {
     try {
       this.armedDeadline = null;
-      const check = this.readCheck();
-      if (this.phase() !== "checking" || check.startedAt == null) return;
-      const deadline = check.startedAt + CHECK_DURATION_MS;
-      if (Date.now() < deadline) {
-        // Fired early: try again at the deadline
-        await this.armAlarm(deadline);
-        return;
-      }
-      await this.endCheck(check.round, true);
+      await this.evaluate();
     } catch (err) {
       console.error("alarm failed", err);
     }
@@ -276,69 +238,6 @@ export class PlanningPoker extends YServer<Env> {
     }
   }
 
-  // --- Requests ---
-
-  private setMode(mode: RoomMode): void {
-    if (this.phase() === "checking") return;
-    const itemDone = this.phase() === "confident";
-    this.transact(() => {
-      if (this.mode() === mode) return;
-      this.session.set(MODE_KEY, mode);
-      // Leave any finished/paused check behind; the item is kept unless it's done
-      this.resetCheck(itemDone);
-    });
-  }
-
-  private async startCheck(): Promise<void> {
-    // Only from setup or a pause: a confirmed item is already recorded (use Next item)
-    const phase = this.phase();
-    if (this.mode() !== "confidence" || (phase !== "setup" && phase !== "paused")) return;
-    if (!this.sessionString("storyName").trim()) return;
-    const prev = this.readCheck();
-    const startedAt = Date.now();
-    const round = prev.round + 1;
-    this.transact(() => {
-      this.clearConfidence();
-      this.writeCheck({
-        ...prev,
-        itemId: prev.itemId || crypto.randomUUID(),
-        round,
-        startedAt,
-        outcome: null,
-        checks: prev.checks + 1,
-      });
-    });
-    this.preDeadline = { round, confident: new Set() };
-    this.broadcastTime();
-    await this.armAlarm(startedAt + CHECK_DURATION_MS);
-    await this.onSave();
-  }
-
-  private cancelCheck(): void {
-    if (this.phase() !== "checking") return;
-    const prev = this.readCheck();
-    this.transact(() => {
-      this.clearConfidence();
-      // A cancelled check doesn't count towards the item's checks
-      const checks = Math.max(0, prev.checks - 1);
-      this.writeCheck({ ...prev, startedAt: null, outcome: null, checks });
-    });
-    void this.disarmAlarm();
-  }
-
-  private skipItem(): void {
-    if (this.phase() !== "paused") return;
-    this.transact(() => {
-      this.insertHistory("skipped");
-      this.resetCheck(true);
-    });
-  }
-
-  private nextItem(): void {
-    if (this.phase() !== "confident") return;
-    this.transact(() => this.resetCheck(true));
-  }
-
   // --- Transitions ---
 
   private queueEvaluate(): void {
@@ -353,76 +252,50 @@ export class PlanningPoker extends YServer<Env> {
 
   private async evaluate(): Promise<void> {
     this.closeRound();
-    const check = this.readCheck();
-    if (this.phase() !== "checking" || check.startedAt == null) return;
-    const deadline = check.startedAt + CHECK_DURATION_MS;
+    // A kind's countdown: close the round at its deadline (the alarm brings us back then)
+    const kind = this.playedKind();
+    if (!kind || this.session.get("phase") === "revealed") return;
+    const deadline = this.deadline(kind);
+    if (deadline === null) return;
     if (Date.now() >= deadline) {
-      // Past the deadline (e.g. the alarm ran on a cold DO before clients re-synced the check)
-      await this.endCheck(check.round, true);
+      this.expire(kind);
+      await this.onSave();
+    } else if (this.armedDeadline !== deadline) {
+      await this.armAlarm(deadline);
+    }
+  }
+
+  /** The running countdown of a round of `kind` (server clock), if any. */
+  private deadline(kind: ResolvedKind): number | null {
+    return kindDeadline(kind, this.session.get(TIMER_STATE_KEY), this.session.get(TIMER_END_KEY));
+  }
+
+  /**
+   * A kind's countdown ran out: close the round, counting the kind's default for whoever hasn't
+   * chosen. Nobody there: nothing is recorded, and the round goes back to waiting for a start.
+   */
+  private expire(kind: ResolvedKind): void {
+    if (this.connectedPlayers().size > 0) {
+      this.closeRound(kind.id);
       return;
     }
-    this.preDeadline = { round: check.round, confident: this.confidentIds(check.round) };
-    if (this.armedDeadline !== deadline) await this.armAlarm(deadline);
-    await this.endCheck(check.round, false);
-  }
-
-  /**
-   * Ends round `round` as confident (if every counted player is) or, on timeout, as paused.
-   * No-op if the round already ended or a newer one started.
-   */
-  private async endCheck(round: number, timedOut: boolean): Promise<void> {
-    const check = this.readCheck();
-    if (this.phase() !== "checking" || check.round !== round || check.startedAt == null) return;
-    const deadline = check.startedAt + CHECK_DURATION_MS;
-    const now = Date.now();
-    if (timedOut ? now < deadline : now >= deadline) return;
-
-    const players = this.connectedPlayers();
-    // On timeout, use who was confident before the deadline when we know it
-    const confidentIds =
-      timedOut && this.preDeadline?.round === round
-        ? this.preDeadline.confident
-        : this.confidentIds(round);
-    const confident: string[] = [];
-    const notConfident: Record<string, string> = {};
-    for (const [peerId, name] of players) {
-      if (confidentIds.has(peerId)) confident.push(peerId);
-      else notConfident[peerId] = name;
-    }
-    const allConfident = players.size > 0 && confident.length === players.size;
-    if (!allConfident && !timedOut) return;
-
+    const votes = this.document.getMap<unknown>("votes");
     this.transact(() => {
-      const next: CheckState = {
-        ...check,
-        outcome: {
-          result: allConfident ? "confident" : "paused",
-          at: Math.min(now, deadline),
-          notConfident,
-          confident,
-        },
-      };
-      if (!allConfident) {
-        const attempt = { check: check.checks, notConfident: Object.values(notConfident) };
-        next.log = [...check.log, attempt];
-      }
-      this.writeCheck(next);
-      if (allConfident) this.insertHistory("confident");
+      for (const peerId of Array.from(votes.keys())) votes.delete(peerId);
+      this.clearTimer();
     });
-    if (allConfident) await this.disarmAlarm();
-    await this.onSave();
   }
 
   /**
-   * Closes the round of a kind with `closeWhen`: once every connected player has answered or,
-   * when a client asks (`requested` is the kind it saw), with the answers so far. Records the
-   * round, then starts one of the kind its `next` rules lead to, or else reveals it. No-op for
-   * any other kind, outside point-voting mode, and for a round that is already revealed.
+   * Closes the round of a kind with `closeWhen`: once everyone connected has answered as the
+   * kind says (`closesNow`) or, when a client asks or the kind's countdown ran out (`requested`
+   * is the kind), with the answers so far. Records the round, then starts one of the kind its
+   * `next` rules lead to, or else reveals it. No-op for any other kind and for a round that is
+   * already revealed.
    */
   private closeRound(requested?: string): void {
-    if (this.mode() !== "points" || this.session.get("phase") === "revealed") return;
-    const picked = roomKind(this.session.get(KIND_KEY));
-    const kind = picked && (roomKind(this.session.get(STAGE_KEY)) ?? picked);
+    if (this.session.get("phase") === "revealed") return;
+    const kind = this.playedKind();
     if (!kind?.closeWhen || (requested !== undefined && requested !== kind.id)) return;
 
     const settings = parseSettings(kind, this.session.get(SETTINGS_KEY));
@@ -439,7 +312,17 @@ export class PlanningPoker extends YServer<Env> {
       if (typeof name === "string") players[peerId] = name;
     });
     const waiting = [...present.keys()].filter((peerId) => !Object.hasOwn(ballots, peerId));
-    if (requested === undefined && (present.size === 0 || waiting.length > 0)) return;
+    if (requested === undefined) {
+      // A countdown kind's round can't close before it starts (its ballot is locked till then)
+      if (kind.timer && this.deadline(kind) === null) return;
+      if (
+        !closesNow(
+          kind,
+          [...present.keys()].map((peerId) => ballots[peerId]),
+        )
+      )
+        return;
+    }
     const { defaultValue } = kind;
     if (defaultValue !== undefined) for (const peerId of waiting) ballots[peerId] = defaultValue;
     Object.assign(players, Object.fromEntries(present));
@@ -461,9 +344,7 @@ export class PlanningPoker extends YServer<Env> {
           for (const peerId of waiting) votes.set(peerId, defaultValue);
         this.session.set("phase", "revealed");
       }
-      this.session.set("timerState", "idle");
-      this.session.set("timerEndTime", null);
-      this.session.set("timerRemainingOnPause", 0);
+      this.clearTimer();
     });
   }
 
@@ -482,21 +363,16 @@ export class PlanningPoker extends YServer<Env> {
     return typeof value === "string" ? value : "";
   }
 
-  private mode(): RoomMode {
-    return this.session.get(MODE_KEY) === "confidence" ? "confidence" : "points";
+  /** The kind being played: the picked one, or the one its `next` rules led to. */
+  private playedKind(): ResolvedKind | null {
+    const picked = roomKind(this.session.get(KIND_KEY));
+    return picked && (roomKind(this.session.get(STAGE_KEY)) ?? picked);
   }
 
-  /** The stored check, normalised so a malformed value can't make transitions throw. */
-  private readCheck(): CheckState {
-    return normaliseCheck(this.session.get(CHECK_KEY));
-  }
-
-  private writeCheck(check: CheckState): void {
-    this.session.set(CHECK_KEY, check);
-  }
-
-  private phase() {
-    return checkPhase(this.mode(), this.readCheck());
+  private clearTimer(): void {
+    this.session.set(TIMER_STATE_KEY, "idle");
+    this.session.set(TIMER_END_KEY, null);
+    this.session.set(TIMER_PAUSED_KEY, 0);
   }
 
   private async armAlarm(deadline: number): Promise<void> {
@@ -504,78 +380,14 @@ export class PlanningPoker extends YServer<Env> {
     await this.ctx.storage.setAlarm(deadline);
   }
 
-  private async disarmAlarm(): Promise<void> {
-    this.armedDeadline = null;
-    await this.ctx.storage.deleteAlarm();
-  }
-
-  private confidentIds(round: number): Set<string> {
-    const ids = new Set<string>();
-    this.document.getMap<unknown>(CONFIDENCE_MAP).forEach((value, peerId) => {
-      if (value === round) ids.add(peerId);
-    });
-    return ids;
-  }
-
   /** Connected, non-observer players by peerId (see `connectedPlayers`). */
   private connectedPlayers(): Map<string, string> {
     return connectedPlayers(this.getConnections(), this.document.awareness.getStates());
   }
 
-  /** Resets the check; with `clearItem`, starts a fresh item (keeps the round counter). */
-  private resetCheck(clearItem: boolean): void {
-    const prev = this.readCheck();
-    this.clearConfidence();
-    if (clearItem) {
-      this.session.set("storyName", "");
-      this.session.set(ITEM_URL_KEY, "");
-      this.writeCheck({
-        itemId: crypto.randomUUID(),
-        round: prev.round,
-        startedAt: null,
-        outcome: null,
-        checks: 0,
-        log: [],
-      });
-    } else {
-      this.writeCheck({ ...prev, startedAt: null, outcome: null });
-    }
-    void this.disarmAlarm();
-  }
-
-  private clearConfidence(): void {
-    const confidence = this.document.getMap(CONFIDENCE_MAP);
-    for (const k of Array.from(confidence.keys())) confidence.delete(k);
-  }
-
-  private insertHistory(result: "confident" | "skipped"): void {
-    const check = this.readCheck();
-    const history = this.document.getArray<HistoryEntry>("history");
-    if (check.itemId && history.toArray().some((e) => e?.id === check.itemId)) return;
-    const url = this.sessionString(ITEM_URL_KEY).trim();
-    const entry: HistoryEntry = {
-      kind: "confidence",
-      id: check.itemId || crypto.randomUUID(),
-      story: this.sessionString("storyName"),
-      timestamp: Date.now(),
-      votes: {},
-      players: {},
-      result,
-      checks: check.checks,
-      attempts: check.log,
-    };
-    if (url) entry.url = url;
-    history.insert(0, [entry]);
-  }
-
   private sendTime(conn: Connection): void {
     const msg: ServerMessage = { type: "time", now: Date.now() };
     this.sendCustomMessage(conn, JSON.stringify(msg));
-  }
-
-  private broadcastTime(): void {
-    const msg: ServerMessage = { type: "time", now: Date.now() };
-    this.broadcastCustomMessage(JSON.stringify(msg));
   }
 }
 

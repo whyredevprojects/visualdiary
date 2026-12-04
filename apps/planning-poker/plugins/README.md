@@ -28,8 +28,8 @@ The check script enforces these:
 1. The folder holds this `README.md` and one folder per voting type. Each of those holds exactly
    one file, `kind.json`. No other files, no subfolders, no symlinks.
 2. The folder's name is the voting type's `id`: 2 to 32 characters, lowercase letters, digits
-   and dashes, starting with a letter (`triage`, `smaller-than-5`). `points` and `confidence` are
-   the built-in voting types; their ids are taken. Names starting with `custom-` are taken too:
+   and dashes, starting with a letter (`triage`, `smaller-than-5`). `points` is the core
+   voting type; its id is taken. Names starting with `custom-` are taken too:
    the app gives that prefix to voting types people save in My voting types.
 3. `kind.json` must pass the check below.
 
@@ -48,7 +48,7 @@ From the repository root, with Node 22.18 or newer. Nothing needs to be installe
 node apps/planning-poker/scripts/check-plugins.ts
 ```
 
-It prints `Plugin kinds: 5 OK (…)`, or one line per problem, for example:
+It prints `Plugin kinds: 6 OK (…)`, or one line per problem, for example:
 
 ```
 ✗ plugins/triage/kind.json: options[1].label must be 1 to 40 characters, no outer spaces

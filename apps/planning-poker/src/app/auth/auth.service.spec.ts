@@ -103,7 +103,6 @@ describe("switching accounts", () => {
     localStorage.setItem("pp-observer", "true");
     localStorage.setItem("pp-peer-id", "bob-peer");
     localStorage.setItem("unrelated", "kept");
-    sessionStorage.setItem("pp-check-seen-ABC123", "{}");
     await auth.ready();
     expect(accounts.noteSignedInUser).toHaveBeenLastCalledWith(ANN.id);
     expect(auth.switchedUser()).toBe(true);
@@ -111,7 +110,6 @@ describe("switching accounts", () => {
     expect(localStorage.getItem("pp-observer")).toBeNull();
     expect(localStorage.getItem("pp-peer-id")).toBeNull();
     expect(localStorage.getItem("unrelated")).toBe("kept");
-    expect(sessionStorage.getItem("pp-check-seen-ABC123")).toBeNull();
   });
 
   it("AUTH-12: with the real client, the last user is remembered across page loads", async () => {

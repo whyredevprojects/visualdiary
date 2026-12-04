@@ -1,68 +1,17 @@
 import { TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createRoomServiceStub, type RoomServiceStub } from "../../../testing/room-service-stub";
-import { type HistoryEntry, RoomService } from "../../services/room.service";
+import { RoomService } from "../../services/room.service";
 import { VotingHistoryComponent } from "./voting-history";
 
 const T0 = 1_700_000_000_000;
-const SEP = "  ·  ";
 let stub: RoomServiceStub;
 let c: VotingHistoryComponent;
-
-const entry = (o: Partial<HistoryEntry>): HistoryEntry => ({
-  story: "S",
-  timestamp: T0,
-  votes: {},
-  players: {},
-  kind: "confidence",
-  ...o,
-});
 
 beforeEach(() => {
   stub = createRoomServiceStub();
   TestBed.configureTestingModule({ providers: [{ provide: RoomService, useValue: stub }] });
   c = TestBed.runInInjectionContext(() => new VotingHistoryComponent());
-});
-
-describe("checkSummary", () => {
-  it("VH-01: confident lists not-confident attempts", () => {
-    const e = entry({
-      result: "confident",
-      checks: 2,
-      attempts: [{ check: 1, notConfident: ["Dana", "Lee"] }],
-    });
-    expect(c.checkSummary(e)).toBe(`Checks: 2${SEP}Not confident on check 1: Dana, Lee`);
-  });
-
-  it("VH-02: confident with empty attempts", () => {
-    const e = entry({ result: "confident", checks: 2, attempts: [{ check: 1, notConfident: [] }] });
-    expect(c.checkSummary(e)).toBe("Checks: 2");
-  });
-
-  it("VH-03: skipped shows only the last check", () => {
-    const e = entry({
-      result: "skipped",
-      checks: 2,
-      attempts: [
-        { check: 1, notConfident: ["Dana"] },
-        { check: 2, notConfident: ["Lee", "Kim"] },
-      ],
-    });
-    expect(c.checkSummary(e)).toBe(`Checks: 2${SEP}Last check: Lee, Kim`);
-  });
-
-  it("VH-04: skipped without attempts", () => {
-    expect(c.checkSummary(entry({ result: "skipped", checks: 0, attempts: [] }))).toBe("Checks: 0");
-  });
-
-  it("VH-05: checks falls back to the attempt count", () => {
-    const attempts = [1, 2, 3].map((check) => ({ check, notConfident: [] }));
-    expect(c.checkSummary(entry({ result: "confident", attempts }))).toMatch(/^Checks: 3/);
-  });
-
-  it("VH-06: no checks and no attempts", () => {
-    expect(c.checkSummary(entry({ result: "confident" }))).toBe("Checks: 0");
-  });
 });
 
 describe("averages", () => {

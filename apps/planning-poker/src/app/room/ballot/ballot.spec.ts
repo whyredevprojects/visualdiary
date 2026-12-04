@@ -1,6 +1,6 @@
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MOOD, POLL, POLL_SETTINGS, SIZE } from "../../../testing/kinds";
+import { CHECK, CHECK_SETTINGS, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../../testing/kinds";
 import { createRoomServiceStub, type RoomServiceStub } from "../../../testing/room-service-stub";
 import { RoomService } from "../../services/room.service";
 import { BallotComponent } from "./ballot";
@@ -133,5 +133,22 @@ describe("a kind with a form", () => {
     expect(group()?.getAttribute("label")).toBe("Lunch?");
     expect(radios().map(text)).toEqual(["Pizza", "Sushi"]);
     expect(el.querySelector(".hint")).toBeNull();
+  });
+});
+
+describe("a kind with a timer", () => {
+  it("BALLOT-T1: locked until the countdown starts", () => {
+    stub.kind.set(CHECK);
+    stub.settings.set(CHECK_SETTINGS);
+    render();
+    expect(group()?.hasAttribute("disabled")).toBe(true);
+    expect(text(el.querySelector("[data-testid=ballot-locked]"))).toBe(
+      "Voting opens when the timer starts.",
+    );
+    stub.timerState.set("running");
+    stub.timerEndTime.set(Date.now() + 60_000);
+    fixture.detectChanges();
+    expect(group()?.hasAttribute("disabled")).toBe(false);
+    expect(el.querySelector("[data-testid=ballot-locked]")).toBeNull();
   });
 });

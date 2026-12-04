@@ -1,14 +1,7 @@
 import { computed, signal } from "@angular/core";
 import { vi } from "vitest";
 import { POINTS } from "../app/kinds/core";
-import type {
-  CheckOutcome,
-  CheckPhase,
-  HistoryEntry,
-  Player,
-  RoomEnd,
-  RoomMode,
-} from "../app/services/room.service";
+import type { HistoryEntry, Player, RoomEnd } from "../app/services/room.service";
 import { roundBallots } from "../app/services/room-logic";
 import {
   isAnonymous,
@@ -20,6 +13,7 @@ import {
   type SettingValue,
   summarize,
 } from "../app/shared/kind";
+import { kindDeadline } from "../app/shared/kind-room";
 import type { TeamKindDto } from "../app/shared/team-api";
 
 /** Writable-signal stand-in for RoomService, for component tests. */
@@ -32,8 +26,12 @@ export function createRoomServiceStub() {
   const kind = signal<ResolvedKind>(POINTS);
   const settings = signal<Settings>({});
   const ballots = computed(() => roundBallots(kind(), settings(), votes(), uniquePlayers()));
+  const phase = signal<"voting" | "revealed">("voting");
+  const timerState = signal<"idle" | "running" | "paused">("idle");
+  const timerEndTime = signal<number | null>(null);
+  const deadline = computed(() => kindDeadline(kind(), timerState(), timerEndTime()));
   return {
-    phase: signal<"voting" | "revealed">("voting"),
+    phase,
     votes,
     uniquePlayers,
     kind,
@@ -46,34 +44,27 @@ export function createRoomServiceStub() {
     anonymous: computed(() => isAnonymous(kind(), settings())),
     ballots,
     summary: computed(() => summarize(kind(), settings(), Object.values(ballots()))),
-    checkPlayers: signal<Player[]>([]),
-    checkPhase: signal<CheckPhase>("setup"),
     connected,
     serverReady,
     serverOutdated: signal(false),
-    canRequestChecks: computed(() => connected() && serverReady()),
+    canAskServer: computed(() => connected() && serverReady()),
     storyName: signal(""),
     isObserver: signal(false),
-    mode: signal<RoomMode>("points"),
-    timerState: signal<"idle" | "running" | "paused">("idle"),
-    timerEndTime: signal<number | null>(null),
+    timerState,
+    timerEndTime,
+    kindDeadline: deadline,
+    ballotLocked: computed(() => !!kind().timer && phase() === "voting" && deadline() === null),
     timerRemainingOnPause: signal(0),
     timerDuration: signal(60),
     timerVisible: signal(false),
-    checkStartedAt: signal<number | null>(null),
-    checkOutcome: signal<CheckOutcome | null>(null),
     serverOffset: signal(0),
     myPeerId: signal("me"),
-    itemUrl: signal(""),
     resolvedHistory: signal<HistoryEntry[]>([]),
-    skipNotice: signal<string | null>(null),
-    joinedMidCheck: signal(false),
-    amConfident: signal(false),
     onlineCount: signal(0),
     ended: signal<RoomEnd | null>(null),
     failedAttempts: signal(0),
     connect: vi.fn<(code: string, name: string) => void>(),
-    connectTo: vi.fn<(roomName: string, name: string, stateKey?: string) => void>(),
+    connectTo: vi.fn<(roomName: string, name: string) => void>(),
     disconnect: vi.fn<() => void>(),
     vote: vi.fn<(value: string) => void>(),
     clearVote: vi.fn<() => void>(),
@@ -87,18 +78,12 @@ export function createRoomServiceStub() {
     resetTimer: vi.fn<() => void>(),
     pauseTimer: vi.fn<() => void>(),
     startTimer: vi.fn<() => void>(),
+    startKindTimer: vi.fn<() => void>(),
     adjustDuration: vi.fn<(delta: number) => void>(),
     updateHistoryStory: vi.fn<(timestamp: number, story: string) => void>(),
     deleteHistoryEntry: vi.fn<(timestamp: number) => void>(),
     toggleObserver: vi.fn<() => void>(),
-    setMode: vi.fn<(mode: RoomMode) => void>(),
-    startCheck: vi.fn<() => void>(),
-    cancelCheck: vi.fn<() => void>(),
-    skipItem: vi.fn<() => void>(),
-    nextItem: vi.fn<() => void>(),
-    setConfident: vi.fn<(confident: boolean) => void>(),
     updateStoryName: vi.fn<(name: string) => void>(),
-    updateItemUrl: vi.fn<(url: string) => void>(),
   };
 }
 

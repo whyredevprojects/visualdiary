@@ -136,10 +136,8 @@ export class VotingDeviationChartComponent {
     },
   };
 
-  /** Point-voting rounds only; confidence checks and other kinds have no points to chart. */
-  readonly pointHistory = computed(() =>
-    this.room.resolvedHistory().filter((e) => e.kind !== "confidence" && !e.kindId),
-  );
+  /** Point-voting rounds only; other kinds have no points to chart. */
+  readonly pointHistory = computed(() => this.room.resolvedHistory().filter((e) => !e.kindId));
 
   readonly chartData = computed((): ChartData<"line"> => {
     const history = [...this.pointHistory()].reverse();

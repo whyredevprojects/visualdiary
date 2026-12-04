@@ -34,6 +34,9 @@ export const KIND_LIMITS = {
   bytes: 4096,
   /** Plugin kinds in the plugins folder. */
   kinds: 24,
+  /** A `timer`'s length, in whole seconds. */
+  timerMin: 10,
+  timerMax: 600,
 } as const;
 
 /** One field of the form the room fills in for a round. */
@@ -76,6 +79,9 @@ export interface NextRule<Ref> {
   readonly kind: Ref;
 }
 
+/** When the server closes a round on its own (see `KindDef.closeWhen`). */
+export type CloseWhen = "all-answered" | { readonly all: string };
+
 /**
  * A kind. `Ref` is how `next` names a kind: its id in a manifest, the whole definition once
  * resolved (what a room stores, so every client and the server play the same rules whatever
@@ -107,8 +113,16 @@ export interface KindDef<Ref = string> {
     /** Confetti when at least two counted votes all agree. */
     readonly celebrate?: "unanimous";
   };
-  /** The server closes the round once everyone present has chosen. Left out: someone reveals. */
-  readonly closeWhen?: "all-answered";
+  /**
+   * The server closes the round once everyone present has chosen (`all-answered`), or has
+   * chosen this one option (`{ all }`). Left out: someone reveals.
+   */
+  readonly closeWhen?: CloseWhen;
+  /**
+   * Only with `closeWhen`. The ballot stays locked until someone starts the countdown; when it
+   * runs out the server closes the round, counting `defaultValue` for whoever hasn't chosen.
+   */
+  readonly timer?: { readonly seconds: number };
   /** `false`: the round never reaches the history. */
   readonly record?: false;
   /** Only with `closeWhen`. No rule matches: the round is revealed as usual. */
@@ -153,6 +167,7 @@ export const KIND_KEYS = {
     "anonymous",
     "results",
     "closeWhen",
+    "timer",
     "record",
     "next",
   ],
@@ -163,6 +178,8 @@ export const KIND_KEYS = {
   results: ["layout", "stat", "celebrate"],
   rule: ["when", "kind"],
   when: ["all", "any"],
+  closeWhen: ["all"],
+  timer: ["seconds"],
 };
 
 type RefReader<Ref> = (raw: unknown, at: string, problems: string[]) => Ref | null;
@@ -338,14 +355,39 @@ function read<Ref>(
     say('"results.celebrate" can only be "unanimous"');
   }
 
-  if (closeWhen !== undefined && closeWhen !== "all-answered") {
-    say('"closeWhen" can only be "all-answered"');
+  let close: CloseWhen | undefined;
+  if (closeWhen === "all-answered") {
+    close = closeWhen;
+  } else if (closeWhen !== undefined) {
+    const { all } = isRecord(closeWhen)
+      ? fields(closeWhen, '"closeWhen"', KIND_KEYS.closeWhen)
+      : {};
+    if (isValue(all)) close = { all };
+    else say('"closeWhen" must be "all-answered" or { "all": <option value> }');
+  }
+
+  let timer: KindDef["timer"];
+  if (raw["timer"] !== undefined) {
+    const { seconds } = fields(raw["timer"], '"timer"', KIND_KEYS.timer);
+    const { timerMin, timerMax } = KIND_LIMITS;
+    if (
+      !isNumber(seconds) ||
+      !Number.isInteger(seconds) ||
+      seconds < timerMin ||
+      seconds > timerMax
+    ) {
+      say(`"timer.seconds" must be a whole number from ${timerMin} to ${timerMax}`);
+    } else if (closeWhen === undefined) {
+      say('"timer" needs "closeWhen"');
+    } else {
+      timer = { seconds };
+    }
   }
   if (record !== undefined && typeof record !== "boolean") say('"record" must be true or false');
 
   let next: NextRule<Ref>[] | undefined;
   if (raw["next"] !== undefined) {
-    if (closeWhen !== "all-answered") say('"next" needs "closeWhen": "all-answered"');
+    if (closeWhen === undefined) say('"next" needs "closeWhen"');
     next = [];
     for (const [i, item] of items(raw["next"], '"next"', 1, KIND_LIMITS.rules).entries()) {
       const where = `next[${i}]`;
@@ -379,7 +421,8 @@ function read<Ref>(
       stat: stat as KindDef["results"]["stat"],
       ...(celebrate === "unanimous" ? { celebrate } : {}),
     },
-    ...(closeWhen === "all-answered" ? { closeWhen } : {}),
+    ...(close ? { closeWhen: close } : {}),
+    ...(timer ? { timer } : {}),
     ...(record === false ? { record } : {}),
     ...(next ? { next } : {}),
   };
@@ -604,6 +647,17 @@ export function summarize(
       : { outcome, line: `Tie: ${outcome} (${top} each)`, celebrate };
   }
   return { outcome: "", line: `${cast.length} ${cast.length === 1 ? "vote" : "votes"}`, celebrate };
+}
+
+/**
+ * Whether the server closes a round of `kind` early: `votes` are those of everyone present (who
+ * hasn't chosen: undefined), and at least one is present.
+ */
+export function closesNow(kind: ResolvedKind, votes: readonly (string | undefined)[]): boolean {
+  const when = kind.closeWhen;
+  if (when === undefined || votes.length === 0) return false;
+  if (when === "all-answered") return votes.every((v) => v !== undefined);
+  return votes.every((v) => v === when.all);
 }
 
 /** The kind to play after a round of `kind` closed with these votes, per its `next` rules. */

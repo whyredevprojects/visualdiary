@@ -2,7 +2,16 @@
 // are the tests' own, not the plugin kinds, so a plugin change can't break these.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedKind, Settings } from "../src/app/shared/kind";
-import { GATE, kindOf, MOOD, POLL, POLL_SETTINGS, SIZE } from "../src/testing/kinds";
+import {
+  CHECK,
+  CHECK_SETTINGS,
+  GATE,
+  kindOf,
+  MOOD,
+  POLL,
+  POLL_SETTINGS,
+  SIZE,
+} from "../src/testing/kinds";
 import { T0 } from "./test/clock";
 import { createHarness, type Harness, type PlayerHandle } from "./test/harness";
 
@@ -192,15 +201,6 @@ describe("what the server leaves alone", () => {
     expect(h.session.has("stage")).toBe(false);
     expect(h.session.get("phase")).toBe("voting");
   });
-
-  it("SRV-KIND-15: a room in confidence mode", async () => {
-    await play(GATE);
-    await h.seed({ mode: "confidence" });
-    await vote("p1", "yes");
-    await vote("p2", "yes");
-    await h.request(ann.conn, { type: "close", kind: "gate" });
-    expect(stage()).toBeUndefined();
-  });
 });
 
 describe("a close request", () => {
@@ -229,5 +229,162 @@ describe("a close request", () => {
     await h.request(ann.conn, { type: "close", kind: 5 });
     expect(stage()).toBeUndefined();
     expect(votes().size).toBe(1);
+  });
+});
+
+describe("a round that closes once everyone has chosen one option (closeWhen all)", () => {
+  /** CHECK without its countdown. */
+  const ALL_YES = kindOf({ ...CHECK, id: "all-yes", timer: undefined });
+
+  it("SRV-KIND-19: closes once everyone present chose that option", async () => {
+    await play(ALL_YES, CHECK_SETTINGS);
+    await vote("p1", "yes");
+    expect(h.session.get("phase")).toBe("voting");
+    await vote("p2", "yes");
+    expect(h.session.get("phase")).toBe("revealed");
+    expect(h.history()).toMatchObject([{ kindId: "all-yes", votes: { p1: "yes", p2: "yes" } }]);
+  });
+
+  it("SRV-KIND-20: everyone answering isn't enough while someone chose another option", async () => {
+    await play(ALL_YES, CHECK_SETTINGS);
+    await vote("p1", "yes");
+    await vote("p2", "no");
+    expect(h.session.get("phase")).toBe("voting");
+    await vote("p2", "yes");
+    expect(h.session.get("phase")).toBe("revealed");
+  });
+
+  it("SRV-KIND-21: Reveal still closes it early", async () => {
+    await play(ALL_YES, CHECK_SETTINGS);
+    await vote("p1", "yes");
+    await h.request(ann.conn, { type: "close", kind: "all-yes" });
+    expect(votes().toJSON()).toEqual({ p1: "yes", p2: "no" });
+    expect(h.history()[0]?.votes).toEqual({ p1: "yes", p2: "no" });
+  });
+});
+
+describe("a round with a countdown (timer)", () => {
+  const D = CHECK.timer?.seconds ? CHECK.timer.seconds * 1000 : 0;
+  const start = (end = T0 + D) =>
+    h.clientWrite(() => {
+      h.session.set("timerState", "running");
+      h.session.set("timerEndTime", end);
+    });
+  const fire = async (at: number): Promise<void> => {
+    vi.setSystemTime(at);
+    await h.fireAlarm();
+  };
+
+  it("SRV-TIMER-01: arms the alarm at the deadline once someone starts it", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    expect(h.storage.setAlarm).not.toHaveBeenCalled();
+    await start();
+    expect(h.storage.alarm).toBe(T0 + D);
+  });
+
+  it("SRV-TIMER-02: at the deadline, closes the round with the default for whoever didn't answer", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await vote("p1", "yes");
+    await fire(T0 + D);
+    expect(h.session.get("phase")).toBe("revealed");
+    expect(votes().toJSON()).toEqual({ p1: "yes", p2: "no" });
+    expect(h.history()).toMatchObject([
+      {
+        story: "Story A",
+        kindId: "check",
+        votes: { p1: "yes", p2: "no" },
+        players: { p1: "Ann", p2: "Bob" },
+      },
+    ]);
+    expect(h.session.get("timerState")).toBe("idle");
+    expect(h.session.get("timerEndTime")).toBeNull();
+    expect(h.storage.put).toHaveBeenCalledWith("snapshot", expect.any(Uint8Array));
+  });
+
+  it("SRV-TIMER-03: an early alarm closes nothing and re-arms for the deadline", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await fire(T0 + D - 1000);
+    expect(h.session.get("phase")).toBe("voting");
+    expect(h.storage.alarm).toBe(T0 + D);
+  });
+
+  it("SRV-TIMER-04: nobody there at the deadline: nothing is recorded, the round waits for a start", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await vote("p1", "yes");
+    await h.disconnect(ann.conn);
+    await h.disconnect(bob.conn);
+    await fire(T0 + D);
+    expect(h.history()).toEqual([]);
+    expect(h.session.get("phase")).toBe("voting");
+    expect(votes().size).toBe(0);
+    expect(h.session.get("timerState")).toBe("idle");
+  });
+
+  it("SRV-TIMER-05: a countdown cleared before the deadline (Reset, New Round, another kind) closes nothing", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await h.clientWrite(() => {
+      h.session.set("timerState", "idle");
+      h.session.set("timerEndTime", null);
+    });
+    await fire(T0 + D);
+    expect(h.session.get("phase")).toBe("voting");
+    expect(h.history()).toEqual([]);
+  });
+
+  it("SRV-TIMER-06: closes early once everyone said yes, before the deadline", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await vote("p1", "yes");
+    await vote("p2", "yes");
+    expect(h.session.get("phase")).toBe("revealed");
+    expect(h.session.get("timerState")).toBe("idle");
+    // The alarm still fires, and finds nothing to do
+    await fire(T0 + D);
+    expect(h.history()).toHaveLength(1);
+  });
+
+  it("SRV-TIMER-07: before anyone starts it, the round doesn't close on its own", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await vote("p1", "yes");
+    await vote("p2", "yes");
+    expect(h.session.get("phase")).toBe("voting");
+  });
+
+  it("SRV-TIMER-08: the room's own timer on a kind without a countdown is left alone", async () => {
+    await play(SIZE);
+    await start();
+    await fire(T0 + D);
+    expect(h.session.get("phase")).toBe("voting");
+    expect(h.session.get("timerState")).toBe("running");
+  });
+
+  // A DO with open sockets stays in memory: one that starts cold past the deadline had nobody
+  it("SRV-TIMER-09: a cold DO past the deadline drops the round when it starts", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await vote("p1", "yes");
+    await h.server.onSave();
+    vi.setSystemTime(T0 + D + 5000);
+    const cold = await createHarness({ storage: h.storage });
+    expect(cold.history()).toEqual([]);
+    expect(cold.session.get("timerState")).toBe("idle");
+    expect(cold.session.get("phase")).toBe("voting");
+  });
+
+  it("SRV-TIMER-10: a cold DO whose alarm fires with nobody there records nothing", async () => {
+    await play(CHECK, CHECK_SETTINGS);
+    await start();
+    await vote("p1", "yes");
+    await h.server.onSave();
+    vi.setSystemTime(T0 + D);
+    const cold = await createHarness({ storage: h.storage });
+    await cold.fireAlarm();
+    expect(cold.history()).toEqual([]);
+    expect(cold.session.get("timerState")).toBe("idle");
+    expect(cold.doc.getMap("votes").size).toBe(0);
   });
 });

@@ -1,5 +1,4 @@
 import { type Connection, type ConnectionContext, Server } from "partyserver";
-import { isRecord } from "../src/app/shared/confidence-protocol";
 import {
   LOBBY_PRESENT_MAX,
   type LobbyLastEnded,
@@ -7,6 +6,7 @@ import {
   type LobbySession,
   type LobbyState,
 } from "../src/app/shared/lobby-protocol";
+import { isRecord } from "../src/app/shared/room-protocol";
 import { CLOSE_CODES, roomIdOfLobbyChannel, sessionChannelName } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
 import { disconnectRooms } from "./api/rooms";

@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  type CheckOutcome,
-  type HistoryEntry,
-  normaliseCheck,
-} from "../shared/confidence-protocol";
-import {
-  confidencePlayers,
-  confidentIdsForRound,
-  type Player,
-  pointPlayers,
-  resolveHistory,
-} from "./room-logic";
+import type { HistoryEntry } from "../shared/room-protocol";
+import { type Player, pointPlayers, resolveHistory } from "./room-logic";
 
 const T0 = 1_700_000_000_000;
 const P = (name: string, peerId: string, extra: Partial<Player> = {}): Player => ({
@@ -76,61 +66,6 @@ describe("pointPlayers", () => {
     expect(pointPlayers([], { p8: "1", p9: "2" }, {})).toEqual([
       { name: "Unknown", peerId: "p8", offline: true },
     ]);
-  });
-});
-
-describe("confidencePlayers", () => {
-  const OUT = (nc: Record<string, string>): CheckOutcome => ({
-    result: "paused",
-    at: T0,
-    notConfident: nc,
-    confident: [],
-  });
-
-  it("CLI-CPL-01: tabs of one peer count once", () => {
-    expect(confidencePlayers([P("Ann", "p1"), P("Ann", "p1")], {}, "checking", null)).toHaveLength(
-      1,
-    );
-  });
-
-  it("CLI-CPL-02: same-named peers both count", () => {
-    expect(confidencePlayers([P("Ann", "p1"), P("Ann", "p2")], {}, "checking", null)).toHaveLength(
-      2,
-    );
-  });
-
-  it("CLI-CPL-03: observer in any tab wins, either order", () => {
-    const a = P("Ann", "p1", { observer: false });
-    const b = P("Ann", "p1", { observer: true });
-    const expected = [{ name: "Ann", peerId: "p1", observer: true }];
-    expect(confidencePlayers([a, b], {}, "checking", null)).toEqual(expected);
-    expect(confidencePlayers([b, a], {}, "checking", null)).toEqual(expected);
-  });
-
-  it("CLI-CPL-04: paused keeps departed not-confident players, preferring names", () => {
-    expect(
-      confidencePlayers([P("Ann", "p1")], { p9: "Cyrus" }, "paused", OUT({ p1: "Ann", p9: "Cy" })),
-    ).toEqual([P("Ann", "p1"), { name: "Cyrus", peerId: "p9", offline: true }]);
-  });
-
-  it("CLI-CPL-05: falls back to the outcome name", () => {
-    expect(confidencePlayers([P("Ann", "p1")], {}, "paused", OUT({ p1: "Ann", p9: "Cy" }))).toEqual(
-      [P("Ann", "p1"), { name: "Cy", peerId: "p9", offline: true }],
-    );
-  });
-
-  it("CLI-CPL-06: only a pause lists departed players", () => {
-    for (const phase of ["confident", "checking"] as const) {
-      const result = confidencePlayers([P("Ann", "p1")], {}, phase, OUT({ p9: "Cy" }));
-      expect(result.map((p) => p.peerId)).toEqual(["p1"]);
-    }
-  });
-
-  // RoomService passes session.check through normaliseCheck, so a stored outcome missing
-  // notConfident reaches confidencePlayers with an empty one.
-  it("CLI-CPL-07: an outcome stored without notConfident does not throw", () => {
-    const { outcome } = normaliseCheck({ startedAt: T0, outcome: { result: "paused" } });
-    expect(confidencePlayers([P("Ann", "p1")], {}, "paused", outcome)).toEqual([P("Ann", "p1")]);
   });
 });
 
@@ -208,15 +143,9 @@ describe("resolveHistory", () => {
   });
 
   it("CLI-HIST-10: order and other fields are preserved", () => {
-    const e1: HistoryEntry = { ...E({}, {}), kind: "confidence", id: "a", result: "skipped" };
-    const e2: HistoryEntry = { ...E({}, {}), timestamp: T0 - 1, id: "b" };
+    const e1: HistoryEntry = { ...E({}, {}), kindId: "triage", line: "x" };
+    const e2: HistoryEntry = { ...E({}, {}), timestamp: T0 - 1, url: "https://x.io" };
     const result = resolveHistory([e1, e2], [], {});
     expect(result).toEqual([e1, e2]);
-  });
-});
-
-describe("confidentIdsForRound", () => {
-  it("SVC-DER-01 (pure): only values equal to the round count", () => {
-    expect([...confidentIdsForRound({ p1: 5, p2: 4, p3: "5" }, 5)]).toEqual(["p1"]);
   });
 });

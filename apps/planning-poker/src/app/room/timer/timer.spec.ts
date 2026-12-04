@@ -35,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("fixed countdown (confidence check)", () => {
+describe("fixed countdown (a kind's timer)", () => {
   it("TIMER-01: shows the time to the end", () => {
     const c = create({ endTime: T0 + 60_000 }).componentInstance;
     expect(c.displayTime()).toBe("1:00");

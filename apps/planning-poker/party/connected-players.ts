@@ -1,4 +1,4 @@
-import { isFiniteNumber, isRecord } from "../src/app/shared/confidence-protocol";
+import { isFiniteNumber, isRecord } from "../src/app/shared/room-protocol";
 
 /** Connection state key holding the awareness clientID the client announced in `hello`. */
 export const CLIENT_ID_KEY = "ppClientId";

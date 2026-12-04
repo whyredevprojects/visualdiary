@@ -1,14 +1,7 @@
 import { vi } from "vitest";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import {
-  type CheckPhase,
-  type CheckState,
-  checkPhase,
-  type HistoryEntry,
-  normaliseCheck,
-  type RoomMode,
-} from "../../src/app/shared/confidence-protocol";
+import type { HistoryEntry } from "../../src/app/shared/room-protocol";
 import { PlanningPoker } from "../server";
 import { flush } from "./clock";
 import { FakeConnection } from "./fake-partyserver";
@@ -22,7 +15,7 @@ export interface ServerInternals {
   evaluateQueued: boolean;
   armedDeadline: number | null;
   evaluate(): Promise<void>;
-  endCheck(round: number, timedOut: boolean): Promise<void>;
+  closeRound(requested?: string): void;
 }
 
 export const internals = (server: PlanningPoker): ServerInternals =>
@@ -31,11 +24,7 @@ export const internals = (server: PlanningPoker): ServerInternals =>
 export const asConn = (c: FakeConnection): Conn => c as unknown as Conn;
 
 export interface SeedValues {
-  mode?: RoomMode;
   storyName?: unknown;
-  itemUrl?: string;
-  check?: unknown;
-  confidence?: Record<string, number>;
   history?: HistoryEntry[];
 }
 
@@ -62,13 +51,9 @@ export interface Harness {
   ): Promise<PlayerHandle>;
   disconnect(conn: FakeConnection): Promise<void>;
   clientWrite(fn: () => void): Promise<void>;
-  setConfident(peerId: string, round: number): Promise<void>;
   request(conn: FakeConnection, msg: object | string): Promise<void>;
   fireAlarm(): Promise<void>;
-  check(): CheckState;
-  phase(): CheckPhase;
   history(): HistoryEntry[];
-  confidence(): Record<string, unknown>;
   advanceTo(t: number): void;
 }
 
@@ -112,14 +97,7 @@ export async function createHarness(
     session,
     async seed(v) {
       doc.transact(() => {
-        if (v.mode !== undefined) session.set("mode", v.mode);
         if (v.storyName !== undefined) session.set("storyName", v.storyName);
-        if (v.itemUrl !== undefined) session.set("itemUrl", v.itemUrl);
-        if (v.check !== undefined) session.set("check", v.check);
-        if (v.confidence) {
-          const map = doc.getMap<number>("confidence");
-          for (const [k, round] of Object.entries(v.confidence)) map.set(k, round);
-        }
         if (v.history) doc.getArray<HistoryEntry>("history").push(v.history);
       }, "seed");
       await flush();
@@ -160,22 +138,13 @@ export async function createHarness(
       await flush();
     },
     clientWrite,
-    setConfident: (peerId, round) =>
-      clientWrite(() => doc.getMap<number>("confidence").set(peerId, round)),
     request,
     async fireAlarm() {
       storage.alarm = null;
       await server.onAlarm();
       await flush();
     },
-    check: () => normaliseCheck(session.get("check")),
-    phase: () =>
-      checkPhase(
-        session.get("mode") === "confidence" ? "confidence" : "points",
-        normaliseCheck(session.get("check")),
-      ),
     history: () => doc.getArray<HistoryEntry>("history").toArray(),
-    confidence: () => doc.getMap<unknown>("confidence").toJSON(),
     advanceTo: (t) => vi.setSystemTime(t),
   };
   return h;

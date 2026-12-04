@@ -28,7 +28,7 @@ import points from "./core/points.json";
 import { PLUGIN_KINDS } from "./plugins.generated";
 import { loadPluginKinds } from "./registry";
 
-const RESERVED = ["points", "confidence"];
+const RESERVED = ["points"];
 const GARBAGE: unknown[] = [
   undefined,
   null,

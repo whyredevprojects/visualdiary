@@ -9,7 +9,7 @@ import {
 import { POINTS } from "../../kinds/core";
 import { type HistoryEntry, RoomService } from "../../services/room.service";
 import { summarize } from "../../shared/kind";
-import { parseTicketUrl } from "../confidence-check/ticket-url";
+import { parseTicketUrl } from "./ticket-url";
 
 @Component({
   selector: "app-voting-history",
@@ -67,15 +67,7 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
               }
               <div class="meta" [class.kind]="!!entry.kindId">
                 <span class="timestamp">{{ entry.timestamp | date: 'M/d/yyyy h:mm a' }}</span>
-                @if (entry.kind === 'confidence') {
-                  @if (entry.result === 'confident') {
-                    <wa-tag variant="success" appearance="filled" size="s">Confident</wa-tag>
-                  } @else {
-                    <wa-tag variant="warning" appearance="filled" size="s">
-                      Not confident (skipped)
-                    </wa-tag>
-                  }
-                } @else if (entry.kindId) {
+                @if (entry.kindId) {
                   <span class="average">
                     {{ entry.line }}
                     @if (entry.outcome; as value) {
@@ -102,9 +94,7 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
               </div>
             </div>
             <wa-divider style="margin: var(--wa-space-s) 0"></wa-divider>
-            @if (entry.kind === 'confidence') {
-              <span class="check-summary">{{ checkSummary(entry) }}</span>
-            } @else if (entry.anonymous) {
+            @if (entry.anonymous) {
               <div class="wa-grid wa-gap-2xs" style="--min-column-size: 160px">
                 @for (option of tally(entry); track option.text) {
                   <div class="vote-entry">
@@ -226,11 +216,6 @@ import { parseTicketUrl } from "../confidence-check/ticket-url";
       font-size: 0.85rem;
     }
 
-    .check-summary {
-      font-size: 0.875rem;
-      color: var(--wa-color-neutral-on-quiet);
-    }
-
     .vote-entry {
       display: flex;
       justify-content: space-between;
@@ -286,23 +271,6 @@ export class VotingHistoryComponent {
   }
 
   readonly ticket = parseTicketUrl;
-
-  /** e.g. "Checks: 2 · Not confident on check 1: Dana, Lee" (skipped: "Last check: Dana"). */
-  checkSummary(entry: HistoryEntry): string {
-    const attempts = entry.attempts ?? [];
-    const parts = [`Checks: ${entry.checks ?? attempts.length}`];
-    if (entry.result === "skipped") {
-      const last = attempts[attempts.length - 1];
-      if (last?.notConfident.length) parts.push(`Last check: ${last.notConfident.join(", ")}`);
-    } else {
-      for (const a of attempts) {
-        if (a.notConfident.length) {
-          parts.push(`Not confident on check ${a.check}: ${a.notConfident.join(", ")}`);
-        }
-      }
-    }
-    return parts.join("  ·  ");
-  }
 
   /** A vote as the round showed it; point-voting rounds stored the text itself. */
   voteText(entry: HistoryEntry, vote: string): string {

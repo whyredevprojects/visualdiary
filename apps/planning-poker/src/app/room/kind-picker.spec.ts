@@ -1,9 +1,8 @@
-// The room's kind picker (RoomViewComponent): the two built-in modes, then the plugin kinds,
-// then saved types (minus whatever a team turned off). The mode buttons themselves are pinned by
-// confidence-buttons.spec.ts.
+// The room's kind picker (RoomViewComponent): point voting, then the plugin kinds, then saved
+// types (minus whatever a team turned off).
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOOD, POLL, SIZE } from "../../testing/kinds";
+import { CHECK, MOOD, POLL, SIZE } from "../../testing/kinds";
 import { createRoomServiceStub, type RoomServiceStub } from "../../testing/room-service-stub";
 import { POINTS } from "../kinds/core";
 import { loadPluginKinds } from "../kinds/registry";
@@ -18,7 +17,7 @@ let el: HTMLElement;
 let plugins: readonly ResolvedKind[];
 
 const text = (e: Element) => e.textContent?.replace(/\s+/g, " ").trim() ?? "";
-const buttons = () => Array.from(el.querySelectorAll<HTMLElement>(".mode-switch wa-button"));
+const buttons = () => Array.from(el.querySelectorAll<HTMLElement>(".kind-picker wa-button"));
 const button = (label: string) => {
   const found = buttons().find((b) => text(b) === label);
   if (!found) throw new Error(`no wa-button "${label}"`);
@@ -55,28 +54,24 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("kind picker", () => {
-  it("PICK-01: a quick room offers the built-in modes and every plugin kind", async () => {
+  it("PICK-01: a quick room offers point voting and every plugin kind", async () => {
     render();
     await loaded();
     expect(plugins.length).toBeGreaterThan(0);
-    expect(buttons().map(text)).toEqual([
-      "Point voting",
-      "Confidence check",
-      ...plugins.map((kind) => kind.title),
-    ]);
+    expect(buttons().map(text)).toEqual(["Point voting", ...plugins.map((kind) => kind.title)]);
     expect(button("Point voting").getAttribute("aria-checked")).toBe("true");
   });
 
   it("PICK-02: plugin kinds show as built-in: no badge, and no toggle to show them", async () => {
     render();
     await loaded();
-    expect(el.querySelectorAll(".mode-switch wa-badge")).toHaveLength(0);
-    expect(el.querySelectorAll(".mode-switch [aria-pressed]")).toHaveLength(0);
+    expect(el.querySelectorAll(".kind-picker wa-badge")).toHaveLength(0);
+    expect(el.querySelectorAll(".kind-picker [aria-pressed]")).toHaveLength(0);
   });
 
-  it("PICK-03: until the plugin kinds load only the core modes show", () => {
+  it("PICK-03: until the plugin kinds load only point voting shows", () => {
     render();
-    expect(buttons().map(text)).toEqual(["Point voting", "Confidence check"]);
+    expect(buttons().map(text)).toEqual(["Point voting"]);
   });
 
   it("PICK-04: picking a plugin kind hands the room its resolved definition", async () => {
@@ -97,32 +92,6 @@ describe("kind picker", () => {
     expect(button("Point voting").getAttribute("aria-checked")).toBe("false");
     button("Point voting").click();
     expect(stub.selectKind).toHaveBeenCalledWith(POINTS);
-  });
-
-  it("PICK-06: in a confidence check no voting kind is checked", async () => {
-    stub.kind.set(plugins[0]);
-    stub.mode.set("confidence");
-    render();
-    await loaded();
-    expect(button("Confidence check").getAttribute("aria-checked")).toBe("true");
-    expect(button(plugins[0].title).getAttribute("aria-checked")).toBe("false");
-    expect(button("Point voting").getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("PICK-07: plugin kinds can't be picked while a check runs", async () => {
-    stub.mode.set("confidence");
-    stub.checkPhase.set("checking");
-    render();
-    await loaded();
-    const plugin = button(plugins[0].title);
-    expect(plugin.hasAttribute("disabled")).toBe(true);
-    stub.checkPhase.set("setup");
-    fixture.detectChanges();
-    expect(plugin.hasAttribute("disabled")).toBe(false);
-    // Leaving the confidence check needs the server
-    stub.connected.set(false);
-    fixture.detectChanges();
-    expect(plugin.hasAttribute("disabled")).toBe(true);
   });
 });
 
@@ -159,6 +128,37 @@ describe("what a kind adds to the room", () => {
     expect(has("app-option-results")).toBe(true);
   });
 
+  it("PICK-13: a kind with a timer: its own countdown with Start instead of the room's timer", () => {
+    stub.kind.set(CHECK);
+    stub.settings.set({ item: "Login" });
+    stub.timerVisible.set(true);
+    stub.timerState.set("paused");
+    render();
+    expect(el.querySelectorAll("app-timer")).toHaveLength(1);
+    expect(has("[data-testid=kind-timer]")).toBe(true);
+    const start = el.querySelector<HTMLElement>("[data-testid=start-kind-timer]");
+    expect(start?.hasAttribute("disabled")).toBe(false);
+    start?.click();
+    expect(stub.startKindTimer).toHaveBeenCalled();
+    // Once it runs, no Start; once revealed, no countdown
+    stub.timerState.set("running");
+    stub.timerEndTime.set(Date.now() + 30_000);
+    fixture.detectChanges();
+    expect(has("[data-testid=start-kind-timer]")).toBe(false);
+    expect(has("[data-testid=kind-timer]")).toBe(true);
+    stub.phase.set("revealed");
+    fixture.detectChanges();
+    expect(has("app-timer")).toBe(false);
+  });
+
+  it("PICK-14: a kind's timer can't start before its settings are filled in", () => {
+    stub.kind.set(CHECK);
+    render();
+    const start = el.querySelector<HTMLElement>("[data-testid=start-kind-timer]");
+    expect(start?.hasAttribute("disabled")).toBe(true);
+    expect(text(el.querySelector("[data-testid=kind-timer]") ?? el)).toContain("Fill in Item name");
+  });
+
   it("PICK-12: a kind's own idea of consensus decides the confetti", () => {
     stub.kind.set({ ...SIZE, results: { ...SIZE.results, celebrate: "unanimous" } });
     stub.votes.set({ p1: "s", p2: "s", p3: "unsure" });
@@ -185,7 +185,6 @@ describe("team rooms", () => {
     await loaded();
     expect(buttons().map(text)).toEqual([
       "Point voting",
-      "Confidence check",
       ...plugins.slice(1).map((kind) => kind.title),
       "Sizing Custom",
     ]);
@@ -201,17 +200,17 @@ describe("team rooms", () => {
     expect(stub.selectKind).toHaveBeenCalledWith(triage.kind, 42);
   });
 
-  it("PICK-22: confidence check off hides its button", async () => {
-    render({ team: true, kindList: { off: ["confidence"], kinds: [] } });
+  it("PICK-22: a plugin kind turned off hides its button", async () => {
+    render({ team: true, kindList: { off: ["triage"], kinds: [] } });
     await loaded();
-    expect(buttons().map(text)).not.toContain("Confidence check");
+    expect(buttons().map(text)).not.toContain("Triage refinement");
     expect(buttons().map(text)[0]).toBe("Point voting");
   });
 
-  it("PICK-23: until the list loads only the core modes show", async () => {
+  it("PICK-23: until the list loads only point voting shows", async () => {
     render({ team: true, kindList: null });
     await loaded();
-    expect(buttons().map(text)).toEqual(["Point voting", "Confidence check"]);
+    expect(buttons().map(text)).toEqual(["Point voting"]);
   });
 
   it("PICK-24: a picked type the team no longer offers stays, marked Removed", async () => {
@@ -246,7 +245,7 @@ describe("team rooms", () => {
     const off = ["points", ...plugins.map((k) => k.id)];
     render({ team: true, kindList: { off, kinds: [] } });
     await loaded();
-    expect(buttons().map(text)).toEqual(["Point voting", "Confidence check"]);
+    expect(buttons().map(text)).toEqual(["Point voting"]);
   });
 
   it("PICK-28: two buttons with one title: the saved one adds its creator", async () => {
@@ -261,11 +260,7 @@ describe("quick rooms", () => {
   it("PICK-30: signed out: core and the plugin kinds", async () => {
     render({ kindList: null });
     await loaded();
-    expect(buttons().map(text)).toEqual([
-      "Point voting",
-      "Confidence check",
-      ...plugins.map((kind) => kind.title),
-    ]);
+    expect(buttons().map(text)).toEqual(["Point voting", ...plugins.map((kind) => kind.title)]);
     expect(stub.setKindList).toHaveBeenLastCalledWith([]);
   });
 
@@ -275,7 +270,6 @@ describe("quick rooms", () => {
     await loaded();
     expect(buttons().map(text)).toEqual([
       "Point voting",
-      "Confidence check",
       ...plugins.map((kind) => kind.title),
       "Risk poll Custom",
     ]);

@@ -1,7 +1,6 @@
 // A kind in a room: where it lives in the Yjs doc, which kinds are switched off, and how a
 // closed round is recorded. Shared between the Angular client and the Durable Object
 // (party/server.ts); keep it free of Angular / browser-only imports.
-import type { HistoryEntry } from "./confidence-protocol";
 import {
   isAnonymous,
   optionLabels,
@@ -10,6 +9,7 @@ import {
   type Settings,
   summarize,
 } from "./kind";
+import { type HistoryEntry, isFiniteNumber } from "./room-protocol";
 
 // Yjs `session` keys. Clients write them, except that the server writes `stage` (and the
 // settings it carries over) when it closes a round of a kind with `next` rules.
@@ -25,6 +25,23 @@ export const SETTINGS_KEY = "settings";
  */
 export const KIND_REV_KEY = "kindRev";
 // Rooms written by older clients may also hold `labs` (a toggle that's gone); nothing reads it.
+
+// The room's countdown (`session` keys). Point voting's optional timer and a kind's `timer` share
+// them: `timerState` is `idle` | `running` | `paused`, `timerEndTime` is when a running one ends
+// and `timerRemainingOnPause` the seconds a paused one has left. A kind's countdown is started by
+// a client (on the server's clock, as the client estimates it) and never paused; the server
+// closes the round at its end and clears the keys whenever it closes a round.
+export const TIMER_STATE_KEY = "timerState";
+export const TIMER_END_KEY = "timerEndTime";
+export const TIMER_PAUSED_KEY = "timerRemainingOnPause";
+
+/**
+ * When the running countdown of a round of `kind` ends (server clock), or null: the kind has no
+ * `timer`, or nobody started it yet. Arguments are the stored timer keys, as they are.
+ */
+export function kindDeadline(kind: ResolvedKind, state: unknown, end: unknown): number | null {
+  return kind.timer && state === "running" && isFiniteNumber(end) ? end : null;
+}
 
 /**
  * The kill switch: ids of plugin kinds that are off everywhere. Rooms playing one fall back to

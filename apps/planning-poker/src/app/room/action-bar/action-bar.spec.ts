@@ -46,28 +46,6 @@ describe("ActionBarComponent", () => {
     expect(create().allVoted()).toBe(true);
   });
 
-  it("AB-05: reconnecting", () => {
-    stub.connected.set(false);
-    for (const phase of ["setup", "checking", "confident", "paused"] as const) {
-      stub.checkPhase.set(phase);
-      expect(create().checkStatus()).toBe("Reconnecting…");
-    }
-  });
-
-  it("AB-06: a status per check phase", () => {
-    const status = () => create().checkStatus();
-    stub.storyName.set("  ");
-    expect(status()).toBe("Name the item to start.");
-    stub.storyName.set("X");
-    expect(status()).toBe("Ready to check.");
-    stub.checkPhase.set("checking");
-    expect(status()).toBe("Check in progress…");
-    stub.checkPhase.set("confident");
-    expect(status()).toBe("Item confirmed.");
-    stub.checkPhase.set("paused");
-    expect(status()).toBe("Restart when the discussion is done, or skip the item.");
-  });
-
   it.each([
     [{ a: "3", b: "5" }, "4", "Avg: 4"],
     [{ a: "1", b: "2" }, "1.5", "Avg: 1.5"],

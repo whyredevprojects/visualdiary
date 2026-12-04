@@ -22,7 +22,7 @@ const kind = (id: string, next?: string[]): KindDef => {
   return checked.kind;
 };
 
-const RESERVED = ["points", "confidence"];
+const RESERVED = ["points", "core-two"];
 
 describe("checkKindSet", () => {
   it("SET-01: a set of unique kinds whose next rules resolve has no findings", () => {
@@ -66,7 +66,7 @@ describe("checkKindSet", () => {
 
   it("SET-06: id findings come first, then the others, each in list order", () => {
     const findings = checkKindSet(
-      [kind("aa", ["zz"]), kind("confidence"), kind("bb", ["bb"])],
+      [kind("aa", ["zz"]), kind("core-two"), kind("bb", ["bb"])],
       RESERVED,
     );
     expect(findings.map((f) => [f.index, f.problem])).toEqual([

@@ -106,7 +106,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   the team and makes someone else owner; the old owner then becomes an admin
 - **Voting types ("kinds")**: a kind is one JSON manifest (`shared/kind.ts`, schema 1:
   `checkManifest`, `resolveKind`, `parseKind`, `checkKindSet`). Three sources: core
-  (`kinds/core.ts`: Point voting; the confidence check is a room mode), the repository's
+  (`kinds/core.ts`: Point voting), the repository's
   `plugins/<id>/kind.json` (collected into `kinds/plugins.generated.ts` by
   `scripts/check-plugins.ts`, loaded by `kinds/registry.ts` as a small lazy chunk when a room
   opens, never in `main`), and voting types people save in the app
@@ -118,14 +118,14 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   Spec: `docs/planning-poker/custom-kinds-ux.md` (repo root); plugin rules: `plugins/README.md`
   and `kind-skill/SKILL.md` (also copied into the build as `/kind-skill/SKILL.md`)
 - **What a room offers**: each team stores overrides in `team_kind_settings`: built-in types
-  (core, confidence, plugins) are on unless turned off; saved types are off until turned on. A
+  (core, plugins) are on unless turned off; saved types are off until turned on. A
   saved type's first turn-on in a team is by its creator, as owner or admin there; after that any
   owner or admin toggles it (the row and its `added_by` stay when it is off). Caps: 20 saved
-  types per person, 12 saved types on per team; at least one voting type stays on (the
-  confidence check doesn't count; 409 `last_kind`, guarded in SQL). A creator who leaves keeps
+  types per person, 12 saved types on per team; at least one voting type stays on (409
+  `last_kind`, guarded in SQL). A creator who leaves keeps
   their types on and can still edit them; a deleted account's types stay on, frozen. Team rooms
-  offer exactly what is on. Quick rooms offer every built-in type (core, confidence and every
-  plugin kind, shown like the core ones) and, for a signed-in person, their own saved types and
+  offer exactly what is on. Quick rooms offer every built-in type (core and every plugin
+  kind, shown like the core one) and, for a signed-in person, their own saved types and
   those on in their teams (`room/quick-kinds.ts`, a
   dynamic import, so `AuthService` stays out of `main`; signed out it offers nothing and never
   sends anyone to log in)
@@ -139,7 +139,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)             |
 | `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                          |
 | `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                        |
-| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms           |
+| `src/app/room/room-view.ts`            | The room UI (header, kind picker, voting, history, confetti), shared by both rooms                |
 | `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`              |
 | `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)         |
 | `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                       |
@@ -230,8 +230,8 @@ only. Types are in `src/app/shared/team-api.ts`. "Manager" below means owner or 
   `AuthService`; it reaches `@workspace/accounts/client/core` through the `ACCOUNTS_CLIENT`
   token, which tests replace with `createFakeAccounts()` (`src/testing/fake-auth.ts`).
 - On each session check, `noteSignedInUser(id)` says whether another account was signed in
-  here before; if so `auth/local-data.ts` clears `pp-name`, `pp-observer`, `pp-peer-id` and
-  the `pp-check-seen-*` entries. Add any new per-person local data there.
+  here before; if so `auth/local-data.ts` clears `pp-name`, `pp-observer` and `pp-peer-id`.
+  Add any new per-person local data there.
 - Team sessions: `RoomService.connectTo("t-{id}", accountName)`. Close codes 4410/4403/4401 set
   `ended` and stop the provider's reconnects; other closes count in `failedAttempts`, which
   the session view reports (`trouble`) so the room page can ask the API what happened.
@@ -240,23 +240,33 @@ only. Types are in `src/app/shared/team-api.ts`. "Manager" below means owner or 
 
 All room state lives in `RoomService` via Yjs maps:
 
-- `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`, timer keys, `mode`
-  (`points` | `confidence`, server-written) and the kind keys of `shared/kind-room.ts`: `kind`
+- `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`, timer keys
+  (`timerState`, `timerEndTime`, `timerRemainingOnPause`, `timerDuration`, `timerVisible`; a
+  kind's `timer` reuses the first three, see below) and the kind keys of
+  `shared/kind-room.ts`: `kind`
   (the picked kind, resolved; missing = point voting), `stage` (the `next` stage being played,
   server-written), `settings` (the round's settings),
   `kindRev` (the picked saved type's `rev`; New Round takes a newer version, never an older one)
-  Rooms written by older clients may also hold `labs` (a removed toggle); nothing reads it
+  Rooms written by older clients may also hold `labs`, `mode`, `check` and `itemUrl` (removed
+  features); nothing reads them
 - `votes` map: `peerId → vote value`
 - `history` array: past rounds
 
 Yjs awareness tracks connected players with name + peerId.
 
-## Anonymity
+## Rounds the server closes, and a kind's timer
 
-Confidence-check answers only need to be hidden in the UI (no names, counts or other tells
-until the round ends). The `confidence` Yjs map is synced to every client, so devtools can see
-it; that's fine. We don't need real anonymity, so keep it simple and don't route answers through
-the server to hide them.
+A kind with `closeWhen` (`"all-answered"` or `{ "all": "<value>" }`) is closed by the Durable
+Object (`closeRound` in `party/server.ts`): when everyone connected has answered as it says
+(`closesNow` in `shared/kind.ts`), when a client asks (`close` message, Reveal), or, for a kind
+with a `timer`, when its countdown runs out. A client starts the countdown (`startKindTimer`):
+it writes `timerState: "running"` and `timerEndTime` on the server's clock as the client
+estimates it (from the server's `time` messages); until then the ballot is locked
+(`ballotLocked`). The server arms its DO alarm for that deadline and, when it fires, closes the
+round with the kind's `defaultValue` for whoever hasn't answered; if nobody is connected it
+records nothing and clears the countdown. Reset, New Round and picking another kind clear it.
+The countdown isn't tamper-proof (clients are trusted to start it), and answers are hidden only
+in the UI (`votes` syncs to every client); that's fine.
 
 ## Coding Conventions
 

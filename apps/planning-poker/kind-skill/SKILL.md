@@ -55,8 +55,8 @@ For the app's owner, adding a kind to the repository:
 - A kind has two homes. In the app, the `id` only has to be unique among your own voting types.
   In the repository, there is one folder per kind, holding only `kind.json`, and the folder's
   name is the kind's `id`.
-- `id` matches `^[a-z][a-z0-9-]{1,31}$`. In both homes `points`, `confidence` and ids starting
-  with `custom-` are taken.
+- `id` matches `^[a-z][a-z0-9-]{1,31}$`. In both homes `points` and ids starting with `custom-`
+  are taken.
 - UTF-8 JSON. The file's size and the number of kinds are capped: see [Limits](#limits).
 - Once a kind is in use, never change its `id` and never give an option `value` a new meaning.
   Titles, labels, icons and prompts may change freely.
@@ -80,9 +80,10 @@ start or end; how long it may be is under [Limits](#limits).
 | `results` | required | An object: see [results](#results). |
 | `settings` | optional | A list of [settings](#a-setting): what the room fills in for a round. Default: none. |
 | `reclickClears` | optional | `true`: choosing your chosen card again takes the answer back. Cards only. Default: `false`. |
-| `defaultValue` | optional | The `value` of one of the listed options. When the round is revealed, everyone present who hasn't answered counts as this. Not with `fromSetting`. Default: they don't count. |
+| `defaultValue` | optional | The `value` of one of the listed options. When the round is revealed (or its `timer` runs out), everyone present who hasn't answered counts as this. Not with `fromSetting`. Default: they don't count. |
 | `anonymous` | optional | `{ "whenSetting": "<key>" }`, naming a `checkbox` setting. While it is ticked nobody is shown who chose what: not in the results and not in the history, which keep only the counts. Needs `"visibility": "hidden"`. Default: never. |
-| `closeWhen` | optional | `"all-answered"`: the round closes by itself once everyone present has answered. Default: someone presses Reveal. |
+| `closeWhen` | optional | `"all-answered"`: the round closes by itself once everyone present has answered. `{ "all": "<value>" }`: it closes by itself once everyone present has answered that, the `value` of one of the listed options (otherwise someone presses Reveal, or the `timer` runs out). Default: someone presses Reveal. |
+| `timer` | optional | `{ "seconds": N }`, a whole number of seconds from `timerMin` to `timerMax` (see [Limits](#limits)). The ballot stays locked until someone in the room presses Start; then everyone sees the countdown, and when it runs out the round closes by itself, with `defaultValue` for whoever hasn't answered. Reveal still closes it early. Needs `closeWhen`. Default: no countdown. |
 | `record` | optional | `false`: the round isn't saved to the history. Default: it is. |
 | `next` | optional | A list of [rules](#a-next-rule) for what to play after the round closed by itself. Needs `closeWhen`. Default: none. |
 
@@ -131,7 +132,7 @@ revealed; New Round empties it.
 
 | Key |  | Value |
 | --- | --- | --- |
-| `kind` | required | The `id` of another kind in the same place: your own voting types in the app, the plugins folder in the repository. Not `points` or `confidence`. |
+| `kind` | required | The `id` of another kind in the same place: your own voting types in the app, the plugins folder in the repository. Not `points`. |
 | `when` | optional | `{ "all": "<value>" }`: everyone answered that. `{ "any": "<value>" }`: at least one person did. `<value>` is the `value` of one of this kind's listed options. Default: the rule always matches. |
 
 The rules are tried in order when the round closes by itself, and the first that matches decides.
@@ -155,6 +156,8 @@ at the first stage. If no rule matches, the round is revealed as usual. A chain 
 | `depth` | 3 | Kinds in a chain of `next` rules, the first stage included. |
 | `bytes` | 4096 | Size of a `kind.json`. |
 | `kinds` | 24 | Kinds in the plugins folder. |
+| `timerMin` | 10 | Fewest seconds in a `timer`. |
+| `timerMax` | 600 | Most seconds in a `timer`. |
 
 In the app a person can save 20 voting types and a team can have 12 of them on.
 
@@ -162,11 +165,15 @@ In the app a person can save 20 voting types and a team can have 12 of them on.
 
 - Everyone picks one option, and can change it until the round closes. Observers don't answer
   and aren't waited for.
-- The round closes when someone presses Reveal, or by itself with `closeWhen`. Then the answers
-  and the result line show, and the round is saved to the history unless `record` is `false`.
+- With a `timer`, nobody can answer until someone presses Start (after the settings are filled
+  in). Reset, New Round and picking another voting type stop the countdown.
+- The round closes when someone presses Reveal, by itself with `closeWhen`, or when its `timer`
+  runs out. Then the answers and the result line show, and the round is saved to the history
+  unless `record` is `false`. A countdown that runs out with nobody in the room saves nothing.
 - New Round clears the answers and the settings.
 - The room around the ballot is the same for every kind: header, story name, participants, the
-  room's timer, Reveal and New Round.
+  room's timer (replaced by the kind's own countdown when it has a `timer`), Reveal and New
+  Round.
 
 ## From idea to fields
 
@@ -187,6 +194,8 @@ In the app a person can save 20 voting types and a team can have 12 of them on.
 | Counts per option | `"layout": "per-option"` |
 | Confetti when everyone agrees | `"celebrate": "unanimous"` |
 | It ends by itself once everyone has answered | `"closeWhen": "all-answered"` |
+| It ends early once everyone said yes | `"closeWhen": { "all": "<yes's value>" }` |
+| A time box, a countdown, closing after N seconds | `"timer": { "seconds": N }` with `closeWhen`, and usually a `defaultValue` |
 | A warm-up question that isn't kept | `"record": false` |
 | A first question decides which vote follows | `"closeWhen": "all-answered"` and `next`, one kind per stage |
 | A scale from 1 to 5 (or 1 to 10) | One option per step, each with a `weight` |
@@ -198,9 +207,8 @@ Schema 1 is one answer per person, picked from a list. It has no way to express:
 - **More than one answer per person**: multi-select, ranking, spreading dots or points.
 - **Answers that aren't a pick from a list**: free text, a typed number, a slider.
 - **Its own look or code**: images, colours, layouts, HTML, CSS, scripts, links in options.
-- **Time**: a deadline, closing after N seconds, a countdown of its own. (The room has a timer
-  people start by hand; a kind can't set it or react to it.)
-- **Other rules for closing or counting**: a quorum or majority, a median or any other formula,
+- **Other rules for closing or counting**: a countdown that starts by itself or can be paused, a
+  quorum or majority, a median or any other formula,
   votes that weigh more for some people, results only some people see.
 - **Roles**: a host with special rights, settings only one person may edit, a vote for some
   people only.
@@ -285,6 +293,33 @@ Each of these is a complete, valid `kind.json`.
     { "when": { "all": "lt5" }, "kind": "smaller-than-5" },
     { "kind": "planning-poker-100" }
   ]
+}
+```
+
+**A time-boxed check: locked until someone starts the 60-second countdown, closes early once
+everyone is confident, and saying nothing counts as not confident**
+(`apps/planning-poker/plugins/confidence/kind.json`):
+
+```json
+{
+  "schema": 1,
+  "id": "confidence",
+  "title": "Confidence check",
+  "prompt": "Confident about {item}?",
+  "settings": [
+    { "key": "item", "label": "Item name", "type": "text" },
+    { "key": "ticket", "label": "Ticket URL", "type": "url", "optional": true }
+  ],
+  "options": [
+    { "value": "no", "label": "Not confident" },
+    { "value": "yes", "label": "Confident", "icon": "✅" }
+  ],
+  "ballot": "radios",
+  "defaultValue": "no",
+  "visibility": "hidden",
+  "results": { "layout": "per-person", "stat": "mode" },
+  "closeWhen": { "all": "yes" },
+  "timer": { "seconds": 60 }
 }
 ```
 

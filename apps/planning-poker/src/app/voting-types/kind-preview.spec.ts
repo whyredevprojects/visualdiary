@@ -1,7 +1,7 @@
 // The preview (kind-preview.ts): three made-up voters on an in-memory room.
 import { TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
-import { GATE, POLL, SIZE } from "../../testing/kinds";
+import { CHECK, CHECK_SETTINGS, GATE, POLL, SIZE } from "../../testing/kinds";
 import { KindPreviewComponent, PreviewRoom } from "./kind-preview";
 
 let room: PreviewRoom;
@@ -56,5 +56,25 @@ describe("KindPreviewComponent", () => {
       c.back();
       expect(room.kind()).toBe(GATE);
     }
+  });
+
+  it("PREV-04: a timer locks the ballot until Start; Time's up counts the default", () => {
+    const fixture = render(CHECK);
+    for (const [key, value] of Object.entries(CHECK_SETTINGS)) room.setSetting(key, value);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(room.ballotLocked()).toBe(true);
+    room.vote("yes");
+    expect(room.ballots()).toEqual({});
+    el.querySelector<HTMLElement>("[data-testid=preview-start-timer]")?.click();
+    fixture.detectChanges();
+    expect(room.ballotLocked()).toBe(false);
+    // Ana answers "no", so everyone saying yes never closes it early
+    room.vote("yes");
+    room.answerForBen();
+    fixture.detectChanges();
+    expect(room.phase()).toBe("voting");
+    room.reveal();
+    expect(room.ballots()).toEqual({ ana: "no", you: "yes", ben: "yes" });
   });
 });

@@ -5,20 +5,6 @@ import * as Y from "yjs";
 import { environment } from "../../environments/environment";
 import { POINTS } from "../kinds/core";
 import {
-  CHECK_KEY,
-  type CheckAction,
-  type CheckState,
-  type ClientMessage,
-  CONFIDENCE_MAP,
-  checkPhase,
-  type HistoryEntry,
-  ITEM_URL_KEY,
-  MODE_KEY,
-  normaliseCheck,
-  parseServerMessage,
-  type RoomMode,
-} from "../shared/confidence-protocol";
-import {
   isAnonymous,
   missingSettings,
   optionLabels,
@@ -31,20 +17,18 @@ import {
 import {
   KIND_KEY,
   KIND_REV_KEY,
+  kindDeadline,
   roomKind,
   roundEntry,
   SETTINGS_KEY,
   STAGE_KEY,
+  TIMER_END_KEY,
+  TIMER_PAUSED_KEY,
+  TIMER_STATE_KEY,
 } from "../shared/kind-room";
+import { type ClientMessage, type HistoryEntry, parseServerMessage } from "../shared/room-protocol";
 import { anonymousRoomName, CLOSE_CODES, PARTY, type TeamKindDto } from "../shared/team-api";
-import {
-  confidencePlayers,
-  confidentIdsForRound,
-  type Player,
-  pointPlayers,
-  resolveHistory,
-  roundBallots,
-} from "./room-logic";
+import { type Player, pointPlayers, resolveHistory, roundBallots } from "./room-logic";
 
 export type { Player } from "./room-logic";
 
@@ -87,15 +71,7 @@ export const Y_PROVIDER_FACTORY = new InjectionToken<YProviderFactory>("Y_PROVID
   factory: () => (host, room, doc, opts) => new YProvider(host, room, doc, opts),
 });
 
-export type {
-  CheckAttempt,
-  CheckOutcome,
-  CheckPhase,
-  CheckState,
-  HistoryEntry,
-  RoomMode,
-} from "../shared/confidence-protocol";
-export { CHECK_DURATION_MS } from "../shared/confidence-protocol";
+export type { HistoryEntry } from "../shared/room-protocol";
 
 @Injectable({ providedIn: "root" })
 export class RoomService {
@@ -154,70 +130,38 @@ export class RoomService {
     summarize(this.kind(), this.settings(), Object.values(this.ballots())),
   );
 
-  // --- Confidence check state (mirrored from the doc; `mode`/`check` are server-written) ---
-  /** Missing in the doc (older rooms) = point voting. */
-  readonly mode = signal<RoomMode>("points");
-  readonly itemUrl = signal("");
-  private readonly check = signal<CheckState | null>(null);
-  readonly checkRound = computed(() => this.check()?.round ?? 0);
-  /** Server-clock start of the current round. */
-  readonly checkStartedAt = computed(() => this.check()?.startedAt ?? null);
-  readonly checkOutcome = computed(() => this.check()?.outcome ?? null);
-  readonly checkLog = computed(() => this.check()?.log ?? []);
-  readonly checkPhase = computed(() => checkPhase(this.mode(), this.check()));
-  /** peerId → round number in which that peer marked themselves confident. */
-  private readonly confidenceRaw = signal<Record<string, number>>({});
+  /**
+   * When the running countdown of a kind with a `timer` ends, on the server's clock; null when
+   * the kind has none or nobody started it.
+   */
+  readonly kindDeadline = computed(() =>
+    kindDeadline(this.kind(), this.timerState(), this.timerEndTime()),
+  );
+  /** A kind with a `timer`: nobody can vote until someone starts the countdown. */
+  readonly ballotLocked = computed(
+    () => !!this.kind().timer && this.phase() === "voting" && this.kindDeadline() === null,
+  );
   /** Estimated server clock minus local clock, in ms (from the server's `time` messages). */
   readonly serverOffset = signal(0);
-  /** Local-only, short-lived message after this client skipped an item. */
-  readonly skipNotice = signal<string | null>(null);
-  private skipNoticeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** True when this client first saw the current round already running (joined mid-check). */
-  readonly joinedMidCheck = signal(false);
-  /** The current round as this tab first saw it (see `trackMidCheckJoin`). */
-  private midCheckSeen: SeenCheck | null = null;
-  private roomCode = "";
 
-  /** peerIds confident in the current round (values from older rounds are ignored). */
-  readonly confidentIds = computed(() =>
-    confidentIdsForRound(this.confidenceRaw(), this.checkRound()),
-  );
-
+  /** Deduped by name, keeping departed voters until the round is cleared. */
   readonly uniquePlayers = computed(() =>
-    this.mode() === "confidence" ? this.confidencePlayers() : this.pointPlayers(),
-  );
-
-  /** Point voting: deduped by name, keeping departed voters until the round is cleared. */
-  private readonly pointPlayers = computed(() =>
     pointPlayers(this.players(), this.votes(), this.peerNames()),
-  );
-
-  /**
-   * Confidence check: deduped by peerId (same as the server's count), so two people with the
-   * same name both count. In a pause, revealed not-confident players who left stay listed.
-   */
-  private readonly confidencePlayers = computed(() =>
-    confidencePlayers(this.players(), this.peerNames(), this.checkPhase(), this.checkOutcome()),
   );
   readonly onlineCount = computed(() => this.uniquePlayers().filter((p) => !p.offline).length);
 
-  /** Who a confidence check counts: connected non-observers (confidence mode: by peerId). */
-  readonly checkPlayers = computed(() =>
-    this.uniquePlayers().filter((p) => !p.offline && !p.observer),
-  );
-  readonly amConfident = computed(() => this.confidentIds().has(this.myPeerId()));
   private readonly history = signal<HistoryEntry[]>([]);
   readonly myPeerId = signal("");
   readonly connected = signal(false);
   /**
-   * The server has sent its clock (`time`), so it handles confidence-check requests. A Worker
-   * deployed before confidence checks never sends one and silently drops the requests.
+   * The server has sent its clock (`time`), so requests to it (`close`) can take effect and
+   * `serverNow` is an estimate of its clock.
    */
   readonly serverReady = signal(false);
-  /** Synced with a server that never sent `time`: it predates confidence checks. */
+  /** Synced with a server that never sent `time`: it is out of date. */
   readonly serverOutdated = signal(false);
-  /** Confidence-check requests (mode / start / cancel / skip / next) can take effect. */
-  readonly canRequestChecks = computed(() => this.connected() && this.serverReady());
+  /** Requests to the server (closing a round, starting a kind's countdown) can take effect. */
+  readonly canAskServer = computed(() => this.connected() && this.serverReady());
   readonly isObserver = signal(false);
   /** Set when the server closed the connection for good; no reconnect is attempted then. */
   readonly ended = signal<RoomEnd | null>(null);
@@ -231,27 +175,23 @@ export class RoomService {
   readonly resolvedHistory = computed(() =>
     resolveHistory(
       this.history(),
-      this.pointPlayers().filter((p) => !p.offline),
+      this.uniquePlayers().filter((p) => !p.offline),
       this.peerNames(),
     ),
   );
 
   /** Joins an anonymous quick room by its 6-character code. */
   connect(roomCode: string, playerName: string): void {
-    this.connectTo(anonymousRoomName(roomCode), playerName, roomCode);
+    this.connectTo(anonymousRoomName(roomCode), playerName);
   }
 
-  /**
-   * Joins a room by its full name (a team session's `t-{id}`). `stateKey` names the room in
-   * this tab's stored state (defaults to the room name).
-   */
-  connectTo(roomName: string, playerName: string, stateKey: string = roomName): void {
+  /** Joins a room by its full name (a team session's `t-{id}`). */
+  connectTo(roomName: string, playerName: string): void {
     this.disconnect();
 
     this.doc = new Y.Doc();
     const peerId = this.getOrCreatePeerId();
     this.myPeerId.set(peerId);
-    this.roomCode = stateKey;
     let synced = false;
 
     // `party` is the kebab-cased Durable Object binding name in wrangler.jsonc
@@ -300,7 +240,6 @@ export class RoomService {
     const votesMap = this.doc.getMap("votes");
     const namesMap = this.doc.getMap<string>("names");
     const historyArray = this.doc.getArray<HistoryEntry>("history");
-    const confidenceMap = this.doc.getMap<number>(CONFIDENCE_MAP);
 
     // Initialize session if empty. Only after the first sync: writing defaults into the empty
     // local doc would race with (and could overwrite) the room's existing values.
@@ -344,10 +283,6 @@ export class RoomService {
       this.settingsRaw.set(sessionMap.get(SETTINGS_KEY));
       const rev = sessionMap.get(KIND_REV_KEY);
       this.kindRev.set(typeof rev === "number" ? rev : 0);
-      this.mode.set(sessionMap.get(MODE_KEY) === "confidence" ? "confidence" : "points");
-      this.itemUrl.set((sessionMap.get(ITEM_URL_KEY) as string) ?? "");
-      this.check.set(sessionMap.has(CHECK_KEY) ? normaliseCheck(sessionMap.get(CHECK_KEY)) : null);
-      this.trackMidCheckJoin(!synced);
     };
     sessionMap.observe(syncSession);
     syncSession();
@@ -362,13 +297,6 @@ export class RoomService {
     };
     votesMap.observe(syncVotes);
     syncVotes();
-
-    // Observe confidence
-    const syncConfidence = () => {
-      this.confidenceRaw.set(confidenceMap.toJSON() as Record<string, number>);
-    };
-    confidenceMap.observe(syncConfidence);
-    syncConfidence();
 
     // Observe peer names
     const syncNames = () => {
@@ -437,16 +365,7 @@ export class RoomService {
     this.settingsRaw.set(undefined);
     this.kindRev.set(0);
     this.kindList = [];
-    this.mode.set("points");
-    this.itemUrl.set("");
-    this.check.set(null);
-    this.confidenceRaw.set({});
     this.serverOffset.set(0);
-    this.joinedMidCheck.set(false);
-    this.midCheckSeen = null;
-    if (this.skipNoticeTimer) clearTimeout(this.skipNoticeTimer);
-    this.skipNoticeTimer = null;
-    this.skipNotice.set(null);
   }
 
   toggleObserver(): void {
@@ -463,11 +382,11 @@ export class RoomService {
     if (next) {
       // Remove any existing vote when becoming an observer
       this.doc?.getMap("votes").delete(this.myPeerId());
-      this.doc?.getMap(CONFIDENCE_MAP).delete(this.myPeerId());
     }
   }
 
   vote(value: string): void {
+    if (this.ballotLocked()) return;
     this.doc?.getMap("votes").set(this.myPeerId(), value);
   }
 
@@ -525,8 +444,8 @@ export class RoomService {
         }
       }
       sessionMap.set("phase", "revealed");
+      this.resetTimer();
     });
-    this.resetTimer();
   }
 
   updateHistoryStory(timestamp: number, newStory: string): void {
@@ -557,8 +476,9 @@ export class RoomService {
       const votesMap = doc.getMap("votes");
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
       doc.getMap("session").set("phase", "voting");
+      // Same transaction as the round change: the server must never see one without the other
+      this.resetTimer();
     });
-    this.resetTimer();
   }
 
   newRound(): void {
@@ -582,8 +502,8 @@ export class RoomService {
         sessionMap.set(KIND_KEY, newer.kind);
         sessionMap.set(KIND_REV_KEY, newer.rev);
       }
+      this.resetTimer();
     });
-    this.resetTimer();
   }
 
   // --- Voting kind ---
@@ -595,7 +515,6 @@ export class RoomService {
    */
   selectKind(kind: ResolvedKind, rev?: number): void {
     this.playKind(kind, rev);
-    this.setMode("points");
   }
 
   /** The saved types the picker offers, so New Round can take a newer version of one. */
@@ -626,8 +545,9 @@ export class RoomService {
       sessionMap.delete(SETTINGS_KEY);
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
       sessionMap.set("phase", "voting");
+      // In this transaction, or the server sees the new kind with a stale point-timer deadline
+      this.resetTimer();
     });
-    this.resetTimer();
   }
 
   updateStoryName(name: string): void {
@@ -696,60 +616,29 @@ export class RoomService {
     });
   }
 
-  // --- Confidence check ---
-  // Clients only *request* check transitions; the Durable Object performs them (single
-  // writer, server clock, server-side deadline and all-confident detection).
+  /**
+   * Starts the countdown of a kind with a `timer` (unlocking the ballot), on the server's clock
+   * as this client estimates it; the server closes the round when it runs out. Votes cast before
+   * it started (by an older client) don't count.
+   */
+  startKindTimer(): void {
+    const doc = this.doc;
+    const timer = this.kind().timer;
+    if (!doc || !timer || !this.ballotLocked() || !this.canAskServer()) return;
+    if (this.missingSettings().length > 0) return;
+    doc.transact(() => {
+      const votesMap = doc.getMap("votes");
+      for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
+      const sessionMap = doc.getMap("session");
+      sessionMap.set(TIMER_END_KEY, this.serverNow() + timer.seconds * 1000);
+      sessionMap.set(TIMER_STATE_KEY, "running");
+      sessionMap.set(TIMER_PAUSED_KEY, 0);
+    });
+  }
 
   /** Current time on the server's clock, as estimated from its `time` messages. */
   serverNow(): number {
     return Date.now() + this.serverOffset();
-  }
-
-  setMode(mode: RoomMode): void {
-    if (mode === this.mode() || this.checkPhase() === "checking") return;
-    this.send({ type: "mode", mode, round: this.checkRound() });
-  }
-
-  updateItemUrl(url: string): void {
-    this.doc?.getMap("session").set(ITEM_URL_KEY, url);
-  }
-
-  /** Starts (or restarts) the check for the current item. */
-  startCheck(): void {
-    this.sendCheck("start");
-  }
-
-  /** Abandons the running check without recording it. */
-  cancelCheck(): void {
-    this.sendCheck("cancel");
-  }
-
-  /** Records an unresolved (paused) item as not confident and moves on. */
-  skipItem(): void {
-    if (this.checkPhase() !== "paused" || !this.sendCheck("skip")) return;
-    this.skipNotice.set("Skipped. Recorded as not confident.");
-    if (this.skipNoticeTimer) clearTimeout(this.skipNoticeTimer);
-    this.skipNoticeTimer = setTimeout(() => this.skipNotice.set(null), 4000);
-  }
-
-  /** Clears the confirmed item so the next one can be set up. */
-  nextItem(): void {
-    this.sendCheck("next");
-  }
-
-  setConfident(confident: boolean): void {
-    if (!this.doc || !this.connected() || this.isObserver()) return;
-    if (this.checkPhase() !== "checking") return;
-    const confidenceMap = this.doc.getMap<number>(CONFIDENCE_MAP);
-    if (confident) {
-      confidenceMap.set(this.myPeerId(), this.checkRound());
-    } else {
-      confidenceMap.delete(this.myPeerId());
-    }
-  }
-
-  private sendCheck(action: CheckAction): boolean {
-    return this.send({ type: "check", action, round: this.checkRound() });
   }
 
   /** Sends a request to the server; returns false (and does nothing) while disconnected. */
@@ -773,31 +662,6 @@ export class RoomService {
     }
   }
 
-  /**
-   * Remembers (per tab, across reloads) whether this client first saw the current round
-   * already running, i.e. joined mid-check rather than being there when it started.
-   */
-  private trackMidCheckJoin(initialLoad: boolean): void {
-    if (this.checkPhase() !== "checking") {
-      this.joinedMidCheck.set(false);
-      return;
-    }
-    const key = `pp-check-seen-${this.roomCode}`;
-    const round = this.checkRound();
-    // Memory covers this tab even when storage is unavailable; storage covers reloads
-    let seen = this.midCheckSeen?.round === round ? this.midCheckSeen : readSeenCheck(key);
-    if (seen?.round !== round) {
-      seen = { round, mid: initialLoad };
-      try {
-        sessionStorage.setItem(key, JSON.stringify(seen));
-      } catch {
-        // Storage unavailable: the hint just may reappear after a reload
-      }
-    }
-    this.midCheckSeen = seen;
-    this.joinedMidCheck.set(seen.mid);
-  }
-
   private getOrCreatePeerId(): string {
     const key = "pp-peer-id";
     let id = localStorage.getItem(key);
@@ -806,24 +670,5 @@ export class RoomService {
       localStorage.setItem(key, id);
     }
     return id;
-  }
-}
-
-interface SeenCheck {
-  round: number;
-  mid: boolean;
-}
-
-/** Reads this tab's stored record of a check round; null if missing, corrupt or unreadable. */
-function readSeenCheck(key: string): SeenCheck | null {
-  try {
-    const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    if (typeof raw !== "object" || raw === null) return null;
-    const { round, mid } = raw as Record<string, unknown>;
-    if (typeof round !== "number") return null;
-    // A record without a valid `mid` still means this tab saw the round, so no hint
-    return { round, mid: mid === true };
-  } catch {
-    return null;
   }
 }

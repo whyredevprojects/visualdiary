@@ -2,7 +2,7 @@
 // Angular client (LobbyService) and the RoomLobby Durable Object.
 // Keep this file free of Angular / browser-only imports.
 
-import { isFiniteNumber, isRecord } from "./confidence-protocol";
+import { isFiniteNumber, isRecord } from "./room-protocol";
 
 /** `LobbyState.present` lists at most this many people; `presentCount` counts everyone. */
 export const LOBBY_PRESENT_MAX = 50;

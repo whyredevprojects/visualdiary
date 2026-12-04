@@ -103,7 +103,7 @@ describe("check-plugins.ts", () => {
     expect(ok).toBe(false);
   });
 
-  it.each(["points", "confidence"])("PLUG-07: refuses the built-in id %s", (id) => {
+  it.each(["points"])("PLUG-07: refuses the built-in id %s", (id) => {
     put(`${id}/kind.json`, { ...KIND, id });
     const { ok, out } = run(dir);
     expect(out).toContain(`"${id}" is the id of a built-in voting type`);

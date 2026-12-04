@@ -1,8 +1,8 @@
 // Pure derivations behind RoomService's computed signals (kept free of Angular/Yjs so they
 // can be tested as plain functions).
 import { POINTS } from "../kinds/core";
-import type { CheckOutcome, CheckPhase, HistoryEntry } from "../shared/confidence-protocol";
 import { parseVote, type ResolvedKind, type Settings } from "../shared/kind";
+import type { HistoryEntry } from "../shared/room-protocol";
 
 export interface Player {
   name: string;
@@ -10,11 +10,6 @@ export interface Player {
   observer?: boolean;
   /** True for a player who left the room but whose vote is kept for this round. */
   offline?: boolean;
-}
-
-/** peerIds confident in `round` (values from older rounds are ignored). */
-export function confidentIdsForRound(raw: Record<string, unknown>, round: number): Set<string> {
-  return new Set(Object.keys(raw).filter((id) => raw[id] === round));
 }
 
 /**
@@ -57,32 +52,6 @@ export function pointPlayers(
     }
   }
   return Array.from(seen.values());
-}
-
-/**
- * Confidence check: deduped by peerId (same as the server's count), so two people with the
- * same name both count. In a pause, revealed not-confident players who left stay listed.
- */
-export function confidencePlayers(
-  online: Player[],
-  names: Record<string, string>,
-  phase: CheckPhase,
-  outcome: CheckOutcome | null,
-): Player[] {
-  const byPeer = new Map<string, Player>();
-  for (const p of online) {
-    const existing = byPeer.get(p.peerId);
-    // Several tabs of one browser: observer in any tab wins (matches the server)
-    byPeer.set(p.peerId, existing ? { ...existing, observer: existing.observer || p.observer } : p);
-  }
-  if (phase === "paused" && outcome) {
-    for (const [peerId, name] of Object.entries(outcome.notConfident)) {
-      if (!byPeer.has(peerId)) {
-        byPeer.set(peerId, { name: names[peerId] ?? name, peerId, offline: true });
-      }
-    }
-  }
-  return Array.from(byPeer.values());
 }
 
 /**

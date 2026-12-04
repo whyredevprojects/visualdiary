@@ -63,34 +63,6 @@ describe("hasConsensus", () => {
 });
 
 describe("confetti effects", () => {
-  it("ROOM-EFF-01: fires when a watched check becomes confident", () => {
-    stub.checkPhase.set("checking");
-    create();
-    TestBed.tick();
-    stub.checkPhase.set("confident");
-    TestBed.tick();
-    expect(fire).toHaveBeenCalledTimes(1);
-  });
-
-  it("ROOM-EFF-02: not for a check that was already confident on load", () => {
-    stub.checkPhase.set("confident");
-    create();
-    TestBed.tick();
-    expect(fire).not.toHaveBeenCalled();
-  });
-
-  it("ROOM-EFF-03: only checking → confident fires", () => {
-    create();
-    TestBed.tick();
-    stub.checkPhase.set("confident");
-    TestBed.tick();
-    stub.checkPhase.set("paused");
-    TestBed.tick();
-    stub.checkPhase.set("confident");
-    TestBed.tick();
-    expect(fire).not.toHaveBeenCalled();
-  });
-
   it("ROOM-EFF-04: consensus fires once per reveal", () => {
     stub.phase.set("revealed");
     stub.votes.set({ p1: "5", p2: "8" });
@@ -111,7 +83,7 @@ describe("confetti effects", () => {
     expect(fire).toHaveBeenCalledTimes(2);
   });
 
-  // PIN: unlike the confidence effect, consensus confetti also fires on load/join
+  // PIN: consensus confetti also fires on load/join
   it("ROOM-EFF-05: consensus confetti fires on load", () => {
     stub.phase.set("revealed");
     stub.votes.set({ p1: "5", p2: "5" });

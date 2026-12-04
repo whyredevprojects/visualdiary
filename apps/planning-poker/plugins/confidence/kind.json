@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "confidence",
+  "title": "Confidence check",
+  "prompt": "Confident about {item}?",
+  "settings": [
+    { "key": "item", "label": "Item name", "type": "text" },
+    { "key": "ticket", "label": "Ticket URL", "type": "url", "optional": true }
+  ],
+  "options": [
+    { "value": "no", "label": "Not confident" },
+    { "value": "yes", "label": "Confident", "icon": "✅" }
+  ],
+  "ballot": "radios",
+  "defaultValue": "no",
+  "visibility": "hidden",
+  "results": { "layout": "per-person", "stat": "mode" },
+  "closeWhen": { "all": "yes" },
+  "timer": { "seconds": 60 }
+}

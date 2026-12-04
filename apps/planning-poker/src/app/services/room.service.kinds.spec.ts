@@ -6,7 +6,7 @@ import type * as Y from "yjs";
 import { FakeProvider, fakeProviderFactory } from "../../testing/fake-provider";
 import { GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../testing/kinds";
 import { POINTS } from "../kinds/core";
-import type { HistoryEntry } from "../shared/confidence-protocol";
+import type { HistoryEntry } from "../shared/room-protocol";
 import { RoomService, Y_PROVIDER_FACTORY } from "./room.service";
 
 const T0 = 1_700_000_000_000;
@@ -122,14 +122,6 @@ describe("the room's kind", () => {
     expect(session().has("kind")).toBe(false);
     expect(svc.kind()).toBe(POINTS);
     expect(svc.votes()).toEqual({});
-  });
-
-  it("SVC-KIND-07: picking a kind from a confidence check asks for point-voting mode", () => {
-    p.remote((d) => session(d).set("mode", "confidence"));
-    svc.selectKind(MOOD);
-    expect(requests()).toEqual([{ type: "mode", mode: "points", round: 0 }]);
-    svc.selectKind(MOOD);
-    expect(requests()).toHaveLength(2);
   });
 
   it("SVC-KIND-08: plays the stage the server moved the room on to", () => {

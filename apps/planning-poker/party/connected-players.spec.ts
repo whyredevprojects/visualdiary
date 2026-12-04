@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ConnectionLike, connectedPlayers } from "./connected-players";
+import { type ConnectionLike, connectedPeople, connectedPlayers } from "./connected-players";
 
 const conn = (readyState: number, state: unknown): ConnectionLike => ({ readyState, state });
 const states = (entries: [number, unknown][]) => new Map<number, unknown>(entries);
@@ -127,5 +127,18 @@ describe("connectedPlayers", () => {
       );
       expect(asObject(result)).toEqual({ p1: "Ann" });
     }
+  });
+
+  it("SRV-PLAYERS-14: connectedPeople also says who is observing (in any tab)", () => {
+    const { players, observers } = connectedPeople(
+      [conn(1, { __ypsAwarenessIds: [10, 11, 12] })],
+      states([
+        [10, ann],
+        [11, { ...bob, observer: true }],
+        [12, { ...ann, observer: true }],
+      ]),
+    );
+    expect(asObject(players)).toEqual({});
+    expect([...observers].sort()).toEqual(["p1", "p2"]);
   });
 });

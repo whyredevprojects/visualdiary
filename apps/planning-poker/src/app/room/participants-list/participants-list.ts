@@ -32,20 +32,6 @@ import { RoomService } from "../../services/room.service";
                 <wa-tag variant="neutral" appearance="outlined" size="s">
                   <wa-icon name="eye-slash"></wa-icon> Observer
                 </wa-tag>
-              } @else if (room.mode() === 'confidence') {
-                @switch (checkStatus(player.peerId)) {
-                  @case ('checking') {
-                    <wa-tag variant="neutral" appearance="outlined" size="s"> Checking… </wa-tag>
-                  }
-                  @case ('confident') {
-                    <wa-tag variant="success" appearance="filled" size="s">
-                      <wa-icon name="circle-check"></wa-icon> Confident
-                    </wa-tag>
-                  }
-                  @case ('not-confident') {
-                    <wa-tag variant="warning" appearance="filled" size="s"> Not confident </wa-tag>
-                  }
-                }
               } @else if (statusClass(player.peerId) === 'waiting') {
                 <wa-tag variant="neutral" appearance="outlined" size="s">Waiting…</wa-tag>
               } @else if (statusClass(player.peerId) === 'voted') {
@@ -80,8 +66,10 @@ import { RoomService } from "../../services/room.service";
       margin: 0 0 var(--wa-space-s);
     }
 
+    /* The status wraps under the name when both don't fit (a long answer, a narrow card) */
     .participant {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: var(--wa-space-s);
       padding: var(--wa-space-s) var(--wa-space-m);
@@ -112,7 +100,9 @@ import { RoomService } from "../../services/room.service";
     }
 
     .name {
-      flex: 1;
+      /* Its own width: a status that doesn't fit beside it goes to the next line */
+      flex: 1 1 auto;
+      min-width: 3rem;
       font-weight: 500;
       color: var(--wa-color-neutral-on-default);
       overflow: hidden;
@@ -122,7 +112,8 @@ import { RoomService } from "../../services/room.service";
 
     /* A long answer wraps inside its tag and leaves the name its room */
     .status-badge {
-      max-width: 65%;
+      max-width: 100%;
+      margin-inline-start: auto;
     }
 
     .vote {
@@ -155,30 +146,10 @@ export class ParticipantsListComponent {
   }
 
   /**
-   * Confidence-mode tag. Nothing is shown per person while checking (anonymous), and people
-   * who joined during a pause get no tag.
-   */
-  checkStatus(peerId: string): "checking" | "confident" | "not-confident" | null {
-    const outcome = this.room.checkOutcome();
-    switch (this.room.checkPhase()) {
-      case "checking":
-        return "checking";
-      case "confident":
-      case "paused":
-        if (outcome?.notConfident[peerId]) return "not-confident";
-        if (outcome?.confident.includes(peerId)) return "confident";
-        return null;
-      default:
-        return null;
-    }
-  }
-
-  /**
    * `revealed` shows the player's vote: once the round is revealed or, for a kind with live
    * votes, as soon as it is cast. An anonymous round only ever shows who voted.
    */
   statusClass(peerId: string): string {
-    if (this.room.mode() === "confidence") return "none";
     const voted = this.room.ballots()[peerId] != null;
     if (this.room.phase() === "revealed") {
       return voted && this.room.anonymous() ? "voted" : "revealed";

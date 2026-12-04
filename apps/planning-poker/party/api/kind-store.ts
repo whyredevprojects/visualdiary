@@ -115,8 +115,8 @@ export async function updateKind(
 }
 
 /**
- * How many voting types other than `kind` are on in `team` (SQL expressions), the confidence
- * check aside: the built-in voting types (`?B`, a JSON array of ids) without an `enabled = 0`
+ * How many voting types other than `kind` are on in `team` (SQL expressions): the built-in
+ * voting types (`?B`, a JSON array of ids) without an `enabled = 0`
  * row, plus the saved types with an `enabled = 1` row whose type still exists.
  */
 const othersOn = (team: string, kind: string, builtins: string) => `(
@@ -264,7 +264,7 @@ export interface SetKindRequest {
   now: number;
   /** LIMITS.kindsPerTeam: saved types on at once. */
   limit: number;
-  /** BUILTIN_VOTING_IDS. */
+  /** BUILTIN_IDS. */
   builtins: readonly string[];
 }
 
@@ -274,7 +274,7 @@ export interface SetKindRequest {
  * - a saved type's first turn-on in a team is its creator's (the row records `added_by`); once
  *   added, any owner or admin turns it off and on, and the row stays;
  * - at most `limit` saved types are on;
- * - turning off never leaves the team without a voting type (the confidence check aside).
+ * - turning off never leaves the team without a voting type.
  */
 export async function setTeamKind(
   db: D1Database,

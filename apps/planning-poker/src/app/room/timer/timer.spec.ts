@@ -35,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("fixed countdown (confidence check)", () => {
+describe("fixed countdown (a kind's timer)", () => {
   it("TIMER-01: shows the time to the end", () => {
     const c = create({ endTime: T0 + 60_000 }).componentInstance;
     expect(c.displayTime()).toBe("1:00");
@@ -110,6 +110,16 @@ describe("shared timer", () => {
     expect(c.displayTime()).toBe("0:09");
     expect(c.isWarning()).toBe(true);
     expect(tick).toHaveBeenCalled();
+  });
+
+  it("TIMER-09b: counts down on the server's clock (this client's clock is 2 minutes fast)", () => {
+    stub.serverOffset.set(-120_000);
+    stub.timerState.set("running");
+    // Started on the server's clock with 60 s to go
+    stub.timerEndTime.set(T0 - 120_000 + 60_000);
+    const c = create().componentInstance;
+    expect(c.displayTime()).toBe("1:00");
+    expect(c.isFinished()).toBe(false);
   });
 
   function finish(): TimerComponent {

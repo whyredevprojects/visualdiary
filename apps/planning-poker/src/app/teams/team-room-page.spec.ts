@@ -526,7 +526,7 @@ describe("rendering", () => {
 });
 
 describe("the team's voting types", () => {
-  const LIST = { off: ["confidence"], kinds: [] };
+  const LIST = { off: ["triage"], kinds: [] };
 
   it("ROOMPAGE-KINDS-01: loaded on open and when a session goes live; a failure keeps the list", async () => {
     api.teamKinds.mockResolvedValue(LIST);

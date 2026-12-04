@@ -46,8 +46,8 @@ function readManifest(path: string, name: string, found = problems): KindDef | n
   return checked.problems ? null : checked.kind;
 }
 
-// The built-in kinds are manifests too. A plugin can't take their ids, or the other mode's.
-const reserved = ["confidence"];
+// The built-in kinds are manifests too. A plugin can't take their ids.
+const reserved: string[] = [];
 for (const file of readdirSync(coreDir).sort()) {
   const kind = readManifest(join(coreDir, file), `src/app/kinds/core/${file}`);
   if (kind) reserved.push(kind.id);

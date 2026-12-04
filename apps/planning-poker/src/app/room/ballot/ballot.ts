@@ -13,7 +13,7 @@ import { optionText, promptOf } from "../../shared/kind";
   selector: "app-ballot",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
-    @if (room.missingSettings().length > 0) {
+    @if (room.missingSettings().length > 0 && room.phase() === 'voting') {
       <p class="hint" data-testid="ballot-waiting">
         Voting starts once this is filled in: {{ room.missingSettings().join(', ') }}
       </p>
@@ -22,14 +22,14 @@ import { optionText, promptOf } from "../../shared/kind";
         @if (prompt()) {
           <p class="prompt">{{ prompt() }}</p>
         }
-        <div class="card-grid" [class.disabled]="room.phase() === 'revealed'">
+        <div class="card-grid" [class.disabled]="closed()">
           @for (option of room.options(); track option.value) {
             <wa-button
               class="poker-card"
               appearance="outlined"
               [attr.variant]="selected() === option.value ? 'brand' : 'neutral'"
               [attr.data-selected]="selected() === option.value ? '' : null"
-              [attr.disabled]="room.phase() === 'revealed' ? '' : null"
+              [attr.disabled]="closed() ? '' : null"
               (click)="choose(option.value)"
               >{{ text(option) }}</wa-button
             >
@@ -40,13 +40,16 @@ import { optionText, promptOf } from "../../shared/kind";
           orientation="vertical"
           [attr.label]="prompt() || null"
           [value]="selected()"
-          [attr.disabled]="room.phase() === 'revealed' ? '' : null"
+          [attr.disabled]="closed() ? '' : null"
           (change)="room.vote($any($event.target).value)"
         >
           @for (option of room.options(); track option.value) {
             <wa-radio [value]="option.value">{{ text(option) }}</wa-radio>
           }
         </wa-radio-group>
+      }
+      @if (room.ballotLocked()) {
+        <p class="hint" data-testid="ballot-locked">Voting opens when the timer starts.</p>
       }
       @if (defaultText(); as fallback) {
         <p class="hint">No answer counts as “{{ fallback }}”.</p>
@@ -58,6 +61,17 @@ import { optionText, promptOf } from "../../shared/kind";
     .prompt {
       margin: 0 0 var(--wa-space-s);
       font-weight: 600;
+    }
+
+    /* A long word (a pasted URL) wraps instead of widening the page */
+    .prompt,
+    wa-radio-group,
+    wa-radio,
+    wa-radio-group::part(label),
+    wa-radio::part(label) {
+      overflow-wrap: anywhere;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .hint {
@@ -100,6 +114,8 @@ export class BallotComponent {
   readonly text = optionText;
 
   readonly prompt = computed(() => promptOf(this.room.kind(), this.room.settings()));
+  /** Nobody can vote: the round is revealed, or its countdown hasn't started. */
+  readonly closed = computed(() => this.room.phase() === "revealed" || this.room.ballotLocked());
   readonly selected = computed(() => this.room.ballots()[this.room.myPeerId()] ?? null);
   /** The option counted for those who don't choose, as text. */
   readonly defaultText = computed(() => {
@@ -108,6 +124,7 @@ export class BallotComponent {
   });
 
   choose(value: string): void {
+    if (this.closed()) return;
     if (this.selected() !== value) this.room.vote(value);
     else if (this.room.kind().reclickClears) this.room.clearVote();
   }

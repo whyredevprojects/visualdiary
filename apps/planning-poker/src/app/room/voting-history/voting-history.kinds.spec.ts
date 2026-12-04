@@ -1,8 +1,10 @@
-// History entries of kinds other than point voting (voting-history.spec.ts pins the rest).
+// History entries as each kind recorded them (voting-history.spec.ts pins the rest).
 import { TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createRoomServiceStub, type RoomServiceStub } from "../../../testing/room-service-stub";
+import { POINTS } from "../../kinds/core";
 import { type HistoryEntry, RoomService } from "../../services/room.service";
+import { roundEntry } from "../../shared/kind-room";
 import { VotingHistoryComponent } from "./voting-history";
 
 const T0 = 1_700_000_000_000;
@@ -24,18 +26,23 @@ const SECRET_ROUND: HistoryEntry = {
   players: {},
   anonymous: true,
 };
-const POINTS_ROUND: HistoryEntry = {
-  story: "Old",
-  timestamp: T0 + 2,
-  votes: { p1: "3", p2: "5" },
-  players: { p1: "Ann", p2: "Bob" },
-};
+// Point voting records its rounds like every kind
+const POINTS_ROUND = roundEntry(
+  POINTS,
+  {},
+  { p1: "3", p2: "5" },
+  { p1: "Ann", p2: "Bob" },
+  "Old",
+  T0 + 2,
+);
 
 let stub: RoomServiceStub;
 
 beforeEach(() => {
   stub = createRoomServiceStub();
-  stub.resolvedHistory.set([MOOD_ROUND, SECRET_ROUND, POINTS_ROUND]);
+  stub.resolvedHistory.set(
+    [MOOD_ROUND, SECRET_ROUND, POINTS_ROUND].map((entry, i) => ({ ...entry, key: `k${i}` })),
+  );
   TestBed.configureTestingModule({ providers: [{ provide: RoomService, useValue: stub }] });
 });
 
@@ -43,7 +50,7 @@ describe("VotingHistoryComponent with kinds", () => {
   it("VH-K-01: a vote reads as the round showed it", () => {
     const c = TestBed.runInInjectionContext(() => new VotingHistoryComponent());
     expect(c.voteText(MOOD_ROUND, "up")).toBe("🟢 Up");
-    // An option the entry doesn't know, or a point-voting round: the stored text
+    // An option the entry doesn't know: the stored text
     expect(c.voteText(MOOD_ROUND, "sideways")).toBe("sideways");
     expect(c.voteText(POINTS_ROUND, "5")).toBe("5");
   });

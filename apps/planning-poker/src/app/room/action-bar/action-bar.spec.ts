@@ -40,32 +40,12 @@ describe("ActionBarComponent", () => {
   });
 
   // PIN: an empty-string vote counts as voted (`!= null`)
-  it("AB-04: an empty vote counts", () => {
+  it("AB-04: a vote that isn't a card isn't counted", () => {
     stub.uniquePlayers.set([ann]);
     stub.votes.set({ p1: "" });
-    expect(create().allVoted()).toBe(true);
-  });
-
-  it("AB-05: reconnecting", () => {
-    stub.connected.set(false);
-    for (const phase of ["setup", "checking", "confident", "paused"] as const) {
-      stub.checkPhase.set(phase);
-      expect(create().checkStatus()).toBe("Reconnecting…");
-    }
-  });
-
-  it("AB-06: a status per check phase", () => {
-    const status = () => create().checkStatus();
-    stub.storyName.set("  ");
-    expect(status()).toBe("Name the item to start.");
-    stub.storyName.set("X");
-    expect(status()).toBe("Ready to check.");
-    stub.checkPhase.set("checking");
-    expect(status()).toBe("Check in progress…");
-    stub.checkPhase.set("confident");
-    expect(status()).toBe("Item confirmed.");
-    stub.checkPhase.set("paused");
-    expect(status()).toBe("Restart when the discussion is done, or skip the item.");
+    expect(create().allVoted()).toBe(false);
+    stub.votes.set({ p1: "4" });
+    expect(create().allVoted()).toBe(false);
   });
 
   it.each([
@@ -93,16 +73,16 @@ describe("ActionBarComponent", () => {
       });
     });
 
-    it("AB-08: reveals and copies the average", () => {
+    it("AB-08: reveals and copies the average", async () => {
       stub.votes.set({ a: "3", b: "5" });
-      create().revealAndCopy();
+      await create().revealAndCopy();
       expect(stub.revealVotes).toHaveBeenCalled();
       expect(writeText).toHaveBeenCalledWith("4");
     });
 
-    it("AB-09: nothing to copy without numeric votes", () => {
+    it("AB-09: nothing to copy without numeric votes", async () => {
       stub.votes.set({ a: "?" });
-      create().revealAndCopy();
+      await create().revealAndCopy();
       expect(stub.revealVotes).toHaveBeenCalled();
       expect(writeText).not.toHaveBeenCalled();
     });
@@ -112,10 +92,16 @@ describe("ActionBarComponent", () => {
       writeText.mockRejectedValue(err);
       const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
       stub.votes.set({ a: "3" });
-      create().revealAndCopy();
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(log).toHaveBeenCalledWith("Failed to copy final points", err);
+      await create().revealAndCopy();
+      expect(log).toHaveBeenCalledWith("Failed to copy the result", err);
+    });
+
+    it("AB-11: nothing is copied when the server didn't reveal the round", async () => {
+      // Someone pressed Reset first, the connection dropped, or the round had moved on
+      stub.revealVotes.mockResolvedValue(false);
+      stub.votes.set({ a: "3", b: "5" });
+      await create().revealAndCopy();
+      expect(writeText).not.toHaveBeenCalled();
     });
   });
 });

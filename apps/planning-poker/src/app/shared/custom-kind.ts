@@ -19,7 +19,7 @@ import { roomKind } from "./kind-room";
 import { LIMITS } from "./team-api";
 
 /** The ids of the built-in kinds: no saved type may take them. */
-export const RESERVED_KIND_IDS: readonly string[] = ["points", "confidence"];
+export const RESERVED_KIND_IDS: readonly string[] = ["points"];
 
 /** One of a person's saved voting types, as the check needs it. */
 export interface SavedKind {

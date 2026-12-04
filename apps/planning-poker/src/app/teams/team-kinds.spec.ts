@@ -33,7 +33,7 @@ const custom = (n: number, title: string, over: Partial<TeamKindSummaryDto> = {}
 });
 const KINDS = [
   builtIn("points", "Point voting"),
-  builtIn("confidence", "Confidence check", false),
+  builtIn("poll", "Poll", false),
   custom(1, "Triage refinement"),
   custom(2, "Later", { enabled: false }),
 ];

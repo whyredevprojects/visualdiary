@@ -1,8 +1,9 @@
 // The action bar for kinds other than point voting (action-bar.spec.ts pins that one).
 import { TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GATE, MOOD, SIZE } from "../../../testing/kinds";
+import { GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../../testing/kinds";
 import { createRoomServiceStub, type RoomServiceStub } from "../../../testing/room-service-stub";
+import { POINTS } from "../../kinds/core";
 import { RoomService } from "../../services/room.service";
 import { ActionBarComponent } from "./action-bar";
 
@@ -44,18 +45,34 @@ describe("ActionBarComponent with a kind", () => {
     expect(c.averageValue()).toBe("2.5");
   });
 
-  it("AB-K-04: copies the average as it is after the reveal", () => {
+  it("AB-K-04: copies the average as the server froze it", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     stub.kind.set(SIZE);
     stub.votes.set({ p1: "s" });
-    // The reveal counts the kind's default for Bob; here it adds a vote
-    stub.revealVotes.mockImplementation(() => stub.votes.set({ p1: "s", p2: "l" }));
-    create().revealAndCopy();
+    // The server counts the kind's default for Bob; here it adds a vote
+    stub.revealVotes.mockImplementation(async () => {
+      stub.votes.set({ p1: "s", p2: "l" });
+      return true;
+    });
+    await create().revealAndCopy();
     expect(writeText).toHaveBeenCalledWith("2.5");
   });
 
-  it("AB-K-05: revealing a round the server closes needs the server", () => {
+  it("AB-K-06: Reveal is disabled until the round's form is filled in", () => {
+    stub.kind.set(POLL);
+    const fixture = TestBed.createComponent(ActionBarComponent);
+    fixture.detectChanges();
+    const reveal = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll("wa-button"),
+    ).find((b) => b.textContent?.includes("Reveal Votes"));
+    expect(reveal?.hasAttribute("disabled")).toBe(true);
+    stub.settings.set(POLL_SETTINGS);
+    fixture.detectChanges();
+    expect(reveal?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("AB-K-05: revealing needs the server, for every kind", () => {
     stub.kind.set(GATE);
     const fixture = TestBed.createComponent(ActionBarComponent);
     fixture.detectChanges();
@@ -66,8 +83,13 @@ describe("ActionBarComponent with a kind", () => {
     stub.connected.set(false);
     fixture.detectChanges();
     expect(reveal?.hasAttribute("disabled")).toBe(true);
-    // Any other kind is revealed by this client, connected or not
-    stub.kind.set(MOOD);
+    // Every round is closed by the server: point voting too
+    for (const kind of [MOOD, POINTS]) {
+      stub.kind.set(kind);
+      fixture.detectChanges();
+      expect(reveal?.hasAttribute("disabled")).toBe(true);
+    }
+    stub.connected.set(true);
     fixture.detectChanges();
     expect(reveal?.hasAttribute("disabled")).toBe(false);
   });

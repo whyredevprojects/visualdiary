@@ -163,10 +163,7 @@ export const KIND_ERROR_CODES = {
   kindInUse: "kind_in_use",
   /** 403 on creating a voting type without being owner or admin of any team. */
   notEligible: "not_eligible",
-  /**
-   * 409 on turning off (or deleting) the last voting type on in a team. The confidence check
-   * doesn't count: a team keeps at least one voting type on.
-   */
+  /** 409 on turning off (or deleting) the last voting type on in a team. */
   lastKind: "last_kind",
 } as const;
 
@@ -462,7 +459,7 @@ export interface TeamKindDto {
 
 /** GET /api/teams/:teamId/kinds: what the team's room picker offers. */
 export interface TeamKindsDto {
-  /** The built-in ids the team turned off (core, `confidence`, plugin kinds). */
+  /** The built-in ids the team turned off (core and plugin kinds). */
   off: string[];
   /** The saved types on, usable ones only, by title. */
   kinds: TeamKindDto[];
@@ -476,7 +473,7 @@ export interface AvailableKindsDto {
 
 /** In `TeamDetailDto.kinds`, for the team page's Voting types. */
 export interface TeamKindSummaryDto {
-  /** A built-in id (`points`, `confidence`, a plugin's) or a saved type's `custom-…`. */
+  /** A built-in id (`points`, a plugin's) or a saved type's `custom-…`. */
   id: string;
   title: string;
   /** Core or from the repository's plugins/: on unless turned off. Else a saved type. */

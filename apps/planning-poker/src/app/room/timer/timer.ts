@@ -159,8 +159,8 @@ import { RoomService } from "../../services/room.service";
 export class TimerComponent implements OnInit {
   readonly isObserver = input(false);
   /**
-   * Fixed countdown mode (confidence check): counts down to this local-clock timestamp, with
-   * no controls. When unset, the timer shows the room's shared point-voting timer.
+   * Fixed countdown mode (a kind's `timer`): counts down to this local-clock timestamp, with
+   * no controls. When unset, the timer shows the room's free timer.
    */
   readonly endTime = input<number | null>(null);
   /** With `endTime`: freeze the display at the time remaining at this moment. */
@@ -207,7 +207,8 @@ export class TimerComponent implements OnInit {
     const endTime = this.room.timerEndTime();
 
     if (state === "running" && endTime) {
-      const remaining = Math.max(0, (endTime - Date.now()) / 1000);
+      // The end is on the server's clock (see RoomService.startTimer)
+      const remaining = Math.max(0, (endTime - this.room.serverNow()) / 1000);
       this.formatTime(remaining);
       // Derived each tick, so a restart or extension by another client clears it
       this.isFinished.set(remaining <= 0);

@@ -23,12 +23,12 @@ import {
   summarize,
 } from "../shared/kind";
 import { DISABLED_KINDS, roomKind, roundEntry } from "../shared/kind-room";
-import { POINTS } from "./core";
+import { DEFAULT_KIND, POINTS } from "./core";
 import points from "./core/points.json";
 import { PLUGIN_KINDS } from "./plugins.generated";
 import { loadPluginKinds } from "./registry";
 
-const RESERVED = ["points", "confidence"];
+const RESERVED = ["points"];
 const GARBAGE: unknown[] = [
   undefined,
   null,
@@ -75,6 +75,39 @@ describe("the registry", () => {
     expect(checkManifest(points).problems).toBeNull();
     expect(POINTS.id).toBe("points");
     expect(roomKind(POINTS)).toEqual(POINTS);
+  });
+
+  it("CONTRACT-01b: point voting keeps the hand-coded deck it replaced", () => {
+    const deck = Array.isArray(POINTS.options) ? POINTS.options : [];
+    expect(deck.map((o) => o.value)).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+      "5",
+      "8",
+      "13",
+      "21",
+      "34",
+      "55",
+      "89",
+      "?",
+    ]);
+    for (const option of deck) {
+      expect(option.label, option.value).toBe(option.value);
+      expect(option.weight, option.value).toBe(
+        option.value === "?" ? undefined : Number(option.value),
+      );
+    }
+  });
+
+  it("CONTRACT-01c: the default kind only closes on Reveal", () => {
+    // party/server.ts plays a room with no stored kind as this: nothing to close on its own,
+    // time or move on
+    expect(DEFAULT_KIND).toBe(POINTS);
+    expect(DEFAULT_KIND.closeWhen).toBeUndefined();
+    expect(DEFAULT_KIND.timer).toBeUndefined();
+    expect(DEFAULT_KIND.next ?? []).toEqual([]);
   });
 
   it("CONTRACT-02: every plugin manifest is valid and resolves", () => {

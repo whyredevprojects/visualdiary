@@ -194,7 +194,7 @@ Later: browser notification or sound when a session starts in a background tab.
 ┌──────────────────────────────────────────────────────────────────┐
 │  (RoomViewComponent, unchanged)                                  │
 │  heading = "Checkout"   sessionLabel = "Sprint 42 refinement"    │
-│  mode switch · story · cards · participants · history            │
+│  kind picker · story · cards · participants · history            │
 └──────────────────────────────────────────────────────────────────┘
 ```
 

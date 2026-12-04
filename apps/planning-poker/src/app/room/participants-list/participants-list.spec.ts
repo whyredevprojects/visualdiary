@@ -54,12 +54,6 @@ describe("ParticipantsListComponent", () => {
     expect(create().statusText("p1")).toBe("–");
   });
 
-  it("PL-05: no vote status in confidence mode", () => {
-    stub.mode.set("confidence");
-    stub.votes.set({ p1: "5" });
-    expect(status("p1")[0]).toBe("none");
-  });
-
   it("PL-06: renders the vote's text once revealed", () => {
     stub.kind.set(MOOD);
     stub.votes.set({ p1: "down" });

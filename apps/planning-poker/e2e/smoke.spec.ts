@@ -40,7 +40,7 @@ async function openRoom(page: Page): Promise<void> {
 /** The parts of the room no kind may displace. */
 async function expectRoomIntact(page: Page): Promise<void> {
   await expect(page.locator("app-session-header")).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Room mode" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Voting type" })).toBeVisible();
   await expect(page.locator('wa-input[placeholder="Story name (optional)"]')).toBeVisible();
   await expect(page.getByRole("heading", { name: "Participants" })).toBeVisible();
   await expect(page.locator("app-participants-list .participant")).toHaveCount(1);
@@ -73,14 +73,16 @@ test("point voting: a round from vote to new round", async ({ page }) => {
   await openRoom(page);
   await expectRoomIntact(page);
   await expect(ballotOptions(page, { ballot: "cards" })).toHaveCount(12);
-  // Every plugin kind is on offer next to the two modes, with no toggle to show them
-  await expect(page.getByRole("radio")).toHaveCount(2 + kinds.length);
+  // Every plugin kind is on offer next to point voting, with no toggle to show them
+  await expect(page.getByRole("radio")).toHaveCount(1 + kinds.length);
 
   await page.locator("app-ballot").getByRole("button", { name: "5", exact: true }).click();
   await expect(page.getByText("All votes in!")).toBeVisible();
   await page.getByRole("button", { name: "Reveal Votes" }).click();
   await expect(page.locator("app-action-bar")).toContainText("Avg: 5");
   await expect(page.locator("app-voting-history")).toContainText("Avg: 5");
+  // Recorded like every kind's round
+  await expect(page.locator("app-voting-history")).toContainText("Point voting");
   await expectRoomIntact(page);
 
   await page.getByRole("button", { name: "New Round" }).click();
@@ -99,7 +101,15 @@ for (const kind of kinds) {
     const options = ballotOptions(page, kind);
     await expect(options).not.toHaveCount(0);
     if (Array.isArray(kind.options)) await expect(options).toHaveCount(kind.options.length);
-    await options.first().click();
+    // A kind with a countdown: the ballot opens once someone starts it
+    if (kind.timer) await page.getByTestId("start-kind-timer").click();
+    // `closeWhen: { all }` closes once everyone chose that one option
+    const close = kind.closeWhen;
+    const closing =
+      typeof close === "object" && Array.isArray(kind.options)
+        ? kind.options.findIndex((o) => o.value === close.all)
+        : 0;
+    await options.nth(closing).click();
 
     if (kind.closeWhen) {
       // Everyone (one person) has answered: the server closes the round by itself

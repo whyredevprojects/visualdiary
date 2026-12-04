@@ -87,4 +87,14 @@ describe("KindSettingsComponent", () => {
     expect(inputs().every((i) => i.hasAttribute("disabled"))).toBe(true);
     expect(checkbox()?.hasAttribute("disabled")).toBe(true);
   });
+
+  it("SET-07: fixed while a kind's countdown runs", () => {
+    stub.kind.set({ ...POLL, timer: { seconds: 60 } });
+    fixture.detectChanges();
+    expect(inputs().some((i) => i.hasAttribute("disabled"))).toBe(false);
+    stub.timerState.set("running");
+    stub.timerEndTime.set(Date.now() + 60_000);
+    fixture.detectChanges();
+    expect(inputs().every((i) => i.hasAttribute("disabled"))).toBe(true);
+  });
 });

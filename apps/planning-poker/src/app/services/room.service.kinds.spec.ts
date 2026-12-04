@@ -1,12 +1,12 @@
 // RoomService and voting kinds (shared/kind.ts): what a room stores, and what a client derives
-// from it. The points-only behaviour is pinned by room.service.spec.ts.
+// from it. Point voting is the default kind and plays by the same rules.
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { FakeProvider, fakeProviderFactory } from "../../testing/fake-provider";
-import { GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../testing/kinds";
-import { POINTS } from "../kinds/core";
-import type { HistoryEntry } from "../shared/confidence-protocol";
+import { CHECK, CHECK_SETTINGS, GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../testing/kinds";
+import { DEFAULT_KIND, POINTS } from "../kinds/core";
+import type { HistoryEntry } from "../shared/room-protocol";
 import { RoomService, Y_PROVIDER_FACTORY } from "./room.service";
 
 const T0 = 1_700_000_000_000;
@@ -45,9 +45,11 @@ afterEach(() => {
 });
 
 describe("the room's kind", () => {
-  it("SVC-KIND-01: a room that stores none plays point voting", () => {
+  it("SVC-KIND-01: a room that stores none plays the default kind, point voting", () => {
+    expect(DEFAULT_KIND).toBe(POINTS);
     expect(svc.kind()).toBe(POINTS);
     expect(svc.pickedKind()).toBe(POINTS);
+    expect(svc.usingDefaultKind()).toBe(true);
     expect(svc.options().map((o) => o.value)).toEqual([
       "0",
       "1",
@@ -67,10 +69,16 @@ describe("the room's kind", () => {
   it.each([
     ["garbage", { schema: 1, id: "x" }],
     ["text", "size"],
-    ["a kind calling itself point voting", { ...SIZE, id: "points" }],
-  ])("SVC-KIND-02: %s in the doc reads as point voting", (_, stored) => {
+  ])("SVC-KIND-02: %s in the doc reads as the default kind", (_, stored) => {
     p.remote((d) => session(d).set("kind", stored));
     expect(svc.kind()).toBe(POINTS);
+    expect(svc.usingDefaultKind()).toBe(true);
+  });
+
+  it("SVC-KIND-02b: a stored kind with point voting's id is played as stored", () => {
+    p.remote((d) => session(d).set("kind", { ...SIZE, id: "points" }));
+    expect(svc.kind()).toEqual({ ...SIZE, id: "points" });
+    expect(svc.usingDefaultKind()).toBe(false);
   });
 
   it("SVC-KIND-03: plays the kind another client picked", () => {
@@ -90,7 +98,7 @@ describe("the room's kind", () => {
 
   it("SVC-KIND-04: selectKind stores the kind and starts a fresh round", () => {
     p.remote((d) => {
-      session(d).set("phase", "revealed");
+      session(d).set("result", { round: "", votes: {} });
       session(d).set("settings", { x: 1 });
       session(d).set("stage", SIZE);
       votes(d).set("p2", "5");
@@ -115,21 +123,14 @@ describe("the room's kind", () => {
     expect(svc.votes()).toEqual({ me: "up" });
   });
 
-  it("SVC-KIND-06: back to point voting removes the kind from the doc", () => {
+  it("SVC-KIND-06: picking point voting stores it like any kind", () => {
     svc.selectKind(MOOD);
     svc.vote("up");
     svc.selectKind(POINTS);
-    expect(session().has("kind")).toBe(false);
-    expect(svc.kind()).toBe(POINTS);
+    expect(session().get("kind")).toEqual(POINTS);
+    expect(svc.kind()).toEqual(POINTS);
     expect(svc.votes()).toEqual({});
-  });
-
-  it("SVC-KIND-07: picking a kind from a confidence check asks for point-voting mode", () => {
-    p.remote((d) => session(d).set("mode", "confidence"));
-    svc.selectKind(MOOD);
-    expect(requests()).toEqual([{ type: "mode", mode: "points", round: 0 }]);
-    svc.selectKind(MOOD);
-    expect(requests()).toHaveLength(2);
+    expect(svc.usingDefaultKind()).toBe(false);
   });
 
   it("SVC-KIND-08: plays the stage the server moved the room on to", () => {
@@ -216,83 +217,112 @@ describe("ballots and results", () => {
     expect(svc.ballots()).toEqual({});
   });
 
-  it("SVC-KIND-16: point voting counts whatever is stored, as it always has", () => {
-    p.remote((d) => votes(d).set("p9", "4"));
-    expect(svc.ballots()).toEqual({ p9: "4" });
-    // ...but only cards of the deck make the average
+  it("SVC-KIND-16: point voting counts only its cards", () => {
+    p.remote((d) => {
+      votes(d).set("p9", "4");
+      votes(d).set("p8", "");
+    });
+    expect(svc.ballots()).toEqual({});
     expect(svc.summary().line).toBe("No numeric votes");
   });
 });
 
+// The server closes and records every round (party/kinds.spec.ts): a client only asks
 describe("revealVotes", () => {
-  it("SVC-KIND-17: records the round as its kind sums it up", () => {
-    svc.selectKind(MOOD);
-    svc.updateStoryName("Sprint 12");
-    svc.vote("up");
-    p.remote((d) => {
-      votes(d).set("p9", "up");
-      d.getMap("names").set("p9", "Cy");
-    });
-    svc.revealVotes();
-    expect(history()).toEqual([
-      {
-        story: "Sprint 12",
-        timestamp: T0,
-        votes: { me: "up", p9: "up" },
-        players: { me: "Ann", p9: "Cy" },
-        kindId: "mood",
-        kindTitle: "Mood",
-        outcome: "🟢 Up",
-        line: "🟢 Up (2 of 2)",
-        labels: { up: "🟢 Up", down: "🔴 Down" },
-      },
-    ]);
-    expect(svc.phase()).toBe("revealed");
-  });
-
-  it("SVC-KIND-18: everyone present who hasn't chosen gets the kind's default", () => {
-    svc.selectKind(SIZE);
-    p.addRemote({ name: "Bob", peerId: "p2" });
-    p.addRemote({ name: "Cy", peerId: "p3", observer: true });
-    p.remote((d) => votes(d).set("p2", "l"));
-    svc.revealVotes();
-    expect(svc.votes()).toEqual({ me: "unsure", p2: "l" });
-    expect(history()[0].votes).toEqual({ me: "unsure", p2: "l" });
-    expect(history()[0].line).toBe("Avg: 4");
-  });
-
-  it("SVC-KIND-19: an anonymous round is recorded without names", () => {
-    svc.selectKind(POLL);
-    svc.setSetting("question", "Lunch?");
-    svc.setSetting("choices", ["Pizza", "Sushi"]);
-    svc.setSetting("secret", true);
-    svc.vote("Sushi");
-    svc.revealVotes();
-    expect(history()[0]).toMatchObject({
-      story: "Lunch?",
-      votes: { a1: "Sushi" },
-      players: {},
-      anonymous: true,
-      line: "Sushi (1 of 1)",
-    });
-  });
-
-  it("SVC-KIND-20: a round the server closes is only asked for", () => {
-    svc.selectKind(GATE);
-    svc.vote("yes");
-    svc.revealVotes();
-    expect(requests()).toEqual([{ type: "close", kind: "gate" }]);
+  it.each([
+    ["point voting", POINTS, "5"],
+    ["a kind a person reveals", MOOD, "up"],
+    ["a kind the server also closes on its own", GATE, "yes"],
+  ])("SVC-KIND-20: %s is only asked for, for this kind and round", (_, kind, value) => {
+    svc.selectKind(kind);
+    svc.vote(value);
+    void svc.revealVotes();
+    expect(requests()).toEqual([{ type: "close", kind: kind.id, round: svc.roundId() }]);
     expect(history()).toEqual([]);
     expect(svc.phase()).toBe("voting");
   });
 
-  it("SVC-KIND-21: a kind that isn't recorded leaves no history", () => {
-    const unrecorded = { ...MOOD, record: false as const };
-    svc.selectKind(unrecorded);
-    svc.vote("up");
-    svc.revealVotes();
-    expect(history()).toEqual([]);
+  it("SVC-KIND-21: the result shows the server's frozen ballots, the kind's default included", () => {
+    svc.selectKind(SIZE);
+    p.remote((d) => votes(d).set("p2", "l"));
+    const round = svc.roundId();
+    p.remote((d) => session(d).set("result", { round, votes: { me: "unsure", p2: "l" } }));
     expect(svc.phase()).toBe("revealed");
+    expect(svc.ballots()).toEqual({ me: "unsure", p2: "l" });
+    expect(svc.summary().line).toBe("Avg: 4");
+  });
+});
+
+describe("revealVotes and stages", () => {
+  const close = (votes: Record<string, string> = {}) =>
+    p.remote((d) => session(d).set("result", { round: svc.roundId(), votes }));
+
+  it("SVC-KIND-22: on a stage, Reveal asks to close the stage being played", () => {
+    p.remote((d) => {
+      session(d).set("kind", GATE);
+      session(d).set("stage", SIZE);
+      session(d).set("round", "r2");
+    });
+    void svc.revealVotes();
+    expect(requests()).toEqual([{ type: "close", kind: "size", round: "r2" }]);
+  });
+
+  it("SVC-KIND-23: a round that is already revealed isn't asked for again", async () => {
+    svc.selectKind(MOOD);
+    close({ p2: "up" });
+    await expect(svc.revealVotes()).resolves.toBe(false);
+    expect(requests()).toEqual([]);
+  });
+
+  it.each([
+    ["this client picks another kind", () => svc.selectKind(MOOD)],
+    [
+      "the server moves the room on to a stage",
+      () =>
+        p.remote((d) => {
+          session(d).set("stage", SIZE);
+          session(d).set("round", "stage-round");
+        }),
+    ],
+  ])("SVC-KIND-24: a pending Reveal settles as not revealed when %s", async (_, act) => {
+    svc.selectKind(GATE);
+    const revealed = svc.revealVotes();
+    act();
+    await expect(revealed).resolves.toBe(false);
+    // A result for the old round that arrives late doesn't reveal the new one
+    p.remote((d) => session(d).set("result", { round: "old", votes: {} }));
+    expect(svc.phase()).toBe("voting");
+  });
+
+  it("SVC-KIND-25: a request that can't be sent settles as not revealed", async () => {
+    p.sendMessage.mockImplementation(() => {
+      throw new Error("socket closed");
+    });
+    await expect(svc.revealVotes()).resolves.toBe(false);
+  });
+
+  it("SVC-KIND-26: a countdown kind, once revealed: not locked, yet nobody votes into it", () => {
+    p.remote((d) => {
+      session(d).set("kind", CHECK);
+      session(d).set("settings", CHECK_SETTINGS);
+    });
+    expect(svc.ballotLocked()).toBe(true);
+    close({ p2: "no" });
+    expect(svc.ballotLocked()).toBe(false);
+    svc.vote("yes");
+    expect(votes().size).toBe(0);
+    expect(svc.ballots()).toEqual({ p2: "no" });
+    expect(svc.summary().line).toBe("Not confident (1 of 1)");
+  });
+
+  it("SVC-KIND-27: picking a kind starts a new round: the old result no longer shows", () => {
+    svc.selectKind(MOOD);
+    close({ me: "up" });
+    expect(svc.phase()).toBe("revealed");
+    svc.selectKind(SIZE);
+    expect(svc.phase()).toBe("voting");
+    expect(svc.ballots()).toEqual({});
+    expect(svc.revealedLive()).not.toBe(svc.roundId());
   });
 });
 

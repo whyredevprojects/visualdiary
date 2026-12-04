@@ -106,7 +106,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   the team and makes someone else owner; the old owner then becomes an admin
 - **Voting types ("kinds")**: a kind is one JSON manifest (`shared/kind.ts`, schema 1:
   `checkManifest`, `resolveKind`, `parseKind`, `checkKindSet`). Three sources: core
-  (`kinds/core.ts`: Point voting; the confidence check is a room mode), the repository's
+  (`kinds/core.ts`: Point voting, the default kind `DEFAULT_KIND`), the repository's
   `plugins/<id>/kind.json` (collected into `kinds/plugins.generated.ts` by
   `scripts/check-plugins.ts`, loaded by `kinds/registry.ts` as a small lazy chunk when a room
   opens, never in `main`), and voting types people save in the app
@@ -114,18 +114,19 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   editor and by the Worker on every save and read). `kinds/builtin.ts` lists the built-in ones.
   A room copies the resolved kind into its Yjs doc when it picks it, so a running round never
   changes. A merged plugin kind is live in every room at once; the kill switch is
-  `DISABLED_KINDS` in `shared/kind-room.ts`.
+  `DISABLED_KINDS` in `shared/kind-room.ts`. There is one voting path: point voting plays its
+  manifest through the same runtime as every other kind, with no special cases.
   Spec: `docs/planning-poker/custom-kinds-ux.md` (repo root); plugin rules: `plugins/README.md`
   and `kind-skill/SKILL.md` (also copied into the build as `/kind-skill/SKILL.md`)
 - **What a room offers**: each team stores overrides in `team_kind_settings`: built-in types
-  (core, confidence, plugins) are on unless turned off; saved types are off until turned on. A
+  (core, plugins) are on unless turned off; saved types are off until turned on. A
   saved type's first turn-on in a team is by its creator, as owner or admin there; after that any
   owner or admin toggles it (the row and its `added_by` stay when it is off). Caps: 20 saved
-  types per person, 12 saved types on per team; at least one voting type stays on (the
-  confidence check doesn't count; 409 `last_kind`, guarded in SQL). A creator who leaves keeps
+  types per person, 12 saved types on per team; at least one voting type stays on (409
+  `last_kind`, guarded in SQL). A creator who leaves keeps
   their types on and can still edit them; a deleted account's types stay on, frozen. Team rooms
-  offer exactly what is on. Quick rooms offer every built-in type (core, confidence and every
-  plugin kind, shown like the core ones) and, for a signed-in person, their own saved types and
+  offer exactly what is on. Quick rooms offer every built-in type (core and every plugin
+  kind, shown like the core one) and, for a signed-in person, their own saved types and
   those on in their teams (`room/quick-kinds.ts`, a
   dynamic import, so `AuthService` stays out of `main`; signed out it offers nothing and never
   sends anyone to log in)
@@ -139,7 +140,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)             |
 | `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                          |
 | `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                        |
-| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms           |
+| `src/app/room/room-view.ts`            | The room UI (header, kind picker, voting, history, confetti), shared by both rooms                |
 | `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`              |
 | `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)         |
 | `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                       |
@@ -155,9 +156,9 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)           |
 | `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions, voting types)           |
 | `src/app/shared/kind.ts`               | The kind contract: manifest check, `resolveKind`, `parseKind`, `checkKindSet`, `KIND_LIMITS`      |
-| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, history entries                         |
+| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, `playedKind`, history entries           |
 | `src/app/shared/custom-kind.ts`        | Check path for saved voting types (client editor + Worker): `checkCustomKind`, `brokenBySave`     |
-| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `plugins.generated.ts`      |
+| `src/app/kinds/`                       | `core.ts` (`DEFAULT_KIND`: Point voting), `registry.ts`, `builtin.ts`, `plugins.generated.ts`     |
 | `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `plugins.generated.ts`; refuses `custom-` names     |
 | `plugins/`                             | Plugin voting types: only `<id>/kind.json` and `README.md`, checked by `scripts/check-plugins.ts` |
 | `kind-skill/SKILL.md`                  | The `voting-kind` skill: the kind contract in prose (`party/kind-skill.spec.ts` pins it)          |
@@ -165,7 +166,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `src/app/teams/team-kinds.ts`          | Team page's Voting types: on/off switches, View dialog with preview                               |
 | `src/app/room/quick-kinds.ts`          | Quick rooms: a signed-in person's saved types (dynamically imported by `room.ts`)                 |
 | `party/api/kinds.ts`, `kind-store.ts`  | `/api/kinds` routes and a team's voting types; their D1 statements                                |
-| `e2e/`                                 | Playwright smoke test (`playwright.config.ts` starts `e2e:server`)                                |
+| `e2e/`                                 | Playwright smoke test and multi-person rounds (`playwright.config.ts` starts `e2e:server`)        |
 | `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars                     |
 | `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                                  |
 | `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                                 |
@@ -230,8 +231,8 @@ only. Types are in `src/app/shared/team-api.ts`. "Manager" below means owner or 
   `AuthService`; it reaches `@workspace/accounts/client/core` through the `ACCOUNTS_CLIENT`
   token, which tests replace with `createFakeAccounts()` (`src/testing/fake-auth.ts`).
 - On each session check, `noteSignedInUser(id)` says whether another account was signed in
-  here before; if so `auth/local-data.ts` clears `pp-name`, `pp-observer`, `pp-peer-id` and
-  the `pp-check-seen-*` entries. Add any new per-person local data there.
+  here before; if so `auth/local-data.ts` clears `pp-name`, `pp-observer` and `pp-peer-id`.
+  Add any new per-person local data there.
 - Team sessions: `RoomService.connectTo("t-{id}", accountName)`. Close codes 4410/4403/4401 set
   `ended` and stop the provider's reconnects; other closes count in `failedAttempts`, which
   the session view reports (`trouble`) so the room page can ask the API what happened.
@@ -240,23 +241,75 @@ only. Types are in `src/app/shared/team-api.ts`. "Manager" below means owner or 
 
 All room state lives in `RoomService` via Yjs maps:
 
-- `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`, timer keys, `mode`
-  (`points` | `confidence`, server-written) and the kind keys of `shared/kind-room.ts`: `kind`
-  (the picked kind, resolved; missing = point voting), `stage` (the `next` stage being played,
+- `session` map: `round` (the round's id, a fresh one written by every Reset, New Round, kind
+  pick and server-side `next` move; missing = round `""`), `result` (`{ round, votes }`, the
+  frozen ballots of the last round the server closed; the round is revealed while
+  `result.round === round`, see `revealedResult`), `storyName`, `hostId`, timer keys
+  (`timerState`, `timerEndTime`, `timerRemainingOnPause`, `timerDuration`, `timerVisible`; a
+  kind's `timer` reuses the first three, see below) and the kind keys of
+  `shared/kind-room.ts`: `kind`
+  (the picked kind, resolved; missing = the room never picked one and plays the default kind,
+  point voting; picking point voting stores it like any kind), `stage` (the `next` stage being played,
   server-written), `settings` (the round's settings),
   `kindRev` (the picked saved type's `rev`; New Round takes a newer version, never an older one)
-  Rooms written by older clients may also hold `labs` (a removed toggle); nothing reads it
-- `votes` map: `peerId → vote value`
-- `history` array: past rounds
+  Rooms written by older clients may also hold `phase`, `labs`, `mode`, `check` and `itemUrl`
+  (removed features); nothing reads them
+- `names` map: `peerId → display name` (so departed voters stay labeled)
+- `votes` map: `peerId → vote value` (the round being voted on; once it is closed, clients show
+  `result.votes` instead, so a vote that lands after the close changes nothing)
+- `history` array: past rounds, each written by `roundEntry` with `kindId`, `kindTitle`,
+  `outcome`, `line` and `labels` (entries from before every round recorded these aren't migrated),
+  plus an `id` the server gives it. Entries are never rewritten: a rename goes into the
+  `historyStories` map (`key → story`, last writer wins) and a delete removes the entry by key, so
+  two people editing one entry can't duplicate it. An entry's key (`historyKeys` in
+  `services/room-logic.ts`) is its `id`, or for older entries `t<timestamp>` (`#2`… for repeats)
 
-Yjs awareness tracks connected players with name + peerId.
+Yjs awareness tracks connected players with name + peerId. Players are one per peerId
+(`roomPlayers`): two people who chose the same name are two rows, while one browser's tabs share
+`pp-peer-id` and count once (observing if any tab observes), as the server counts them.
 
-## Anonymity
+- The room's free timer (`startTimer` / `pauseTimer`, `TimerComponent`) writes and reads
+  `timerEndTime` on the server's clock (`serverNow()`), like a kind's countdown.
+- A kind's settings are locked (`settingsLocked`) once the round is revealed and while its
+  countdown runs; Reveal is disabled (and the server ignores a close request) while required
+  settings are missing.
+- Confetti fires only for a reveal this client saw happen (`revealedLive`), not for a room that
+  was already revealed when it loaded.
 
-Confidence-check answers only need to be hidden in the UI (no names, counts or other tells
-until the round ends). The `confidence` Yjs map is synced to every client, so devtools can see
-it; that's fine. We don't need real anonymity, so keep it simple and don't route answers through
-the server to hide them.
+## The server closes every round, and a kind's timer
+
+There is one way a round ends: the Durable Object closes it (`closeRound` in `party/server.ts`),
+for every kind, point voting included. It records the round in `history`, writes the frozen
+`result` for the round's id and so reveals it, or, for a kind with `next` rules, moves the room
+on to the next stage (a new round id). It closes a round once, whichever way it is asked:
+
+- Reveal: a `close` message carrying the kind and round id the client sees. The server ignores
+  it for any other kind or round (a stale Reveal from a client that was offline, one racing a
+  Reset), or a round already closed (two people pressing Reveal). Reveal shows the stage being
+  played as it is: it never follows `next`. It needs the server, so the button is disabled until
+  `canAskServer`; `revealVotes()` resolves once the round is revealed, and the revealer's
+  clipboard gets the frozen average then.
+- A kind with `closeWhen` (`"all-answered"` or `{ "all": "<value>" }`) closes on its own once the
+  round's voters have answered as it says (`closesNow` in `shared/kind.ts`), and its `next`
+  rules then pick the next stage from the same voters' ballots. The voters: everyone connected
+  (non-observers), everyone with a ballot in the round (one who left still counts with it), and
+  anyone who dropped out without answering less than `PRESENCE_GRACE_MS` (30 s) ago. This is
+  checked only when a ballot changes or someone switches to observing, never because someone
+  left, reloaded or joined, so a reload or a brief drop of someone who disagreed or hadn't
+  answered can't close the round.
+- A kind with a `timer` closes when its countdown runs out (its `next` rules apply too).
+
+Whoever of the voters hasn't answered counts as the kind's `defaultValue`, in the result and the
+history (the `votes` map isn't rewritten). A Reset (or New Round) that crosses a close writes a
+new round id, so the room ends in the new round, voting, whichever reaches the server first.
+
+A client starts a kind's countdown (`startKindTimer`): it writes `timerState: "running"` and
+`timerEndTime` on the server's clock as the client estimates it (from the server's `time`
+messages); until then the ballot is locked (`ballotLocked`). The server arms its DO alarm for
+that deadline and, when it fires, closes the round; if nobody is connected it records nothing
+and clears the countdown. Reset, New Round and picking another kind clear it.
+The countdown isn't tamper-proof (clients are trusted to start it), and answers are hidden only
+in the UI (`votes` syncs to every client); that's fine.
 
 ## Coding Conventions
 

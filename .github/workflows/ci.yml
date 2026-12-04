@@ -33,9 +33,42 @@ jobs:
       - run: pnpm run test
       - run: pnpm run build
 
+  # Planning Poker's plugin manifests (apps/planning-poker/plugins): no install,
+  # a few seconds. Never skipped, so it can be a required check; also says
+  # whether a pull request touches nothing else (see e2e).
+  # docs/plugins-merge-safety.md explains the rules around this folder.
+  plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      only: ${{ steps.scope.outputs.only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pull request's test merge and its first parent (the base).
+          fetch-depth: 2
+      - id: scope
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] \
+            && files=$(git diff --no-renames --name-only HEAD^1 HEAD) && [ -n "$files" ] \
+            && ! grep -qv '^apps/planning-poker/plugins/' <<< "$files"; then
+            echo "::notice::Only apps/planning-poker/plugins/ changed: the end-to-end suites are skipped."
+            echo "only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "only=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node apps/planning-poker/scripts/check-plugins.ts --check
+
   # Browser end-to-end tests: the real Worker (vite dev + local D1) driven by
-  # Playwright in Chromium.
+  # Playwright in Chromium. Skipped for a pull request that only changes
+  # plugin manifests; always run on main. Anything but "only=true" (a failed
+  # or cancelled scope step included) runs them.
   e2e:
+    needs: plugins
+    if: ${{ !cancelled() && needs.plugins.outputs.only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -74,7 +107,7 @@ jobs:
   # deploy below owns those migrations until the split (central-login plan,
   # M7). Same credentials and skip rule as the product deploys.
   deploy-accounts:
-    needs: [check, e2e]
+    needs: [check, e2e, plugins]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -134,7 +167,7 @@ jobs:
   # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID on the "production"
   # environment (Settings → Environments); skips with a notice until then.
   deploy:
-    needs: [check, e2e, deploy-accounts]
+    needs: [check, e2e, plugins, deploy-accounts]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -1,0 +1,89 @@
+name: Path guard
+
+# A required check on main. It passes only when a pull request changes nothing
+# outside apps/planning-poker/plugins/ and every file it adds or changes there
+# is a plain, small, text <id>/kind.json or README.md. Any other pull request
+# fails it and is merged by the owner (a ruleset bypass actor) after review.
+# See docs/plugins-merge-safety.md.
+#
+# pull_request_target runs this file as it is on the default branch, whatever
+# the pull request changes, so a pull request can't edit the guard that judges
+# it. The pull request's commits are only fetched and read as git objects:
+# never checked out, never run. No secrets, read-only token, no cache.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: path-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  path-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The default branch's own files (trusted), with history for merge-base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Untrusted values reach the script only through env, never ${{ }} in it.
+      - name: Check the changed paths
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        shell: python3 -I {0}
+        run: |
+          import os, re, subprocess, sys
+
+          FOLDER = "apps/planning-poker/plugins/"
+          ALLOWED = re.compile(r"apps/planning-poker/plugins/(README\.md|[A-Za-z0-9][A-Za-z0-9._-]*/kind\.json)")
+          MAX_BYTES = 64 * 1024
+
+          def git(*args, text=True):
+              return subprocess.run(["git", *args], check=True, capture_output=True, text=text).stdout
+
+          head = os.environ["HEAD_SHA"]
+          base_ref = os.environ["BASE_REF"]
+          git("fetch", "--no-tags", "origin", head, f"+refs/heads/{base_ref}:refs/path-guard/base")
+          merge_base = git("merge-base", "refs/path-guard/base", head).strip()
+
+          # The pull request's net change, as GitHub shows it. No rename detection:
+          # a move shows as a deletion and an addition, so both paths are checked.
+          raw = git("diff", "--raw", "-z", "--no-renames", "--no-abbrev", merge_base, head)
+          fields = raw.split("\0")
+          problems, count = [], 0
+          for i in range(0, len(fields) - 1, 2):
+              meta, path = fields[i], fields[i + 1]
+              _, new_mode, _, blob, status = meta.lstrip(":").split(" ")
+              count += 1
+              if not path.startswith(FOLDER):
+                  problems.append(f"{path}: outside {FOLDER}")
+                  continue
+              if status == "D":
+                  continue
+              if not ALLOWED.fullmatch(path):
+                  problems.append(f"{path}: only <id>/kind.json and README.md belong in {FOLDER}")
+              if new_mode != "100644":
+                  problems.append(f"{path}: mode {new_mode}; must be a plain, non-executable file")
+                  continue
+              data = git("cat-file", "blob", blob, text=False)
+              if len(data) > MAX_BYTES:
+                  problems.append(f"{path}: {len(data)} bytes; the limit is {MAX_BYTES}")
+              try:
+                  if "\0" in data.decode("utf-8"):
+                      raise ValueError
+              except ValueError:
+                  problems.append(f"{path}: not UTF-8 text")
+
+          if count == 0:
+              problems.append("the pull request changes no files")
+          if problems:
+              for p in problems:
+                  print(f"::error::{p}")
+              print(f"Path guard: fails. Only the owner can merge this pull request (ruleset bypass).")
+              sys.exit(1)
+          print(f"Path guard: {count} file(s), all plugin manifests. Passes.")

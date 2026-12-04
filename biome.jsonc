@@ -9,7 +9,10 @@
       "!**/.wrangler",
       "!pnpm-lock.yaml",
       "!.claude/skills",
-      "!skills-lock.json"
+      "!skills-lock.json",
+      // Planning Poker's plugin manifests: apps/planning-poker/scripts/check-plugins.ts checks
+      // them, so their formatting never fails a plugin-only pull request.
+      "!apps/planning-poker/plugins"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

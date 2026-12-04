@@ -14,9 +14,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkManifest, KIND_LIMITS, type KindDef, resolveKind } from "../src/app/shared/kind.ts";
 
-const MAX_KINDS = 24;
-const MAX_BYTES = 4096;
-
 const check = process.argv.includes("--check");
 const [folder] = process.argv.slice(2).filter((arg) => arg !== "--check");
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,8 +25,8 @@ const problems: string[] = [];
 /** Reads a manifest; null (with the reasons in `problems`) if it isn't a valid kind. */
 function readManifest(path: string, name: string): KindDef | null {
   const bytes = readFileSync(path);
-  if (bytes.length > MAX_BYTES) {
-    problems.push(`${name}: ${bytes.length} bytes; the limit is ${MAX_BYTES}`);
+  if (bytes.length > KIND_LIMITS.bytes) {
+    problems.push(`${name}: ${bytes.length} bytes; the limit is ${KIND_LIMITS.bytes}`);
     return null;
   }
   let raw: unknown;
@@ -74,8 +71,8 @@ for (const entry of existsSync(pluginsDir) ? readdirSync(pluginsDir).sort() : []
     }
   }
 }
-if (kinds.length > MAX_KINDS) {
-  problems.push(`plugins: ${kinds.length} kinds; the limit is ${MAX_KINDS}`);
+if (kinds.length > KIND_LIMITS.kinds) {
+  problems.push(`plugins: ${kinds.length} kinds; the limit is ${KIND_LIMITS.kinds}`);
 }
 
 const find = (id: string): KindDef | undefined => kinds.find((kind) => kind.id === id);

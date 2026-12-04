@@ -23,6 +23,10 @@ export const KIND_LIMITS = {
   rules: 4,
   /** How deep `next` may nest once the kinds it names are inlined. */
   depth: 3,
+  /** A manifest (`kind.json`), in bytes. */
+  bytes: 4096,
+  /** Plugin kinds in the plugins folder. */
+  kinds: 24,
 } as const;
 
 /** One field of the form the room fills in for a round. */
@@ -126,7 +130,8 @@ const isNumber = (v: unknown): v is number => typeof v === "number" && Number.is
 
 const SETTING_KEY = /^[a-z][a-zA-Z0-9]{0,23}$/;
 const PLACEHOLDER = /\{([^{}]*)\}/g;
-const KEYS = {
+/** Every key a kind may have, by where it goes. A manifest with any other is refused. */
+export const KIND_KEYS = {
   kind: [
     "schema",
     "id",
@@ -146,6 +151,11 @@ const KEYS = {
   ],
   setting: ["key", "label", "type", "optional", "placeholder", "min", "max"],
   option: ["value", "label", "icon", "weight"],
+  typedOptions: ["fromSetting"],
+  anonymous: ["whenSetting"],
+  results: ["layout", "stat", "celebrate"],
+  rule: ["when", "kind"],
+  when: ["all", "any"],
 };
 
 type RefReader<Ref> = (raw: unknown, at: string, problems: string[]) => Ref | null;
@@ -185,7 +195,7 @@ function read<Ref>(
     return [];
   };
 
-  fields(raw, "the kind", KEYS.kind);
+  fields(raw, "the kind", KIND_KEYS.kind);
   if (raw["schema"] !== 1) say('"schema" must be 1');
   const { id, title, prompt } = raw;
   if (typeof id !== "string" || !KIND_ID.test(id)) {
@@ -204,7 +214,11 @@ function read<Ref>(
       : items(raw["settings"], '"settings"', 1, KIND_LIMITS.settings);
   for (const [i, item] of rawSettings.entries()) {
     const where = `settings[${i}]`;
-    const { key, label, type, optional, placeholder, min, max } = fields(item, where, KEYS.setting);
+    const { key, label, type, optional, placeholder, min, max } = fields(
+      item,
+      where,
+      KIND_KEYS.setting,
+    );
     if (typeof key !== "string" || !SETTING_KEY.test(key)) {
       say(`${where}.key must be a short camelCase name`);
     } else if (settings.some((s) => s.key === key)) {
@@ -251,7 +265,7 @@ function read<Ref>(
     const rawOptions = items(raw["options"], '"options"', 2, KIND_LIMITS.options);
     for (const [i, item] of rawOptions.entries()) {
       const where = `options[${i}]`;
-      const { value, label, icon, weight } = fields(item, where, KEYS.option);
+      const { value, label, icon, weight } = fields(item, where, KIND_KEYS.option);
       if (!isText(value, KIND_LIMITS.value)) {
         say(`${where}.value must be 1 to ${KIND_LIMITS.value} characters, no outer spaces`);
       } else if (fixed.some((o) => o.value === value)) {
@@ -272,7 +286,7 @@ function read<Ref>(
       }
     }
   } else {
-    const { fromSetting } = fields(raw["options"], '"options"', ["fromSetting"]);
+    const { fromSetting } = fields(raw["options"], '"options"', KIND_KEYS.typedOptions);
     if (hasSetting(fromSetting, "list")) options = { fromSetting };
     else say('"options" must be a list of options, or { "fromSetting": <a "list" setting> }');
   }
@@ -292,7 +306,7 @@ function read<Ref>(
 
   let anonymous: KindDef["anonymous"];
   if (raw["anonymous"] !== undefined) {
-    const { whenSetting } = fields(raw["anonymous"], '"anonymous"', ["whenSetting"]);
+    const { whenSetting } = fields(raw["anonymous"], '"anonymous"', KIND_KEYS.anonymous);
     if (!hasSetting(whenSetting, "checkbox")) {
       say('"anonymous" must be { "whenSetting": <a "checkbox" setting> }');
     } else if (visibility === "live") {
@@ -302,7 +316,7 @@ function read<Ref>(
     }
   }
 
-  const results = fields(raw["results"], '"results"', ["layout", "stat", "celebrate"]);
+  const results = fields(raw["results"], '"results"', KIND_KEYS.results);
   const { layout, stat, celebrate } = results;
   if (layout !== "per-person" && layout !== "per-option") {
     say('"results.layout" must be "per-person" or "per-option"');
@@ -328,10 +342,10 @@ function read<Ref>(
     next = [];
     for (const [i, item] of items(raw["next"], '"next"', 1, KIND_LIMITS.rules).entries()) {
       const where = `next[${i}]`;
-      const rule = fields(item, where, ["when", "kind"]);
+      const rule = fields(item, where, KIND_KEYS.rule);
       let when: NextRule<Ref>["when"];
       if (rule["when"] !== undefined) {
-        const { all, any } = fields(rule["when"], `${where}.when`, ["all", "any"]);
+        const { all, any } = fields(rule["when"], `${where}.when`, KIND_KEYS.when);
         if (isValue(all) && any === undefined) when = { all };
         else if (isValue(any) && all === undefined) when = { any };
         else say(`${where}.when must be { "all": <option value> } or { "any": <option value> }`);

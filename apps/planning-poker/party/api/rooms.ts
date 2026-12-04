@@ -5,7 +5,7 @@
  */
 
 import { describeError } from "@workspace/accounts/app";
-import { CLOSE_CODES, sessionChannelName } from "../../src/app/shared/team-api";
+import { CLOSE_CODES, lobbyChannelName, sessionChannelName } from "../../src/app/shared/team-api";
 import type { Env } from "./env";
 
 const room = (env: Env, sessionId: string) =>
@@ -65,7 +65,24 @@ export async function participantCounts(
   return new Map(entries);
 }
 
-// --- Room lobbies (Step 0 stubs; Package B implements them with the RoomLobby binding) ---
+// --- Room lobbies (RoomLobby, party/lobby.ts) ---
+
+const lobby = (env: Env, roomId: string) => env.RoomLobby.getByName(lobbyChannelName(roomId));
+
+/**
+ * Runs `call` up to DISCONNECT_ATTEMPTS times (the caller makes a fresh stub per attempt: a stub
+ * that saw an error may be broken for good). Logs the last failure; never throws.
+ */
+async function withRetries(message: string, call: () => Promise<unknown>): Promise<void> {
+  for (let attempt = 1; attempt <= DISCONNECT_ATTEMPTS; attempt++) {
+    try {
+      await call();
+      return;
+    } catch (error) {
+      if (attempt === DISCONNECT_ATTEMPTS) console.error(message, describeError(error));
+    }
+  }
+}
 
 /** The close codes the Worker asks a lobby to close sockets with. */
 export type LobbyCloseCode = typeof CLOSE_CODES.removed | typeof CLOSE_CODES.roomGone;
@@ -85,8 +102,8 @@ export type LobbyCloseCode = typeof CLOSE_CODES.removed | typeof CLOSE_CODES.roo
  * attempts are used up. Waking an idle lobby with no connections is fine (it just has nobody to
  * tell).
  */
-export async function refreshLobby(_env: Env, _roomId: string): Promise<void> {
-  throw new Error("not implemented");
+export async function refreshLobby(env: Env, roomId: string): Promise<void> {
+  await withRetries("Lobby refresh failed", () => lobby(env, roomId).refresh());
 }
 
 /**
@@ -107,12 +124,17 @@ export async function refreshLobby(_env: Env, _roomId: string): Promise<void> {
  * `disconnectRooms`. An empty `roomIds` resolves immediately.
  */
 export async function disconnectLobbies(
-  _env: Env,
-  _roomIds: readonly string[],
-  _userId: string | null,
-  _code: LobbyCloseCode,
+  env: Env,
+  roomIds: readonly string[],
+  userId: string | null,
+  code: LobbyCloseCode,
 ): Promise<void> {
-  throw new Error("not implemented");
+  const reason = code === CLOSE_CODES.removed ? "No longer in this team" : "Room is gone";
+  await Promise.all(
+    roomIds.map((id) =>
+      withRetries("Lobby disconnect failed", () => lobby(env, id).disconnect(userId, code, reason)),
+    ),
+  );
 }
 
 /**
@@ -123,8 +145,18 @@ export async function disconnectLobbies(
  * it for non-archived rooms only. Asking does not create presence or keep a lobby awake.
  */
 export async function lobbyPresentCounts(
-  _env: Env,
-  _roomIds: readonly string[],
+  env: Env,
+  roomIds: readonly string[],
 ): Promise<Map<string, number | null>> {
-  throw new Error("not implemented");
+  const entries = await Promise.all(
+    roomIds.map(async (id): Promise<[string, number | null]> => {
+      try {
+        return [id, await lobby(env, id).presentCount()];
+      } catch (error) {
+        console.error("Lobby present count failed", describeError(error));
+        return [id, null];
+      }
+    }),
+  );
+  return new Map(entries);
 }

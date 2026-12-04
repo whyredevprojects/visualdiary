@@ -22,9 +22,16 @@
     "host": "localhost:4200"
   },
   "durable_objects": {
-    "bindings": [{ "name": "PlanningPoker", "class_name": "PlanningPoker" }]
+    "bindings": [
+      { "name": "PlanningPoker", "class_name": "PlanningPoker" },
+      // Team room lobbies (party/lobby.ts), routed by partyserver as party `room-lobby`.
+      { "name": "RoomLobby", "class_name": "RoomLobby" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlanningPoker"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PlanningPoker"] },
+    { "tag": "v2", "new_sqlite_classes": ["RoomLobby"] }
+  ],
   "d1_databases": [
     {
       // Planning Poker's own data: teams, members, invite links, team sessions.

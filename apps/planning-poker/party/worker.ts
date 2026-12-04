@@ -3,6 +3,7 @@ import { app } from "./api/app";
 import type { Env } from "./api/env";
 import { gatePartyRequest } from "./gate";
 
+export { RoomLobby } from "./lobby";
 export { PlanningPoker } from "./server";
 
 /*

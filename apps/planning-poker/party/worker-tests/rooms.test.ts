@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CLOSE_CODES,
   type CreateTeamResponse,
-  type TeamDetailDto,
-  type TeamSessionDetailDto,
+  type StartSessionResponse,
+  type TeamRoomDto,
 } from "../../src/app/shared/team-api";
 import { USER_ID_HEADER } from "../server";
 import {
@@ -18,7 +18,23 @@ import {
   withAccounts,
 } from "./helpers";
 
-/** A team (owner + member) with one open session. */
+/** Starts a session in the room (201: no session was live there). */
+const start = (c: TestClient, teamId: string, roomId: string, name: string) =>
+  c.json<StartSessionResponse>(
+    "POST",
+    `/api/teams/${teamId}/rooms/${roomId}/sessions`,
+    { name },
+    201,
+  );
+
+/** The team's first room (General, created with the team). */
+function generalRoom(team: CreateTeamResponse["team"]): string {
+  const room = team.rooms[0];
+  if (!room) throw new Error("team has no room");
+  return room.id;
+}
+
+/** A team (owner + member) with one open session, in its General room. */
 async function setup() {
   const owner = await signUp("Olive Owner");
   const member = await signUp("Max Member");
@@ -29,12 +45,7 @@ async function setup() {
     201,
   );
   await member.json("POST", "/api/invites/accept", { token: invite.token });
-  const { session } = await owner.json<TeamSessionDetailDto>(
-    "POST",
-    `/api/teams/${team.id}/sessions`,
-    { name: "Refinement" },
-    201,
-  );
+  const { session } = await start(owner, team.id, generalRoom(team), "Refinement");
   return { owner, member, teamId: team.id, session, room: session.channel };
 }
 
@@ -176,13 +187,11 @@ describe("team session rooms", () => {
   });
 
   it("let members in and count them once per person", async () => {
-    const { owner, member, teamId, room } = await setup();
+    const { owner, member, room } = await setup();
     const a = accept(await owner.connect(room));
     const b = accept(await member.connect(room));
     const c = accept(await member.connect(room)); // a second tab
     expect(await roomStub(room).participantCount()).toBe(2);
-    const detail = await owner.json<TeamDetailDto>("GET", `/api/teams/${teamId}`);
-    expect(detail.openSessions[0]?.participants).toBe(2);
     for (const s of [a, b, c]) s.ws.close();
   });
 
@@ -219,12 +228,13 @@ describe("team session rooms", () => {
 
   it("closing one session leaves the team's other sessions alone", async () => {
     const { owner, teamId, session, room } = await setup();
-    const { session: other } = await owner.json<TeamSessionDetailDto>(
+    const otherRoom = await owner.json<TeamRoomDto>(
       "POST",
-      `/api/teams/${teamId}/sessions`,
-      { name: "Other" },
+      `/api/teams/${teamId}/rooms`,
+      { name: "Other room" },
       201,
     );
+    const { session: other } = await start(owner, teamId, otherRoom.id, "Other");
     const inOther = accept(await owner.connect(other.channel));
     const inFirst = accept(await owner.connect(room));
     await close(owner, teamId, session.id);
@@ -263,12 +273,7 @@ describe("team session rooms", () => {
       { name: "Solo" },
       201,
     );
-    const { session } = await owner.json<TeamSessionDetailDto>(
-      "POST",
-      `/api/teams/${team.id}/sessions`,
-      { name: "Alone" },
-      201,
-    );
+    const { session } = await start(owner, team.id, generalRoom(team), "Alone");
     const a = accept(await owner.connect(session.channel));
     const b = accept(await owner.connect(session.channel)); // a second tab
     await owner.json("POST", `/api/teams/${team.id}/leave`, {}, 204);

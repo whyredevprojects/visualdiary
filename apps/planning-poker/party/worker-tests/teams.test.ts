@@ -1,15 +1,17 @@
 import { env } from "cloudflare:test";
 import { FAKE_COOKIE_NAME } from "@workspace/accounts/testing";
 import { describe, expect, it } from "vitest";
-import type {
-  CreateTeamResponse,
-  InviteDto,
-  InvitePreviewDto,
-  JoinTeamResponse,
-  MeDto,
-  TeamDetailDto,
-  TeamSessionDetailDto,
-  TeamSummaryDto,
+import {
+  type CreateTeamResponse,
+  ID_PATTERN,
+  type InviteDto,
+  type InvitePreviewDto,
+  type JoinTeamResponse,
+  type MeDto,
+  type StartSessionResponse,
+  type TeamDetailDto,
+  type TeamSessionDetailDto,
+  type TeamSummaryDto,
 } from "../../src/app/shared/team-api";
 import * as store from "../api/store";
 import {
@@ -30,22 +32,37 @@ async function join(client: TestClient, token: string): Promise<JoinTeamResponse
   return client.json<JoinTeamResponse>("POST", "/api/invites/accept", { token });
 }
 
-async function createSession(
-  client: TestClient,
-  teamId: string,
-  name = "Sprint 42 refinement",
-): Promise<TeamSessionDetailDto> {
-  return client.json<TeamSessionDetailDto>("POST", `/api/teams/${teamId}/sessions`, { name }, 201);
+/** The id of the team's General room (every new team has one). */
+function generalOf(team: TeamDetailDto): string {
+  const room = team.rooms.find((r) => r.name === "General");
+  if (!room) throw new Error("No General room");
+  return room.id;
 }
 
-/** A team with an owner, one member and one open session. */
+/** Starts a session in the room (201, started). */
+async function startSession(
+  client: TestClient,
+  teamId: string,
+  roomId: string,
+  name = "Sprint 42 refinement",
+): Promise<StartSessionResponse> {
+  return client.json<StartSessionResponse>(
+    "POST",
+    `/api/teams/${teamId}/rooms/${roomId}/sessions`,
+    { name },
+    201,
+  );
+}
+
+/** A team with an owner, one member and a live session in its General room. */
 async function teamWithMember() {
   const owner = await signUp("Olive Owner");
   const member = await signUp("Max Member");
   const { team, invite } = await createTeam(owner);
   await join(member, invite.token);
-  const { session } = await createSession(owner, team.id);
-  return { owner, member, team, invite, session };
+  const roomId = generalOf(team);
+  const { session } = await startSession(owner, team.id, roomId);
+  return { owner, member, team, invite, session, roomId };
 }
 
 describe("account endpoints", () => {
@@ -198,7 +215,21 @@ describe("teams", () => {
       role: "owner",
       openSessions: [],
       closedSessions: [],
+      archivedRooms: [],
     });
+    expect(team.rooms).toEqual([
+      {
+        id: expect.stringMatching(ID_PATTERN),
+        teamId: team.id,
+        name: "General",
+        createdAt: team.createdAt,
+        archivedAt: null,
+        liveSession: null,
+        present: 0,
+        sessionCount: 0,
+        lastSessionAt: null,
+      },
+    ]);
     expect(team.members).toEqual([
       expect.objectContaining({ userId: owner.id, name: "Olive Owner", role: "owner" }),
     ]);
@@ -229,7 +260,12 @@ describe("teams", () => {
     }
     await owner.error("POST", "/api/teams", "not an object", 400);
     const { team } = await createTeam(owner);
-    await owner.error("POST", `/api/teams/${team.id}/sessions`, { name: "x".repeat(81) }, 400);
+    await owner.error(
+      "POST",
+      `/api/teams/${team.id}/rooms/${generalOf(team)}/sessions`,
+      { name: "x".repeat(81) },
+      400,
+    );
     await owner.error("PATCH", `/api/teams/${team.id}`, { name: "" }, 400);
   });
 
@@ -292,10 +328,11 @@ describe("people's names", () => {
 
 describe("authorization", () => {
   it("hides every team endpoint from non-members (404)", async () => {
-    const { team, session, member } = await teamWithMember();
+    const { team, session, member, roomId } = await teamWithMember();
     const outsider = await signUp();
     const t = `/api/teams/${team.id}`;
     const s = `${t}/sessions/${session.id}`;
+    const r = `${t}/rooms/${roomId}`;
     const cases: [string, string, unknown?][] = [
       ["GET", t],
       ["PATCH", t, { name: "Mine now" }],
@@ -305,7 +342,13 @@ describe("authorization", () => {
       ["POST", `${t}/leave`],
       ["DELETE", `${t}/members/${member.id}`],
       ["POST", `${t}/members/${member.id}/make-owner`],
-      ["POST", `${t}/sessions`, { name: "Sneaky" }],
+      ["POST", `${t}/rooms`, { name: "Sneaky" }],
+      ["GET", r],
+      ["PATCH", r, { name: "Sneaky" }],
+      ["PATCH", r, { archived: true }],
+      ["DELETE", r],
+      ["GET", `${r}/sessions`],
+      ["POST", `${r}/sessions`, { name: "Sneaky" }],
       ["GET", s],
       ["POST", `${s}/close`],
       ["POST", `${s}/reopen`],
@@ -319,6 +362,7 @@ describe("authorization", () => {
     expect(detail.name).toBe("Platform");
     expect(detail.members).toHaveLength(2);
     expect(detail.openSessions.map((x) => x.id)).toEqual([session.id]);
+    expect(detail.rooms.map((x) => [x.name, x.archivedAt])).toEqual([["General", null]]);
   });
 
   it("answers 404 for junk and unknown ids", async () => {
@@ -333,17 +377,25 @@ describe("authorization", () => {
       undefined,
       404,
     );
+    await owner.error("GET", `/api/teams/${team.id}/rooms/nope`, undefined, 404);
+    await owner.error("GET", `/api/teams/${team.id}/rooms/${crypto.randomUUID()}`, undefined, 404);
   });
 
-  it("does not expose a session through another team's path", async () => {
-    const { owner, session } = await teamWithMember();
+  it("does not expose a session or room through another team's path", async () => {
+    const { owner, session, roomId } = await teamWithMember();
     const { team: other } = await createTeam(owner, "Other");
     await owner.error("GET", `/api/teams/${other.id}/sessions/${session.id}`, undefined, 404);
     await owner.error("POST", `/api/teams/${other.id}/sessions/${session.id}/close`, {}, 404);
+    const r = `/api/teams/${other.id}/rooms/${roomId}`;
+    await owner.error("GET", r, undefined, 404);
+    await owner.error("PATCH", r, { name: "Moved" }, 404);
+    await owner.error("DELETE", r, undefined, 404);
+    await owner.error("GET", `${r}/sessions`, undefined, 404);
+    await owner.error("POST", `${r}/sessions`, {}, 404);
   });
 
   it("keeps owner-only actions from members (403)", async () => {
-    const { team, owner, member } = await teamWithMember();
+    const { team, owner, member, roomId } = await teamWithMember();
     const t = `/api/teams/${team.id}`;
     const cases: [string, string, unknown?][] = [
       ["PATCH", t, { name: "Renamed" }],
@@ -352,6 +404,9 @@ describe("authorization", () => {
       ["DELETE", `${t}/invite`],
       ["DELETE", `${t}/members/${owner.id}`],
       ["POST", `${t}/members/${member.id}/make-owner`],
+      ["PATCH", `${t}/rooms/${roomId}`, { archived: true }],
+      ["PATCH", `${t}/rooms/${roomId}`, { name: "Renamed", archived: true }],
+      ["DELETE", `${t}/rooms/${roomId}`],
     ];
     for (const [method, path, body] of cases) {
       const err = await member.error(method, path, body, 403);
@@ -360,6 +415,7 @@ describe("authorization", () => {
     const detail = await owner.json<TeamDetailDto>("GET", t);
     expect(detail.name).toBe("Platform");
     expect(detail.role).toBe("owner");
+    expect(detail.rooms.map((r) => r.name)).toEqual(["General"]);
   });
 });
 
@@ -503,7 +559,7 @@ describe("owner actions", () => {
     expect(await member.json<TeamSummaryDto[]>("GET", "/api/teams")).toEqual([]);
     const late = await signUp();
     await late.error("POST", "/api/invites/accept", { token: invite.token }, 404);
-    for (const table of ["team_members", "team_invites", "team_sessions"]) {
+    for (const table of ["team_members", "team_invites", "team_rooms", "team_sessions"]) {
       const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE team_id = ?`)
         .bind(team.id)
         .first<{ n: number }>();
@@ -529,7 +585,7 @@ describe("leaving", () => {
   it("the owner leaving last deletes the team", async () => {
     const owner = await signUp();
     const { team } = await createTeam(owner);
-    await createSession(owner, team.id);
+    await startSession(owner, team.id, generalOf(team));
     await owner.json("POST", `/api/teams/${team.id}/leave`, {}, 204);
     const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM teams WHERE id = ?")
       .bind(team.id)
@@ -555,27 +611,22 @@ describe("leaving", () => {
 });
 
 describe("team sessions", () => {
-  it("any member creates, closes and reopens sessions", async () => {
-    const { owner, member, team, session } = await teamWithMember();
+  it("any member starts, ends and resumes a session in a room", async () => {
+    const { owner, member, team, session, roomId } = await teamWithMember();
     expect(session).toMatchObject({
       teamId: team.id,
+      roomId,
       name: "Sprint 42 refinement",
       channel: `t-${session.id}`,
       createdBy: owner.id,
       createdByName: "Olive Owner",
       closedAt: null,
     });
-    const second = await createSession(member, team.id, "Bug triage");
-    expect(second.role).toBe("member");
-    expect(second.session.createdByName).toBe("Max Member");
-
     const t = `/api/teams/${team.id}`;
     let detail = await owner.json<TeamDetailDto>("GET", t);
-    expect(detail.openSessions.map((s) => s.name).sort()).toEqual([
-      "Bug triage",
-      "Sprint 42 refinement",
-    ]);
-    expect(detail.openSessions.every((s) => s.participants === 0)).toBe(true);
+    expect(detail.rooms[0]?.liveSession).toMatchObject({ id: session.id, participants: 0 });
+    expect(detail.openSessions.map((s) => s.id)).toEqual([session.id]);
+    expect((await owner.json<TeamSummaryDto[]>("GET", "/api/teams"))[0]?.liveSessionCount).toBe(1);
 
     const closed = await member.json<TeamSessionDetailDto>(
       "POST",
@@ -583,7 +634,7 @@ describe("team sessions", () => {
     );
     expect(closed.session).toMatchObject({ closedBy: member.id, closedByName: "Max Member" });
     expect(closed.session.closedAt).toEqual(expect.any(Number));
-    // Closing twice keeps the first close.
+    // Ending twice keeps the first end.
     const twice = await owner.json<TeamSessionDetailDto>(
       "POST",
       `${t}/sessions/${session.id}/close`,
@@ -591,24 +642,26 @@ describe("team sessions", () => {
     expect(twice.session.closedBy).toBe(member.id);
 
     detail = await owner.json<TeamDetailDto>("GET", t);
-    expect(detail.openSessions.map((s) => s.id)).toEqual([second.session.id]);
+    expect(detail.rooms[0]).toMatchObject({
+      liveSession: null,
+      sessionCount: 1,
+      lastSessionAt: closed.session.closedAt,
+    });
     expect(detail.closedSessions.map((s) => s.id)).toEqual([session.id]);
-    expect(detail.closedSessions[0]?.participants).toBeNull();
-    const list = await owner.json<TeamSummaryDto[]>("GET", "/api/teams");
-    expect(list[0]?.liveSessionCount).toBe(1);
+    expect((await owner.json<TeamSummaryDto[]>("GET", "/api/teams"))[0]?.liveSessionCount).toBe(0);
 
-    const reopened = await owner.json<TeamSessionDetailDto>(
+    const reopened = await member.json<TeamSessionDetailDto>(
       "POST",
       `${t}/sessions/${session.id}/reopen`,
     );
     expect(reopened.session).toMatchObject({ closedAt: null, closedBy: null });
     detail = await member.json<TeamDetailDto>("GET", t);
+    expect(detail.rooms[0]?.liveSession?.id).toBe(session.id);
     expect(detail.closedSessions).toEqual([]);
-    expect(detail.openSessions).toHaveLength(2);
   });
 
-  it("returns a session with its team for the room page", async () => {
-    const { member, team, session } = await teamWithMember();
+  it("returns a session with its team and room", async () => {
+    const { member, team, session, roomId } = await teamWithMember();
     const got = await member.json<TeamSessionDetailDto>(
       "GET",
       `/api/teams/${team.id}/sessions/${session.id}`,
@@ -616,15 +669,22 @@ describe("team sessions", () => {
     expect(got).toEqual({
       team: { id: team.id, name: "Platform" },
       role: "member",
-      session: expect.objectContaining({ id: session.id, channel: `t-${session.id}` }),
+      room: { id: roomId, name: "General" },
+      session: expect.objectContaining({ id: session.id, channel: `t-${session.id}`, roomId }),
     });
   });
 
-  it("uses the request origin check on session writes too", async () => {
+  it("the old create-session endpoint is gone (410) for stale tabs", async () => {
     const { member, team } = await teamWithMember();
+    const err = await member.error("POST", `/api/teams/${team.id}/sessions`, { name: "X" }, 410);
+    expect(err.error).toEqual({ code: "gone", message: "Reload the page" });
+  });
+
+  it("uses the request origin check on session writes too", async () => {
+    const { member, team, roomId } = await teamWithMember();
     const res = await member.request(
       "POST",
-      `/api/teams/${team.id}/sessions`,
+      `/api/teams/${team.id}/rooms/${roomId}/sessions`,
       { name: "X" },
       { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
     );
@@ -673,13 +733,14 @@ describe("concurrent changes", () => {
   it("the last owner's leave doesn't delete a team someone just joined", async () => {
     const owner = await signUp();
     const { team, invite } = await createTeam(owner);
-    const { session } = await createSession(owner, team.id);
+    const { session } = await startSession(owner, team.id, generalOf(team));
     // The owner's leave saw one member; then someone accepts the invite:
     const late = await signUp();
     expect(await join(late, invite.token)).toEqual({ teamId: team.id, joined: true });
     expect(await store.deleteTeam(env.DB, team.id, owner.id, { onlyIfSoleMember: true })).toEqual({
       deleted: false,
       openSessionIds: [],
+      roomIds: [],
     });
     expect((await late.json<TeamDetailDto>("GET", `/api/teams/${team.id}`)).role).toBe("member");
     // Alone, it goes, and reports the sessions that were open
@@ -687,6 +748,7 @@ describe("concurrent changes", () => {
     expect(await store.deleteTeam(env.DB, team.id, owner.id, { onlyIfSoleMember: true })).toEqual({
       deleted: true,
       openSessionIds: [session.id],
+      roomIds: [generalOf(team)],
     });
   });
 

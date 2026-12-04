@@ -1,19 +1,23 @@
 /**
- * Teams, members, invite links and team sessions. Every route needs a signed-in user
+ * Teams, members, invite links, rooms and their sessions. Every route needs a signed-in user
  * (`requireUser`); a team the caller isn't in answers 404 (as if it didn't exist), and
- * owner-only actions answer 403 to members.
+ * owner-only actions answer 403 to members. After a D1 write that people in a room must see,
+ * the route tells the room's lobby and the session channels (rooms.ts; section 9 of
+ * docs/planning-poker/rooms-ux.md).
  */
 
 import {
   badRequest,
   conflict,
   forbidden,
+  HttpError,
   notFound,
   randomToken,
   requireUser,
 } from "@workspace/accounts/app";
 import { type Context, Hono } from "hono";
 import {
+  CLOSE_CODES,
   type CreateTeamResponse,
   ID_PATTERN,
   type InviteDto,
@@ -21,36 +25,48 @@ import {
   type JoinTeamResponse,
   LIMITS,
   type MemberDto,
+  ROOM_ERROR_CODES,
+  type SessionPageDto,
+  type StartSessionResponse,
   sessionChannelName,
   type TeamDetailDto,
   type TeamRole,
+  type TeamRoomDetailDto,
+  type TeamRoomDto,
   type TeamSessionDetailDto,
   type TeamSessionDto,
   type TeamSummaryDto,
 } from "../../src/app/shared/team-api";
 import type { AppEnv } from "./env";
-import { disconnectRooms, participantCounts } from "./rooms";
+import { disconnectLobbies, disconnectRooms, lobbyPresentCounts, refreshLobby } from "./rooms";
 import * as store from "./store";
 import { userNames } from "./users";
-
-/** Open sessions whose live participant count the team page asks the rooms for. */
-const COUNTED_SESSIONS = 20;
 
 type Ctx = Context<AppEnv>;
 
 // --- Input ---
 
-async function jsonBody(c: Ctx): Promise<Record<string, unknown>> {
-  const body: unknown = await c.req.json().catch(() => null);
+async function jsonBody(c: Ctx, { optional = false } = {}): Promise<Record<string, unknown>> {
+  const text = await c.req.text().catch(() => "");
+  if (optional && text.trim() === "") return {};
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Refused below
+  }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw badRequest("Expected a JSON object");
   }
   return body as Record<string, unknown>;
 }
 
+/** Trims and collapses inner whitespace; "" when not a string. */
+const cleanName = (value: unknown): string =>
+  typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+
 function nameField(body: Record<string, unknown>, max: number): string {
-  const value = body["name"];
-  const name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  const name = cleanName(body["name"]);
   if (name.length === 0 || name.length > max) {
     const message = `Name must be 1–${max} characters`;
     throw badRequest(message, { name: message });
@@ -68,12 +84,23 @@ function tokenField(body: Record<string, unknown>): string {
 }
 
 /** A path id in the Worker's format, or 404 (no query for junk). */
-function idParam(c: Ctx, name: "teamId" | "sessionId" | "userId", what: string): string {
+function idParam(c: Ctx, name: "teamId" | "sessionId" | "roomId" | "userId", what: string): string {
   const id = c.req.param(name) ?? "";
   if (name !== "userId" && !ID_PATTERN.test(id)) throw notFound(what);
   if (id.length === 0 || id.length > 128) throw notFound(what);
   return id;
 }
+
+// --- Errors of the room endpoints ---
+
+const nameTaken = (name: string, message = `There's already a room called ${name}`) =>
+  new HttpError(409, ROOM_ERROR_CODES.nameTaken, message, { name: message });
+const roomLimit = () =>
+  new HttpError(409, ROOM_ERROR_CODES.roomLimit, "Archive a room to add another");
+const roomArchived = () =>
+  new HttpError(409, ROOM_ERROR_CODES.roomArchived, "This room is archived");
+const roomBusy = () =>
+  new HttpError(409, ROOM_ERROR_CODES.roomBusy, "A session is already running in this room.");
 
 // --- Access ---
 
@@ -91,6 +118,15 @@ async function ownerAccess(c: Ctx): Promise<store.TeamRow> {
   return team;
 }
 
+/** The team, the caller's role and the room, or 404. */
+async function roomAccess(c: Ctx) {
+  const { team, role } = await teamAccess(c);
+  const roomId = idParam(c, "roomId", "Room");
+  const room = await store.roomOf(c.env.DB, team.id, roomId);
+  if (!room) throw notFound("Room");
+  return { team, role, room };
+}
+
 // --- Invites ---
 
 function inviteDto(token: string, createdAt: number): InviteDto {
@@ -103,6 +139,10 @@ function newInvite(): InviteDto {
 
 // --- Output ---
 
+/** The account ids a session's DTO names. */
+const sessionPeople = (s: store.SessionRow): string[] =>
+  s.closed_by ? [s.created_by, s.closed_by] : [s.created_by];
+
 function sessionDto(
   row: store.SessionRow,
   names: Map<string, string>,
@@ -111,6 +151,7 @@ function sessionDto(
   return {
     id: row.id,
     teamId: row.team_id,
+    roomId: row.room_id,
     name: row.name,
     channel: sessionChannelName(row.id),
     createdBy: row.created_by,
@@ -123,46 +164,95 @@ function sessionDto(
   };
 }
 
+function roomDto(
+  row: store.RoomListRow,
+  live: store.SessionRow | null,
+  names: Map<string, string>,
+  present: number | null,
+): TeamRoomDto {
+  const archived = row.archived_at !== null;
+  return {
+    id: row.id,
+    teamId: row.team_id,
+    name: row.name,
+    createdAt: row.created_at,
+    archivedAt: row.archived_at,
+    liveSession: live && !archived ? sessionDto(live, names, present) : null,
+    present: archived ? null : present,
+    sessionCount: row.session_count,
+    lastSessionAt: row.last_session_at,
+  };
+}
+
 async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<TeamDetailDto> {
   const { DB, ACCOUNTS } = c.env;
-  const [memberRows, open, closed, invite] = await Promise.all([
+  const [memberRows, roomRows, live, closed, invite] = await Promise.all([
     store.members(DB, team.id),
-    store.openSessions(DB, team.id),
+    store.roomsOf(DB, team.id),
+    store.liveSessions(DB, team.id),
     store.closedSessions(DB, team.id, LIMITS.closedSessionsListed),
     store.inviteOf(DB, team.id),
   ]);
-  const ids = [
-    ...memberRows.map((m) => m.user_id),
-    ...[...open, ...closed].flatMap((s) =>
-      s.closed_by ? [s.created_by, s.closed_by] : [s.created_by],
-    ),
-  ];
-  const [names, counts] = await Promise.all([
+  const active = roomRows.filter((r) => r.archived_at === null);
+  const ids = [...memberRows.map((m) => m.user_id), ...[...live, ...closed].flatMap(sessionPeople)];
+  const [names, present] = await Promise.all([
     userNames(ACCOUNTS, ids),
-    participantCounts(
+    lobbyPresentCounts(
       c.env,
-      open.slice(0, COUNTED_SESSIONS).map((s) => s.id),
+      active.map((r) => r.id),
     ),
   ]);
+  const liveByRoom = new Map(live.map((s) => [s.room_id, s]));
   const members: MemberDto[] = memberRows.map((m) => ({
     userId: m.user_id,
     name: names.get(m.user_id) ?? "Former account",
     role: m.role,
     joinedAt: m.joined_at,
   }));
+  const rooms = active.map((r) =>
+    roomDto(r, liveByRoom.get(r.id) ?? null, names, present.get(r.id) ?? null),
+  );
   return {
     id: team.id,
     name: team.name,
     createdAt: team.created_at,
     role,
     members,
-    // Step 0: no rooms table yet; Package A fills these (and drops the two session lists).
-    rooms: [],
-    archivedRooms: [],
-    openSessions: open.map((s) => sessionDto(s, names, counts.get(s.id) ?? null)),
+    rooms,
+    archivedRooms: roomRows
+      .filter((r) => r.archived_at !== null)
+      .map((r) => roomDto(r, null, names, null)),
+    // Deprecated, kept filled until the team page moves to rooms.
+    openSessions: rooms.flatMap((r) => (r.liveSession ? [r.liveSession] : [])),
     closedSessions: closed.map((s) => sessionDto(s, names)),
     invite: invite ? inviteDto(invite.token, invite.created_at) : null,
   };
+}
+
+/** A room as a `TeamRoomDto`, with its live session and (active rooms) its lobby's count. */
+async function roomDetailDto(c: Ctx, room: store.RoomListRow): Promise<TeamRoomDto> {
+  const active = room.archived_at === null;
+  const live = active ? await store.liveSessionOf(c.env.DB, room.id) : null;
+  const [names, present] = await Promise.all([
+    userNames(c.env.ACCOUNTS, live ? sessionPeople(live) : []),
+    active ? lobbyPresentCounts(c.env, [room.id]) : new Map<string, number | null>(),
+  ]);
+  return roomDto(room, live, names, present.get(room.id) ?? null);
+}
+
+/** A page of the room's history. */
+async function historyPage(c: Ctx, roomId: string, before: number | null): Promise<SessionPageDto> {
+  const page = await store.roomHistory(c.env.DB, roomId, before, LIMITS.sessionsPerPage);
+  const names = await userNames(c.env.ACCOUNTS, page.sessions.flatMap(sessionPeople));
+  return { sessions: page.sessions.map((s) => sessionDto(s, names)), nextBefore: page.nextBefore };
+}
+
+/** The `?before=` of a history request: a non-negative integer, or null when absent. */
+function beforeQuery(c: Ctx): number | null {
+  const raw = c.req.query("before");
+  if (raw === undefined || raw === "") return null;
+  if (!/^\d{1,16}$/.test(raw)) throw badRequest("before must be a time in milliseconds");
+  return Number(raw);
 }
 
 async function sessionDetail(
@@ -171,11 +261,18 @@ async function sessionDetail(
   role: TeamRole,
   row: store.SessionRow,
 ): Promise<TeamSessionDetailDto> {
-  const names = await userNames(
-    c.env.ACCOUNTS,
-    row.closed_by ? [row.created_by, row.closed_by] : [row.created_by],
-  );
-  return { team: { id: team.id, name: team.name }, role, session: sessionDto(row, names) };
+  const [names, room] = await Promise.all([
+    userNames(c.env.ACCOUNTS, sessionPeople(row)),
+    store.roomOf(c.env.DB, team.id, row.room_id),
+  ]);
+  // The room can only be missing if it was deleted a moment ago (its sessions went with it).
+  if (!room) throw notFound("Session");
+  return {
+    team: { id: team.id, name: team.name },
+    role,
+    room: { id: room.id, name: room.name },
+    session: sessionDto(row, names),
+  };
 }
 
 async function sessionAccess(c: Ctx) {
@@ -188,31 +285,52 @@ async function sessionAccess(c: Ctx) {
 
 /**
  * Deletes the team (while the caller is its owner; with `onlyIfSoleMember`, while they are its
- * only member) and closes its open sessions' sockets. False when the condition no longer held.
+ * only member) and closes its sockets: open sessions' channels and rooms' lobbies. False when
+ * the condition no longer held.
  */
 async function deleteTeamAndCloseRooms(
   c: Ctx,
   teamId: string,
   options: { onlyIfSoleMember?: boolean } = {},
 ): Promise<boolean> {
-  const { deleted, openSessionIds } = await store.deleteTeam(
+  const { deleted, openSessionIds, roomIds } = await store.deleteTeam(
     c.env.DB,
     teamId,
     c.var.user.id,
     options,
   );
-  if (deleted) await disconnectRooms(c.env, openSessionIds, null);
+  if (deleted) {
+    await Promise.all([
+      disconnectRooms(c.env, openSessionIds, null),
+      disconnectLobbies(c.env, roomIds, null, CLOSE_CODES.roomGone),
+    ]);
+  }
   return deleted;
 }
 
-/** Closes `userId`'s sockets in the team's open sessions (after they left or were removed). */
+/**
+ * Closes `userId`'s sockets in the team's live sessions and its rooms' lobbies (after they left
+ * or were removed).
+ */
 async function disconnectMember(c: Ctx, teamId: string, userId: string): Promise<void> {
-  const open = await store.openSessions(c.env.DB, teamId);
-  await disconnectRooms(
-    c.env,
-    open.map((s) => s.id),
-    userId,
-  );
+  const [live, roomIds] = await Promise.all([
+    store.liveSessions(c.env.DB, teamId),
+    store.activeRoomIds(c.env.DB, teamId),
+  ]);
+  await Promise.all([
+    disconnectRooms(
+      c.env,
+      live.map((s) => s.id),
+      userId,
+    ),
+    disconnectLobbies(c.env, roomIds, userId, CLOSE_CODES.removed),
+  ]);
+}
+
+/** After a room was archived or deleted: end what was live there and close its lobby. */
+async function closeRoomSockets(c: Ctx, roomId: string, sessionIds: string[]): Promise<void> {
+  await disconnectRooms(c.env, sessionIds, null);
+  await disconnectLobbies(c.env, [roomId], null, CLOSE_CODES.roomGone);
 }
 
 // --- Routes ---
@@ -241,7 +359,7 @@ export const teamRoutes = new Hono<AppEnv>()
       created_at: Date.now(),
     };
     const invite = newInvite();
-    await store.createTeam(c.env.DB, team, invite);
+    await store.createTeam(c.env.DB, team, invite, crypto.randomUUID());
     return c.json<CreateTeamResponse>({ team: await teamDetail(c, team, "owner"), invite }, 201);
   })
   .get("/:teamId", async (c) => {
@@ -319,21 +437,145 @@ export const teamRoutes = new Hono<AppEnv>()
     }
     return c.json<TeamDetailDto>(await teamDetail(c, team, "member"));
   })
-  // Sessions: any member can create, close and reopen.
-  .post("/:teamId/sessions", async (c) => {
-    const { team, role } = await teamAccess(c);
-    const name = nameField(await jsonBody(c), LIMITS.sessionNameMax);
-    const row: store.SessionRow = {
+  // Rooms: any member creates and renames; the owner archives, unarchives and deletes.
+  .post("/:teamId/rooms", async (c) => {
+    const { team } = await teamAccess(c);
+    const name = nameField(await jsonBody(c), LIMITS.roomNameMax);
+    const row = {
       id: crypto.randomUUID(),
       team_id: team.id,
       name,
       created_by: c.var.user.id,
       created_at: Date.now(),
+    };
+    const failed = await store.createRoom(c.env.DB, row, LIMITS.roomsPerTeam);
+    if (failed === "missing") throw notFound("Team");
+    if (failed === "name_taken") throw nameTaken(name);
+    if (failed === "room_limit") throw roomLimit();
+    const created: store.RoomListRow = {
+      ...row,
+      archived_at: null,
+      archived_by: null,
+      session_count: 0,
+      last_session_at: null,
+    };
+    // Nobody can be in a room that didn't exist a moment ago: no need to ask its lobby.
+    return c.json<TeamRoomDto>(roomDto(created, null, new Map(), 0), 201);
+  })
+  .get("/:teamId/rooms/:roomId", async (c) => {
+    const { team, role, room } = await roomAccess(c);
+    const [dto, history] = await Promise.all([
+      roomDetailDto(c, room),
+      historyPage(c, room.id, null),
+    ]);
+    return c.json<TeamRoomDetailDto>({
+      team: { id: team.id, name: team.name },
+      role,
+      room: dto,
+      history,
+    });
+  })
+  .patch("/:teamId/rooms/:roomId", async (c) => {
+    const { team, role, room } = await roomAccess(c);
+    const body = await jsonBody(c);
+    const archived = body["archived"];
+    if (archived !== undefined && typeof archived !== "boolean") {
+      throw badRequest("archived must be true or false");
+    }
+    const name = body["name"] !== undefined ? nameField(body, LIMITS.roomNameMax) : undefined;
+    if (name === undefined && archived === undefined) throw badRequest("Nothing to change");
+    if (archived !== undefined && role !== "owner") {
+      throw forbidden("Only the team owner can do that");
+    }
+    const { DB } = c.env;
+    const userId = c.var.user.id;
+    if (name !== undefined) {
+      const failed = await store.renameRoom(DB, team.id, room.id, name);
+      if (failed === "missing") throw notFound("Room");
+      if (failed === "name_taken") throw nameTaken(name);
+    }
+    let ended: string[] = [];
+    let gone = false;
+    if (archived === true) {
+      const res = await store.archiveRoom(DB, team.id, room.id, userId, Date.now());
+      if (!res.archived) {
+        const now = await store.roomOf(DB, team.id, room.id);
+        if (!now) throw notFound("Room");
+        // Not archived by this call and not archived at all: the caller is no longer owner.
+        if (now.archived_at === null) await ownerAccess(c);
+      }
+      ended = res.endedSessionIds;
+      gone = res.archived;
+    } else if (archived === false) {
+      const failed = await store.unarchiveRoom(DB, team.id, room.id, userId, LIMITS.roomsPerTeam);
+      if (failed === "missing") {
+        await ownerAccess(c);
+        throw notFound("Room");
+      }
+      if (failed === "name_taken") {
+        const current = (await store.roomOf(DB, team.id, room.id))?.name ?? room.name;
+        throw nameTaken(current, `Rename the other ${current} first`);
+      }
+      if (failed === "room_limit") throw roomLimit();
+    }
+    const updated = await store.roomOf(DB, team.id, room.id);
+    if (!updated) throw notFound("Room");
+    if (gone) await closeRoomSockets(c, room.id, ended);
+    else if (name !== undefined && updated.archived_at === null) await refreshLobby(c.env, room.id);
+    return c.json<TeamRoomDto>(await roomDetailDto(c, updated));
+  })
+  .delete("/:teamId/rooms/:roomId", async (c) => {
+    const team = await ownerAccess(c);
+    const roomId = idParam(c, "roomId", "Room");
+    const { deleted, liveSessionIds } = await store.deleteRoom(
+      c.env.DB,
+      team.id,
+      roomId,
+      c.var.user.id,
+    );
+    if (!deleted) {
+      if (!(await store.roomOf(c.env.DB, team.id, roomId))) throw notFound("Room");
+      // Ownership moved since the check above
+      await ownerAccess(c);
+      throw conflict("The team changed. Reload and try again");
+    }
+    await closeRoomSockets(c, roomId, liveSessionIds);
+    return c.body(null, 204);
+  })
+  .get("/:teamId/rooms/:roomId/sessions", async (c) => {
+    const { room } = await roomAccess(c);
+    return c.json<SessionPageDto>(await historyPage(c, room.id, beforeQuery(c)));
+  })
+  // Sessions: any member starts, ends and resumes; one live session per room.
+  .post("/:teamId/rooms/:roomId/sessions", async (c) => {
+    const { team, room } = await roomAccess(c);
+    const body = await jsonBody(c, { optional: true });
+    const given = cleanName(body["name"]);
+    if (given.length > LIMITS.sessionNameMax) nameField(body, LIMITS.sessionNameMax);
+    const row: store.SessionRow = {
+      id: crypto.randomUUID(),
+      team_id: team.id,
+      room_id: room.id,
+      name: given || room.name,
+      created_by: c.var.user.id,
+      created_at: Date.now(),
       closed_at: null,
       closed_by: null,
     };
-    await store.createSession(c.env.DB, row);
-    return c.json<TeamSessionDetailDto>(await sessionDetail(c, team, role, row), 201);
+    const res = await store.startSession(c.env.DB, row);
+    if (res.result === "missing") throw notFound("Room");
+    if (res.result === "archived") throw roomArchived();
+    const started = res.result === "started";
+    if (started) await refreshLobby(c.env, room.id);
+    const names = await userNames(c.env.ACCOUNTS, sessionPeople(res.session));
+    return c.json<StartSessionResponse>(
+      { session: sessionDto(res.session, names), started },
+      started ? 201 : 200,
+    );
+  })
+  // Removed with rooms: a tab still showing the old team page gets told to reload.
+  .post("/:teamId/sessions", () => {
+    throw new HttpError(410, ROOM_ERROR_CODES.gone, "Reload the page");
   })
   .get("/:teamId/sessions/:sessionId", async (c) => {
     const { team, role, row } = await sessionAccess(c);
@@ -342,22 +584,35 @@ export const teamRoutes = new Hono<AppEnv>()
   .post("/:teamId/sessions/:sessionId/close", async (c) => {
     const { team, role, row } = await sessionAccess(c);
     const now = Date.now();
-    if (await store.closeSession(c.env.DB, row.id, c.var.user.id, now)) {
-      row.closed_at = now;
-      row.closed_by = c.var.user.id;
+    const userId = c.var.user.id;
+    const current = (await store.endSessionIfLive(c.env.DB, row.id, userId, now))
+      ? { ...row, closed_at: now, closed_by: userId }
+      : await reread(c, row);
+    // Ended, by this request or an earlier one (unless resumed meanwhile): disconnect and
+    // refresh either way, so pressing End again is a retry if a channel or the lobby didn't
+    // answer the first time.
+    if (current.closed_at !== null) {
+      await disconnectRooms(c.env, [row.id], null);
+      await refreshLobby(c.env, row.room_id);
     }
-    // Closed now, by this request or an earlier one: disconnect either way, so pressing Close
-    // again is a retry if a room didn't answer the first time.
-    await disconnectRooms(c.env, [row.id], null);
-    return c.json<TeamSessionDetailDto>(await sessionDetail(c, team, role, row));
+    return c.json<TeamSessionDetailDto>(await sessionDetail(c, team, role, current));
   })
   .post("/:teamId/sessions/:sessionId/reopen", async (c) => {
     const { team, role, row } = await sessionAccess(c);
-    await store.reopenSession(c.env.DB, row.id);
-    return c.json<TeamSessionDetailDto>(
-      await sessionDetail(c, team, role, { ...row, closed_at: null, closed_by: null }),
-    );
+    const result = await store.resumeSession(c.env.DB, row.id);
+    if (result === "missing") throw notFound("Session");
+    if (result === "archived") throw roomArchived();
+    if (result === "busy") throw roomBusy();
+    await refreshLobby(c.env, row.room_id);
+    return c.json<TeamSessionDetailDto>(await sessionDetail(c, team, role, await reread(c, row)));
   });
+
+/** The session as it is now (404 if it went meanwhile, with its room). */
+async function reread(c: Ctx, row: store.SessionRow): Promise<store.SessionRow> {
+  const now = await store.sessionOf(c.env.DB, row.team_id, row.id);
+  if (!now) throw notFound("Session");
+  return now;
+}
 
 /**
  * Invite links (`/join/{token}` in the app). The token travels in the request body, never in a

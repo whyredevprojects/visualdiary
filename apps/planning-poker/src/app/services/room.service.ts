@@ -19,7 +19,6 @@ import {
   type RoomMode,
 } from "../shared/confidence-protocol";
 import {
-  CUSTOM_KIND_PREFIX,
   isAnonymous,
   missingSettings,
   optionLabels,
@@ -32,8 +31,6 @@ import {
 import {
   KIND_KEY,
   KIND_REV_KEY,
-  LABS_KEY,
-  PROMOTED_KINDS,
   roomKind,
   roundEntry,
   SETTINGS_KEY,
@@ -124,8 +121,6 @@ export class RoomService {
   private readonly kindRaw = signal<unknown>(undefined);
   private readonly stageRaw = signal<unknown>(undefined);
   private readonly settingsRaw = signal<unknown>(undefined);
-  /** Whether the room shows plugin kinds. */
-  readonly labs = signal(false);
   /**
    * The `rev` of the saved voting type the room picked (`TeamKindDto.rev`), 0 for any other kind.
    * New Round takes a newer version of it from `kindList` (custom-kinds-ux.md, section 6).
@@ -347,7 +342,6 @@ export class RoomService {
       this.kindRaw.set(sessionMap.get(KIND_KEY));
       this.stageRaw.set(sessionMap.get(STAGE_KEY));
       this.settingsRaw.set(sessionMap.get(SETTINGS_KEY));
-      this.labs.set(sessionMap.get(LABS_KEY) === true);
       const rev = sessionMap.get(KIND_REV_KEY);
       this.kindRev.set(typeof rev === "number" ? rev : 0);
       this.mode.set(sessionMap.get(MODE_KEY) === "confidence" ? "confidence" : "points");
@@ -441,7 +435,6 @@ export class RoomService {
     this.kindRaw.set(undefined);
     this.stageRaw.set(undefined);
     this.settingsRaw.set(undefined);
-    this.labs.set(false);
     this.kindRev.set(0);
     this.kindList = [];
     this.mode.set("points");
@@ -617,19 +610,6 @@ export class RoomService {
 
   setSetting(key: string, value: SettingValue): void {
     this.doc?.getMap("session").set(SETTINGS_KEY, { ...this.settings(), [key]: value });
-  }
-
-  /**
-   * Shows or hides the plugin kinds. Hiding them takes the room off a Labs kind it is playing;
-   * point voting, promoted and saved (`custom-…`) kinds stay.
-   */
-  toggleLabs(): void {
-    const on = !this.labs();
-    this.doc?.getMap("session").set(LABS_KEY, on);
-    const { id } = this.pickedKind();
-    const labsKind =
-      id !== POINTS.id && !id.startsWith(CUSTOM_KIND_PREFIX) && !PROMOTED_KINDS.includes(id);
-    if (!on && labsKind) this.playKind(POINTS);
   }
 
   private playKind(kind: ResolvedKind, rev = 0): void {

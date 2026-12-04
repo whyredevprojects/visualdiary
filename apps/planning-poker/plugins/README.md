@@ -67,8 +67,8 @@ This needs `pnpm install` at the repository root once.
 pnpm --filter planning-poker dev      # then open http://localhost:4200
 ```
 
-Open a quick room, press **Labs** above the story name, and pick your voting type. To see how it
-behaves with several people, open the same room in a second browser window.
+Open a quick room and pick your voting type next to Point voting. To see how it behaves with
+several people, open the same room in a second browser window.
 
 The tests that play a round of every voting type in this folder:
 
@@ -79,12 +79,11 @@ pnpm --filter planning-poker run e2e   # in a real browser (needs Playwright's C
 
 ## Where a voting type shows up
 
-In a quick room, voting types from this folder are **Labs** voting types: the room sees them only
-after someone in it presses **Labs**, and each one carries a "Labs" tag. In a team room they are
-built-in voting types, on by default; the team's owner and admins can turn each one off for
-their team. The owner can promote one to always be on offer in quick rooms, or switch one off
-everywhere, in the app's own code (`src/app/shared/kind-room.ts`); neither can be done from this
-folder.
+Voting types from this folder are built-in voting types, shown just like Point voting. Once a
+pull request is merged and deployed, the voting type is on offer in every room at once: every
+quick room, and every team room whose team hasn't turned it off. A team's owner and admins can
+turn each one off for their team. The owner can switch one off everywhere, in the app's own code
+(`DISABLED_KINDS` in `src/app/shared/kind-room.ts`); that can't be done from this folder.
 
 ## When an idea doesn't fit
 

@@ -1,12 +1,12 @@
-// The room's kind picker (RoomViewComponent): the two built-in modes, then the plugin kinds
-// once the room turns Labs on. The mode buttons themselves are pinned by
+// The room's kind picker (RoomViewComponent): the two built-in modes, then the plugin kinds,
+// then saved types (minus whatever a team turned off). The mode buttons themselves are pinned by
 // confidence-buttons.spec.ts.
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOOD, POLL, SIZE } from "../../testing/kinds";
 import { createRoomServiceStub, type RoomServiceStub } from "../../testing/room-service-stub";
 import { POINTS } from "../kinds/core";
-import { loadLabKinds } from "../kinds/registry";
+import { loadPluginKinds } from "../kinds/registry";
 import { RoomService } from "../services/room.service";
 import type { ResolvedKind } from "../shared/kind";
 import type { TeamKindDto, TeamKindsDto } from "../shared/team-api";
@@ -15,7 +15,7 @@ import { RoomViewComponent } from "./room-view";
 let stub: RoomServiceStub;
 let fixture: ComponentFixture<RoomViewComponent>;
 let el: HTMLElement;
-let labKinds: readonly ResolvedKind[];
+let plugins: readonly ResolvedKind[];
 
 const text = (e: Element) => e.textContent?.replace(/\s+/g, " ").trim() ?? "";
 const buttons = () => Array.from(el.querySelectorAll<HTMLElement>(".mode-switch wa-button"));
@@ -35,7 +35,7 @@ function render(inputs: { team?: boolean; kindList?: TeamKindsDto | null } = {})
 
 /** Lets the picker's lazy load of the plugin kinds land. */
 async function loaded(): Promise<void> {
-  await loadLabKinds();
+  await loadPluginKinds();
   await fixture.whenStable();
   fixture.detectChanges();
 }
@@ -49,56 +49,49 @@ beforeEach(async () => {
   TestBed.configureTestingModule({ providers: [{ provide: RoomService, useValue: stub }] });
   // The child components have their own specs; here they are just their tags
   TestBed.overrideComponent(RoomViewComponent, { set: { imports: [] } });
-  labKinds = await loadLabKinds();
+  plugins = await loadPluginKinds();
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("kind picker", () => {
-  it("PICK-01: without Labs only the built-in modes are offered", async () => {
+  it("PICK-01: a quick room offers the built-in modes and every plugin kind", async () => {
     render();
     await loaded();
-    expect(buttons().map(text)).toEqual(["Point voting", "Confidence check", "Labs"]);
-    expect(button("Point voting").getAttribute("aria-checked")).toBe("true");
-    expect(button("Labs").getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("PICK-02: the Labs button toggles Labs for the room", () => {
-    render();
-    button("Labs").click();
-    expect(stub.toggleLabs).toHaveBeenCalledTimes(1);
-  });
-
-  it("PICK-03: with Labs on, every plugin kind is offered, marked Labs", async () => {
-    stub.labs.set(true);
-    render();
-    await loaded();
-    expect(labKinds.length).toBeGreaterThan(0);
+    expect(plugins.length).toBeGreaterThan(0);
     expect(buttons().map(text)).toEqual([
       "Point voting",
       "Confidence check",
-      ...labKinds.map((kind) => `${kind.title} Labs`),
-      "Labs",
+      ...plugins.map((kind) => kind.title),
     ]);
-    expect(button("Labs").getAttribute("aria-pressed")).toBe("true");
-    expect(el.querySelectorAll(".mode-switch wa-badge")).toHaveLength(labKinds.length);
+    expect(button("Point voting").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("PICK-02: plugin kinds show as built-in: no badge, and no toggle to show them", async () => {
+    render();
+    await loaded();
+    expect(el.querySelectorAll(".mode-switch wa-badge")).toHaveLength(0);
+    expect(el.querySelectorAll(".mode-switch [aria-pressed]")).toHaveLength(0);
+  });
+
+  it("PICK-03: until the plugin kinds load only the core modes show", () => {
+    render();
+    expect(buttons().map(text)).toEqual(["Point voting", "Confidence check"]);
   });
 
   it("PICK-04: picking a plugin kind hands the room its resolved definition", async () => {
-    stub.labs.set(true);
     render();
     await loaded();
-    const kind = labKinds[0];
-    button(`${kind.title} Labs`).click();
+    const kind = plugins[0];
+    button(kind.title).click();
     expect(stub.selectKind).toHaveBeenCalledWith(kind);
   });
 
   it("PICK-05: the picked kind is the checked one; Point voting leaves it", async () => {
-    stub.labs.set(true);
-    stub.kind.set(labKinds[0]);
+    stub.kind.set(plugins[0]);
     render();
     await loaded();
-    const picked = button(`${labKinds[0].title} Labs`);
+    const picked = button(plugins[0].title);
     expect(picked.getAttribute("aria-checked")).toBe("true");
     expect(picked.getAttribute("variant")).toBe("brand");
     expect(button("Point voting").getAttribute("aria-checked")).toBe("false");
@@ -107,23 +100,21 @@ describe("kind picker", () => {
   });
 
   it("PICK-06: in a confidence check no voting kind is checked", async () => {
-    stub.labs.set(true);
-    stub.kind.set(labKinds[0]);
+    stub.kind.set(plugins[0]);
     stub.mode.set("confidence");
     render();
     await loaded();
     expect(button("Confidence check").getAttribute("aria-checked")).toBe("true");
-    expect(button(`${labKinds[0].title} Labs`).getAttribute("aria-checked")).toBe("false");
+    expect(button(plugins[0].title).getAttribute("aria-checked")).toBe("false");
     expect(button("Point voting").getAttribute("aria-checked")).toBe("false");
   });
 
   it("PICK-07: plugin kinds can't be picked while a check runs", async () => {
-    stub.labs.set(true);
     stub.mode.set("confidence");
     stub.checkPhase.set("checking");
     render();
     await loaded();
-    const plugin = button(`${labKinds[0].title} Labs`);
+    const plugin = button(plugins[0].title);
     expect(plugin.hasAttribute("disabled")).toBe(true);
     stub.checkPhase.set("setup");
     fixture.detectChanges();
@@ -188,14 +179,14 @@ const saved = (n: number, title: string, rev = 1, by = "Dana K."): TeamKindDto =
 });
 
 describe("team rooms", () => {
-  it("PICK-20: exactly the types the team has on, saved ones marked Custom; no Labs toggle", async () => {
+  it("PICK-20: exactly the types the team has on, saved ones marked Custom", async () => {
     const triage = saved(1, "Sizing");
-    render({ team: true, kindList: { off: [labKinds[0].id], kinds: [triage] } });
+    render({ team: true, kindList: { off: [plugins[0].id], kinds: [triage] } });
     await loaded();
     expect(buttons().map(text)).toEqual([
       "Point voting",
       "Confidence check",
-      ...labKinds.slice(1).map((kind) => kind.title),
+      ...plugins.slice(1).map((kind) => kind.title),
       "Sizing Custom",
     ]);
     expect(button("Sizing Custom").getAttribute("title")).toBe("By Dana K. · only in this team");
@@ -240,7 +231,7 @@ describe("team rooms", () => {
   it("PICK-25: point voting off: a fresh room moves to the first type on", async () => {
     render({ team: true, kindList: { off: ["points"], kinds: [] } });
     await loaded();
-    expect(stub.selectKind).toHaveBeenCalledWith(labKinds[0]);
+    expect(stub.selectKind).toHaveBeenCalledWith(plugins[0]);
   });
 
   it("PICK-26: point voting off: a room with votes stays, Point voting marked Removed", async () => {
@@ -252,53 +243,52 @@ describe("team rooms", () => {
   });
 
   it("PICK-27: with nothing playable on, point voting stays offered", async () => {
-    const off = ["points", ...labKinds.map((k) => k.id)];
+    const off = ["points", ...plugins.map((k) => k.id)];
     render({ team: true, kindList: { off, kinds: [] } });
     await loaded();
     expect(buttons().map(text)).toEqual(["Point voting", "Confidence check"]);
   });
 
   it("PICK-28: two buttons with one title: the saved one adds its creator", async () => {
-    const twin = saved(2, labKinds[0].title, 1, "Sam T.");
+    const twin = saved(2, plugins[0].title, 1, "Sam T.");
     render({ team: true, kindList: { off: [], kinds: [twin] } });
     await loaded();
-    expect(buttons().map(text)).toContain(`${labKinds[0].title} · Sam T. Custom`);
-  });
-
-  it("PICK-29: Labs on in the doc changes nothing in a team room", async () => {
-    stub.labs.set(true);
-    render({ team: true, kindList: { off: [], kinds: [] } });
-    await loaded();
-    expect(el.querySelectorAll(".mode-switch wa-badge")).toHaveLength(0);
-    expect(buttons().map(text)).not.toContain("Labs");
+    expect(buttons().map(text)).toContain(`${plugins[0].title} · Sam T. Custom`);
   });
 });
 
 describe("quick rooms", () => {
-  it("PICK-30: signed out: core and Labs, as before", async () => {
+  it("PICK-30: signed out: core and the plugin kinds", async () => {
     render({ kindList: null });
     await loaded();
-    expect(buttons().map(text)).toEqual(["Point voting", "Confidence check", "Labs"]);
+    expect(buttons().map(text)).toEqual([
+      "Point voting",
+      "Confidence check",
+      ...plugins.map((kind) => kind.title),
+    ]);
     expect(stub.setKindList).toHaveBeenLastCalledWith([]);
   });
 
-  it("PICK-31: signed in: their saved types too, before the Labs toggle", async () => {
+  it("PICK-31: signed in: their saved types too, after the built-in ones", async () => {
     const mine = saved(3, "Risk poll");
     render({ kindList: { off: [], kinds: [mine] } });
     await loaded();
     expect(buttons().map(text)).toEqual([
       "Point voting",
       "Confidence check",
+      ...plugins.map((kind) => kind.title),
       "Risk poll Custom",
-      "Labs",
     ]);
     expect(button("Risk poll Custom").getAttribute("title")).toBe("By Dana K.");
     button("Risk poll Custom").click();
     expect(stub.selectKind).toHaveBeenCalledWith(mine.kind, 1);
-    // Labs still adds the plugin kinds
-    stub.labs.set(true);
-    fixture.detectChanges();
+  });
+
+  it("PICK-32: nothing marks a quick room's picked kind Removed", async () => {
+    const gone = saved(9, "Old poll");
+    stub.kind.set(gone.kind);
+    render({ kindList: { off: [], kinds: [] } });
     await loaded();
-    expect(buttons().map(text)).toContain(`${labKinds[0].title} Labs`);
+    expect(buttons().map(text)).not.toContain("Old poll Removed");
   });
 });

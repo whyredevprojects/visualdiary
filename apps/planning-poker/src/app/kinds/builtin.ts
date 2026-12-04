@@ -4,7 +4,7 @@
 // load the plugin kinds themselves (registry.ts) and only need the ids a team turned off.
 import { resolveKind } from "../shared/kind";
 import { DISABLED_KINDS } from "../shared/kind-room";
-import { LABS } from "./labs.generated";
+import { PLUGIN_KINDS } from "./plugins.generated";
 
 /** Point voting's id (core/points.json). */
 export const POINTS_KIND_ID = "points";
@@ -20,7 +20,7 @@ export interface BuiltinKind {
 }
 
 /** Every plugin kind that isn't switched off and whose `next` rules resolve, as registry.ts. */
-const plugins = LABS.filter((kind) => !DISABLED_KINDS.includes(kind.id)).filter(
+const plugins = PLUGIN_KINDS.filter((kind) => !DISABLED_KINDS.includes(kind.id)).filter(
   (kind, _, live) => resolveKind(kind, (id) => live.find((k) => k.id === id)) !== null,
 );
 

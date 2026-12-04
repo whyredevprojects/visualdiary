@@ -73,8 +73,8 @@ test("point voting: a round from vote to new round", async ({ page }) => {
   await openRoom(page);
   await expectRoomIntact(page);
   await expect(ballotOptions(page, { ballot: "cards" })).toHaveCount(12);
-  // Plugin kinds stay out of sight until the room asks for them
-  await expect(page.getByRole("radio")).toHaveCount(2);
+  // Every plugin kind is on offer next to the two modes, with no toggle to show them
+  await expect(page.getByRole("radio")).toHaveCount(2 + kinds.length);
 
   await page.locator("app-ballot").getByRole("button", { name: "5", exact: true }).click();
   await expect(page.getByText("All votes in!")).toBeVisible();
@@ -88,11 +88,9 @@ test("point voting: a round from vote to new round", async ({ page }) => {
 });
 
 for (const kind of kinds) {
-  test(`Labs: ${kind.title} (${kind.id})`, async ({ page }) => {
+  test(`plugin kind: ${kind.title} (${kind.id})`, async ({ page }) => {
     await openRoom(page);
-    await page.getByRole("button", { name: "Labs", exact: true }).click();
-    const pick = page.getByRole("radio", { name: kind.title });
-    await expect(pick).toContainText("Labs");
+    const pick = page.getByRole("radio", { name: kind.title, exact: true });
     await pick.click();
     await expect(pick).toHaveAttribute("aria-checked", "true");
     await expectRoomIntact(page);
@@ -237,8 +235,6 @@ test("a creator saves a voting type, turns it on for a team; a member votes with
   await member.getByRole("button", { name: "Start session" }).click();
   const pick = member.getByRole("radio", { name: new RegExp(title) });
   await expect(pick).toContainText("Custom");
-  // A team room has no Labs toggle
-  await expect(member.getByRole("button", { name: "Labs", exact: true })).toHaveCount(0);
   await pick.click();
   await expect(pick).toHaveAttribute("aria-checked", "true");
   await member.locator("app-ballot wa-radio").first().click();

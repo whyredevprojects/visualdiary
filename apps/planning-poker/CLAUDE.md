@@ -39,7 +39,7 @@ pnpm run typecheck   # tsc for the app, its specs, party/, its specs and the wor
 pnpm run preview     # Production build served by `wrangler dev` on :8787 (app + Worker)
 pnpm run deploy      # Build + `wrangler deploy` (normally done by CI, see below)
 pnpm run db:migrate:local  # Apply the D1 migrations locally
-pnpm run kinds       # Check plugins/*/kind.json and write src/app/kinds/labs.generated.ts
+pnpm run kinds       # Check plugins/*/kind.json and write src/app/kinds/plugins.generated.ts
                      # (git-ignored; build, start, dev, test and typecheck run it first)
 pnpm run e2e         # Playwright smoke test (e2e/) against `pnpm run e2e:server`: a production
                      # build, local D1 migrations and `wrangler dev` with the fake accounts on :8797
@@ -107,12 +107,14 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 - **Voting types ("kinds")**: a kind is one JSON manifest (`shared/kind.ts`, schema 1:
   `checkManifest`, `resolveKind`, `parseKind`, `checkKindSet`). Three sources: core
   (`kinds/core.ts`: Point voting; the confidence check is a room mode), the repository's
-  `plugins/<id>/kind.json` (collected into `kinds/labs.generated.ts` by `scripts/check-plugins.ts`,
-  loaded on first use by `kinds/registry.ts`), and voting types people save in the app
+  `plugins/<id>/kind.json` (collected into `kinds/plugins.generated.ts` by
+  `scripts/check-plugins.ts`, loaded by `kinds/registry.ts` as a small lazy chunk when a room
+  opens, never in `main`), and voting types people save in the app
   (`custom_kinds`, ids `custom-` + 20 hex; `shared/custom-kind.ts` is the check path, run by the
   editor and by the Worker on every save and read). `kinds/builtin.ts` lists the built-in ones.
   A room copies the resolved kind into its Yjs doc when it picks it, so a running round never
-  changes. Kill switch and promotion: `DISABLED_KINDS`, `PROMOTED_KINDS` in `shared/kind-room.ts`.
+  changes. A merged plugin kind is live in every room at once; the kill switch is
+  `DISABLED_KINDS` in `shared/kind-room.ts`.
   Spec: `docs/planning-poker/custom-kinds-ux.md` (repo root); plugin rules: `plugins/README.md`
   and `kind-skill/SKILL.md` (also copied into the build as `/kind-skill/SKILL.md`)
 - **What a room offers**: each team stores overrides in `team_kind_settings`: built-in types
@@ -122,8 +124,9 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   types per person, 12 saved types on per team; at least one voting type stays on (the
   confidence check doesn't count; 409 `last_kind`, guarded in SQL). A creator who leaves keeps
   their types on and can still edit them; a deleted account's types stay on, frozen. Team rooms
-  offer exactly what is on, with no Labs toggle; quick rooms keep Labs and, for a signed-in
-  person, add their own saved types and those on in their teams (`room/quick-kinds.ts`, a
+  offer exactly what is on. Quick rooms offer every built-in type (core, confidence and every
+  plugin kind, shown like the core ones) and, for a signed-in person, their own saved types and
+  those on in their teams (`room/quick-kinds.ts`, a
   dynamic import, so `AuthService` stays out of `main`; signed out it offers nothing and never
   sends anyone to log in)
 
@@ -152,10 +155,10 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)       |
 | `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions, voting types)       |
 | `src/app/shared/kind.ts`               | The kind contract: manifest check, `resolveKind`, `parseKind`, `checkKindSet`, `KIND_LIMITS`  |
-| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `PROMOTED_KINDS`, `roomKind`, history entries   |
+| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, history entries                     |
 | `src/app/shared/custom-kind.ts`        | Check path for saved voting types (client editor + Worker): `checkCustomKind`, `brokenBySave` |
-| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `labs.generated.ts`     |
-| `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `labs.generated.ts`; refuses `custom-` names    |
+| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `plugins.generated.ts`  |
+| `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `plugins.generated.ts`; refuses `custom-` names |
 | `plugins/`                             | Plugin voting types: only `<id>/kind.json` and `README.md` (author-mergeable PRs)             |
 | `kind-skill/SKILL.md`                  | The `voting-kind` skill: the kind contract in prose (`party/kind-skill.spec.ts` pins it)      |
 | `src/app/voting-types/`                | My voting types: list, editor (live check, preview), Teams dialog (`/voting-types…`)          |
@@ -240,8 +243,9 @@ All room state lives in `RoomService` via Yjs maps:
 - `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`, timer keys, `mode`
   (`points` | `confidence`, server-written) and the kind keys of `shared/kind-room.ts`: `kind`
   (the picked kind, resolved; missing = point voting), `stage` (the `next` stage being played,
-  server-written), `settings` (the round's settings), `labs` (quick rooms: show plugin kinds),
+  server-written), `settings` (the round's settings),
   `kindRev` (the picked saved type's `rev`; New Round takes a newer version, never an older one)
+  Rooms written by older clients may also hold `labs` (a removed toggle); nothing reads it
 - `votes` map: `peerId → vote value`
 - `history` array: past rounds
 

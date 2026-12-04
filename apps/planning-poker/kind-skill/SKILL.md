@@ -47,8 +47,8 @@ Check, try, merge:
   `node apps/planning-poker/scripts/check-plugins.ts`. It prints `Plugin kinds: N OK (…)` or one
   line per problem. The same check runs on every pull request.
 - **Try**: `pnpm install` once, then `pnpm --filter planning-poker dev`. Open
-  http://localhost:4200, open a quick room, press **Labs** and pick the voting type. New voting types
-  only show in rooms that turned Labs on.
+  http://localhost:4200, open a quick room and pick the voting type. Once merged and deployed, a
+  voting type is on offer in every room straight away (a team can turn it off for its rooms).
 - **Merge**: a pull request that changes nothing but `kind.json` files under
   `apps/planning-poker/plugins/` (and that folder's `README.md`) can be merged by its author once
   the checks pass. If it touches any other file it waits for the owner's review, so put nothing

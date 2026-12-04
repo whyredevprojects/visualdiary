@@ -19,22 +19,19 @@ export const KIND_KEY = "kind";
 export const STAGE_KEY = "stage";
 /** The round's settings (see `parseSettings`), stored as one replaced value. */
 export const SETTINGS_KEY = "settings";
-/** Whether the room shows plugin kinds. */
-export const LABS_KEY = "labs";
 /**
  * The `rev` (TeamKindDto) of the saved voting type the room picked, written with it. New Round
  * (and picking it again) takes a newer version from the team's list; never an older one.
  */
 export const KIND_REV_KEY = "kindRev";
+// Rooms written by older clients may also hold `labs` (a toggle that's gone); nothing reads it.
 
 /**
  * The kill switch: ids of plugin kinds that are off everywhere. Rooms playing one fall back to
- * point voting, and nobody can pick it.
+ * point voting, and nobody can pick it. A merged plugin kind is live in every room at once, so
+ * this is how to take one back quickly.
  */
 export const DISABLED_KINDS: readonly string[] = [];
-
-/** Plugin kinds that graduated: every room can pick them, without Labs and without its tag. */
-export const PROMOTED_KINDS: readonly string[] = [];
 
 const disabled = (kind: ResolvedKind): boolean =>
   DISABLED_KINDS.includes(kind.id) || (kind.next ?? []).some((rule) => disabled(rule.kind));

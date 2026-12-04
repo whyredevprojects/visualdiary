@@ -267,6 +267,12 @@ Things only the test pull requests can confirm:
    save and every read. So the strictness of `kind.ts` guards both lanes, and a change to it
    needs the owner's review whichever lane prompted it. `check-plugins.ts` also refuses folder
    names starting with `custom-`, the prefix of saved types' ids, so the two lanes can't collide.
+   A merged plugin kind is live in every room as soon as `main` deploys: every quick room offers
+   it, and every team room too unless the team turned it off. There is no opt-in step between
+   the merge and the rooms. The ways to take one back without a revert are `DISABLED_KINDS` in
+   `apps/planning-poker/src/app/shared/kind-room.ts` (owner-only; it switches the kind off
+   everywhere, and rooms playing it fall back to point voting) and, per team, its owner and
+   admins turning the kind off in the team's settings.
 6. **Other Write-role powers** that don't touch code or secrets: creating tags and releases (no
    workflow deploys on them), deleting unprotected branches (C3), dismissing reviews, re-running or
    cancelling CI, creating an empty environment by naming it in a branch workflow (it gets no

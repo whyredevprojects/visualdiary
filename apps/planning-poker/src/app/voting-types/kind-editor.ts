@@ -284,10 +284,10 @@ export class KindEditorComponent implements OnInit {
 
   ngOnInit(): void {
     void this.load();
-    void import("../kinds/labs.generated").then(({ LABS }) =>
+    void import("../kinds/plugins.generated").then(({ PLUGIN_KINDS }) =>
       this.starters.update((s) => [
         ...s,
-        ...LABS.map((manifest) => ({ id: manifest.id, title: manifest.title, manifest })),
+        ...PLUGIN_KINDS.map((manifest) => ({ id: manifest.id, title: manifest.title, manifest })),
       ]),
     );
   }

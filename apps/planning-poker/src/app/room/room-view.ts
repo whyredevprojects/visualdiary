@@ -10,10 +10,9 @@ import {
 } from "@angular/core";
 import confetti from "canvas-confetti";
 import { POINTS } from "../kinds/core";
-import { loadLabKinds } from "../kinds/registry";
+import { loadPluginKinds } from "../kinds/registry";
 import { type RoomMode, RoomService } from "../services/room.service";
 import type { ResolvedKind } from "../shared/kind";
-import { PROMOTED_KINDS } from "../shared/kind-room";
 import type { TeamKindsDto } from "../shared/team-api";
 import { ActionBarComponent } from "./action-bar/action-bar";
 import { BallotComponent } from "./ballot/ballot";
@@ -87,9 +86,6 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
               (click)="room.selectKind(kind)"
             >
               {{ kind.title }}
-              @if (!team() && !promoted.includes(kind.id)) {
-                <wa-badge variant="warning" pill>Labs</wa-badge>
-              }
             </wa-button>
           }
           @for (saved of savedKinds(); track saved.kind.id) {
@@ -133,20 +129,6 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
           </span>
         } @else if (room.checkPhase() === 'checking') {
           <span class="mode-hint">Finish or cancel this check to change mode</span>
-        }
-        @if (!team()) {
-        <wa-button
-          class="labs-toggle"
-          size="s"
-          variant="neutral"
-          [attr.appearance]="room.labs() ? 'filled' : 'plain'"
-          [attr.aria-pressed]="room.labs()"
-          title="Voting types that are still being tried out"
-          (click)="room.toggleLabs()"
-        >
-          <wa-icon slot="start" name="flask"></wa-icon>
-          Labs
-        </wa-button>
         }
       </div>
 
@@ -222,10 +204,6 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
       display: inline-flex;
     }
 
-    .labs-toggle {
-      margin-inline-start: auto;
-    }
-
     .segmented wa-button:first-child::part(base) {
       border-top-right-radius: 0;
       border-bottom-right-radius: 0;
@@ -256,9 +234,9 @@ export class RoomViewComponent {
   /** What the header's copy-link button shows; defaults to the room code from the URL. */
   readonly sessionLabel = input<string | null>(null);
   /**
-   * A team room: the picker offers exactly the voting types the team has on (`kindList`), with
-   * no Labs toggle. A quick room offers point voting, the confidence check, Labs behind its
-   * toggle, and the saved types in `kindList`.
+   * A team room: the picker offers exactly the voting types the team has on (`kindList`). A
+   * quick room offers every built-in one (point voting, the confidence check and the plugin
+   * kinds) and the saved types in `kindList`.
    */
   readonly team = input(false);
   /**
@@ -273,19 +251,15 @@ export class RoomViewComponent {
   ];
 
   readonly points = POINTS;
-  readonly promoted = PROMOTED_KINDS;
-  private readonly labKinds = signal<readonly ResolvedKind[] | null>(null);
+  private readonly loadedPlugins = signal<readonly ResolvedKind[] | null>(null);
   private readonly off = computed(() => new Set(this.kindList()?.off ?? []));
   /**
-   * The plugin kinds this room can pick. Team rooms: those the team has on (none until both lists
-   * load). Quick rooms: all of them with Labs on, else the promoted ones.
+   * The plugin kinds this room can pick: those not turned off (a quick room turns none off).
+   * Team rooms offer none until the team's list loads too.
    */
   readonly pluginKinds = computed(() => {
-    const labs = this.labKinds() ?? [];
-    if (this.team()) {
-      return this.kindList() ? labs.filter((kind) => !this.off().has(kind.id)) : [];
-    }
-    return labs.filter((kind) => this.room.labs() || PROMOTED_KINDS.includes(kind.id));
+    if (this.team() && !this.kindList()) return [];
+    return (this.loadedPlugins() ?? []).filter((kind) => !this.off().has(kind.id));
   });
   /**
    * The saved types offered, by title. A button whose title another one in the picker shares
@@ -317,7 +291,7 @@ export class RoomViewComponent {
     () =>
       this.team() &&
       this.kindList() !== null &&
-      this.labKinds() !== null &&
+      this.loadedPlugins() !== null &&
       this.off().has(POINTS.id) &&
       this.pluginKinds().length === 0 &&
       this.savedKinds().length === 0,
@@ -340,7 +314,7 @@ export class RoomViewComponent {
    */
   readonly removedKind = computed(() => {
     const picked = this.room.pickedKind();
-    if (!this.team() || !this.kindList() || this.labKinds() === null || picked === POINTS) {
+    if (!this.team() || !this.kindList() || this.loadedPlugins() === null || picked === POINTS) {
       return null;
     }
     const offered = [...this.pluginKinds(), ...this.savedKinds().map((k) => k.kind)];
@@ -366,13 +340,10 @@ export class RoomViewComponent {
       if (plugin) this.room.selectKind(plugin);
       else if (saved) this.room.selectKind(saved.kind, saved.rev);
     });
-    effect(() => {
-      if (!this.team() && !this.room.labs() && PROMOTED_KINDS.length === 0) return;
-      loadLabKinds().then(
-        (kinds) => this.labKinds.set(kinds),
-        (err: unknown) => console.error("Failed to load the Labs voting types", err),
-      );
-    });
+    loadPluginKinds().then(
+      (kinds) => this.loadedPlugins.set(kinds),
+      (err: unknown) => console.error("Failed to load the plugin voting types", err),
+    );
     // Confidence check: celebrate only when we watched the check finish, not on load/join
     let lastCheckPhase = this.room.checkPhase();
     effect(() => {

@@ -22,11 +22,11 @@ import {
   type SettingValue,
   summarize,
 } from "../shared/kind";
-import { DISABLED_KINDS, PROMOTED_KINDS, roomKind, roundEntry } from "../shared/kind-room";
+import { DISABLED_KINDS, roomKind, roundEntry } from "../shared/kind-room";
 import { POINTS } from "./core";
 import points from "./core/points.json";
-import { LABS } from "./labs.generated";
-import { loadLabKinds } from "./registry";
+import { PLUGIN_KINDS } from "./plugins.generated";
+import { loadPluginKinds } from "./registry";
 
 const RESERVED = ["points", "confidence"];
 const GARBAGE: unknown[] = [
@@ -60,13 +60,15 @@ function filledIn(kind: ResolvedKind): Settings {
   return settings;
 }
 
-const labs = LABS.flatMap((kind) => resolveKind(kind, (id) => LABS.find((k) => k.id === id)) ?? []);
+const plugins = PLUGIN_KINDS.flatMap(
+  (kind) => resolveKind(kind, (id) => PLUGIN_KINDS.find((k) => k.id === id)) ?? [],
+);
 // Every kind a room can end up playing: the ones it can pick and the ones those lead to
 const stages = (kind: ResolvedKind): ResolvedKind[] => [
   kind,
   ...(kind.next ?? []).flatMap((rule) => stages(rule.kind)),
 ];
-const playable = [POINTS, ...labs].flatMap(stages);
+const playable = [POINTS, ...plugins].flatMap(stages);
 
 describe("the registry", () => {
   it("CONTRACT-01: point voting is a manifest like any other", () => {
@@ -76,24 +78,24 @@ describe("the registry", () => {
   });
 
   it("CONTRACT-02: every plugin manifest is valid and resolves", () => {
-    for (const kind of LABS) expect(checkManifest(kind).problems, kind.id).toBeNull();
-    expect(labs.map((kind) => kind.id)).toEqual(LABS.map((kind) => kind.id));
+    for (const kind of PLUGIN_KINDS) expect(checkManifest(kind).problems, kind.id).toBeNull();
+    expect(plugins.map((kind) => kind.id)).toEqual(PLUGIN_KINDS.map((kind) => kind.id));
   });
 
   it("CONTRACT-03: plugin ids are unique and leave the built-in ones alone", () => {
-    const ids = LABS.map((kind) => kind.id);
+    const ids = PLUGIN_KINDS.map((kind) => kind.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.filter((id) => RESERVED.includes(id))).toEqual([]);
   });
 
   it("CONTRACT-04: the app loads every plugin kind that isn't switched off", async () => {
-    const loaded = await loadLabKinds();
-    expect(loaded).toEqual(labs.filter((kind) => !DISABLED_KINDS.includes(kind.id)));
+    const loaded = await loadPluginKinds();
+    expect(loaded).toEqual(plugins.filter((kind) => !DISABLED_KINDS.includes(kind.id)));
   });
 
-  it("CONTRACT-05: the kill switch and the promotions name kinds that exist", () => {
-    const ids = LABS.map((kind) => kind.id);
-    expect([...DISABLED_KINDS, ...PROMOTED_KINDS].filter((id) => !ids.includes(id))).toEqual([]);
+  it("CONTRACT-05: the kill switch names kinds that exist", () => {
+    const ids = PLUGIN_KINDS.map((kind) => kind.id);
+    expect(DISABLED_KINDS.filter((id) => !ids.includes(id))).toEqual([]);
   });
 });
 

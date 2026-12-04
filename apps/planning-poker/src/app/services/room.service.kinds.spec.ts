@@ -62,7 +62,6 @@ describe("the room's kind", () => {
       "89",
       "?",
     ]);
-    expect(svc.labs()).toBe(false);
   });
 
   it.each([
@@ -149,16 +148,14 @@ describe("the room's kind", () => {
     p.remote((d) => {
       session(d).set("kind", POLL);
       session(d).set("settings", POLL_SETTINGS);
-      session(d).set("labs", true);
     });
     svc.disconnect();
     expect(svc.kind()).toBe(POINTS);
     expect(svc.settings()).toEqual({});
-    expect(svc.labs()).toBe(false);
   });
 });
 
-describe("settings and Labs", () => {
+describe("settings", () => {
   it("SVC-KIND-10: setSetting replaces the round's settings as one value", () => {
     svc.selectKind(POLL);
     svc.setSetting("question", "Lunch?");
@@ -183,24 +180,14 @@ describe("settings and Labs", () => {
     expect(session().has("settings")).toBe(false);
   });
 
-  it("SVC-KIND-12: toggleLabs shows the plugin kinds to the whole room", () => {
-    svc.toggleLabs();
-    expect(session().get("labs")).toBe(true);
-    expect(svc.labs()).toBe(true);
-    svc.toggleLabs();
-    expect(svc.labs()).toBe(false);
-  });
-
-  it("SVC-KIND-13: turning Labs off takes the room off a plugin kind, in whatever mode", () => {
-    svc.toggleLabs();
+  it("SVC-KIND-12: a `labs` key from an old client changes nothing", () => {
     svc.selectKind(MOOD);
     svc.vote("up");
-    p.remote((d) => session(d).set("mode", "confidence"));
-    svc.toggleLabs();
-    expect(svc.pickedKind()).toBe(POINTS);
-    expect(svc.votes()).toEqual({});
-    // The room stays in its mode
-    expect(requests()).toEqual([]);
+    p.remote((d) => session(d).set("labs", true));
+    p.remote((d) => session(d).set("labs", false));
+    expect(svc.pickedKind()).toEqual(MOOD);
+    expect(svc.votes()).toEqual({ me: "up" });
+    expect(session().get("labs")).toBe(false);
   });
 });
 
@@ -357,15 +344,5 @@ describe("saved voting types and kindRev", () => {
     expect(svc.kindRev()).toBe(15);
     svc.newRound();
     expect(svc.pickedKind().title).toBe("Mood v15");
-  });
-
-  it("SVC-KIND-REV-04: turning Labs off keeps a saved type", () => {
-    svc.toggleLabs();
-    svc.selectKind(SAVED, 3);
-    svc.vote("up");
-    svc.toggleLabs();
-    expect(svc.labs()).toBe(false);
-    expect(svc.pickedKind().id).toBe(SAVED.id);
-    expect(svc.votes()).toEqual({ me: "up" });
   });
 });

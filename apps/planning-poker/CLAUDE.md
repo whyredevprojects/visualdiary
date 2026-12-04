@@ -109,7 +109,7 @@ running during a deploy).
 | `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                |
 | `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts` |
 | `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                              |
-| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end) |
+| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end)  |
 | `src/app/services/lobby.service.ts`    | Client for a room lobby socket (partysocket); provided by the room page                    |
 | `src/app/teams/team-room-page.ts`      | Room page: lobby, joining transition, session view, history; old session links redirect    |
 | `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)    |

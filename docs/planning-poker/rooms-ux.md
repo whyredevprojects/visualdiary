@@ -12,29 +12,29 @@ The room link is the only link anyone needs. It goes in the calendar invite once
 
 ### Decisions in one table
 
-| Question | Decision | Why |
-| --- | --- | --- |
-| Rooms vs. loose sessions | Rooms **replace** loose sessions. Every session belongs to exactly one room. | One model. A second, room-less kind of session would need its own list, its own history and its own explanation. |
-| "I just want a quick session" | Every team is created with a room called **General**. Starting a session there is one click. | That is the "+" button, without a separate concept. |
-| Existing sessions | Moved into each team's General room by the migration (section 8). | Nothing is lost and no one has to sort anything. |
-| Concurrent sessions in a room | **One live session per room.** | "Go to the room and you are in the meeting" only works if there is one meeting. Two parallel meetings are two rooms. |
-| Who starts and ends sessions | Any team member. | Same as today (any member can create, close and reopen). |
-| Arriving while a session is live | You go straight into it. | The room is the meeting. |
-| Session ends | Everyone returns to the room lobby. | The next session (or the next item batch) starts from the same place. |
-| Forgotten sessions | A live session ends by itself once the room has been empty for 30 minutes. | People close tabs, they don't press End. A room stuck "live" would never show its lobby again. |
-| Lobby presence | Yes: the lobby shows who is waiting. | "Is everyone here?" is the reason to wait. |
-| Room URL | `/team/:teamId/room/:roomId` (UUID). The URL does not change when a session starts or ends. | Survives renames; one bookmark. |
+| Question                         | Decision                                                                                     | Why                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Rooms vs. loose sessions         | Rooms **replace** loose sessions. Every session belongs to exactly one room.                 | One model. A second, room-less kind of session would need its own list, its own history and its own explanation.     |
+| "I just want a quick session"    | Every team is created with a room called **General**. Starting a session there is one click. | That is the "+" button, without a separate concept.                                                                  |
+| Existing sessions                | Moved into each team's General room by the migration (section 8).                            | Nothing is lost and no one has to sort anything.                                                                     |
+| Concurrent sessions in a room    | **One live session per room.**                                                               | "Go to the room and you are in the meeting" only works if there is one meeting. Two parallel meetings are two rooms. |
+| Who starts and ends sessions     | Any team member.                                                                             | Same as today (any member can create, close and reopen).                                                             |
+| Arriving while a session is live | You go straight into it.                                                                     | The room is the meeting.                                                                                             |
+| Session ends                     | Everyone returns to the room lobby.                                                          | The next session (or the next item batch) starts from the same place.                                                |
+| Forgotten sessions               | A live session ends by itself once the room has been empty for 30 minutes.                   | People close tabs, they don't press End. A room stuck "live" would never show its lobby again.                       |
+| Lobby presence                   | Yes: the lobby shows who is waiting.                                                         | "Is everyone here?" is the reason to wait.                                                                           |
+| Room URL                         | `/team/:teamId/room/:roomId` (UUID). The URL does not change when a session starts or ends.  | Survives renames; one bookmark.                                                                                      |
 
 ### Words in the UI
 
-| Word | Meaning | Replaces |
-| --- | --- | --- |
-| **Room** | A permanent place in a team. | — |
-| **Lobby** | The room while no session is live. Used sparingly ("Back in the lobby"); the page is titled with the room's name. | — |
-| **Session** | One sitting of estimation in a room. Live, then ended. | — |
-| **Live** | A session that is running. | "Open" |
-| **Start / End / Resume** | Session verbs. | "Start / Close / Reopen" |
-| **Quick room** | The anonymous code room on the landing page. Unchanged. | — |
+| Word                     | Meaning                                                                                                           | Replaces                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| **Room**                 | A permanent place in a team.                                                                                      | —                        |
+| **Lobby**                | The room while no session is live. Used sparingly ("Back in the lobby"); the page is titled with the room's name. | —                        |
+| **Session**              | One sitting of estimation in a room. Live, then ended.                                                            | —                        |
+| **Live**                 | A session that is running.                                                                                        | "Open"                   |
+| **Start / End / Resume** | Session verbs.                                                                                                    | "Start / Close / Reopen" |
+| **Quick room**           | The anonymous code room on the landing page. Unchanged.                                                           | —                        |
 
 "Room" already means the quick room on the landing page. That's fine for people: the landing page always says "Quick room", and inside a team a room is always a team room. The two never appear on the same screen without the qualifier.
 
@@ -42,13 +42,13 @@ The room link is the only link anyone needs. It goes in the calendar invite once
 
 The code needs more care, because "team room" is taken today by things that are really about sessions.
 
-| Thing | Name in code | Notes |
-| --- | --- | --- |
-| The new entity | `TeamRoom` (`team_rooms`, `TeamRoomDto`, `roomId`) | Matches the UI word. |
-| The session page component | `TeamSessionViewComponent` (`team-session-view.ts`) | Rename of today's `TeamRoomComponent` / `team-room.ts`. |
+| Thing                                             | Name in code                                                                                 | Notes                                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| The new entity                                    | `TeamRoom` (`team_rooms`, `TeamRoomDto`, `roomId`)                                           | Matches the UI word.                                                                                            |
+| The session page component                        | `TeamSessionViewComponent` (`team-session-view.ts`)                                          | Rename of today's `TeamRoomComponent` / `team-room.ts`.                                                         |
 | The session's Durable Object name `t-{sessionId}` | "session channel": `sessionChannelName()`, `SESSION_CHANNEL_PATTERN`, `sessionIdOfChannel()` | Renames of `teamRoomName`, `TEAM_ROOM_PATTERN`, `teamSessionIdOf`. `TeamSessionDto.roomName` becomes `channel`. |
-| The room's realtime Durable Object `r-{roomId}` | "lobby": class `RoomLobby`, `lobbyChannelName()`, `LOBBY_CHANNEL_PATTERN`, `LobbyService` | New. |
-| Quick rooms | unchanged (`src/app/room/`, `RoomService`, `anonymousRoomName`) | `RoomService` and `RoomViewComponent` keep their names: they are the poker table, used by both. |
+| The room's realtime Durable Object `r-{roomId}`   | "lobby": class `RoomLobby`, `lobbyChannelName()`, `LOBBY_CHANNEL_PATTERN`, `LobbyService`    | New.                                                                                                            |
+| Quick rooms                                       | unchanged (`src/app/room/`, `RoomService`, `anonymousRoomName`)                              | `RoomService` and `RoomViewComponent` keep their names: they are the poker table, used by both.                 |
 
 Rule of thumb for reviewers: **room** = D1 entity, **channel** = a Durable Object instance name, **lobby** = the room's channel, **session** = one sitting and its poker table.
 
@@ -56,13 +56,13 @@ Rule of thumb for reviewers: **room** = D1 entity, **channel** = a Durable Objec
 
 ### Routes
 
-| Route | Page | Notes |
-| --- | --- | --- |
-| `/` | Landing | Teams panel shows "1 live" instead of "1 open session". |
-| `/team/:teamId` | Team page | Redesigned around the room list (section 3). |
-| `/team/:teamId/room/:roomId` | Room page | Lobby or live session, by the room's state. New. |
-| `/team/:teamId/session/:sessionId` | Redirect | Live session: replace with its room URL. Ended: replace with the room URL plus `?session=:sessionId`, which scrolls to and highlights that row in the history. Keeps old links and bookmarks working. |
-| `/room/:code`, `/join/:token` | unchanged | |
+| Route                              | Page      | Notes                                                                                                                                                                                                 |
+| ---------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                | Landing   | Teams panel shows "1 live" instead of "1 open session".                                                                                                                                               |
+| `/team/:teamId`                    | Team page | Redesigned around the room list (section 3).                                                                                                                                                          |
+| `/team/:teamId/room/:roomId`       | Room page | Lobby or live session, by the room's state. New.                                                                                                                                                      |
+| `/team/:teamId/session/:sessionId` | Redirect  | Live session: replace with its room URL. Ended: replace with the room URL plus `?session=:sessionId`, which scrolls to and highlights that row in the history. Keeps old links and bookmarks working. |
+| `/room/:code`, `/join/:token`      | unchanged |                                                                                                                                                                                                       |
 
 All team routes keep `signedInGuard`. The room page loads `roomElements()` and `teamElements()` like the session page does today.
 
@@ -134,14 +134,14 @@ Later: list each team's rooms on the landing page for one-click entry.
 
 One component, `TeamRoomPageComponent`, at one URL. What it shows is a function of the room's state, which comes from the lobby socket (section 9) with the REST detail as first paint and fallback.
 
-| Room state | View |
-| --- | --- |
-| loading | spinner |
-| no live session | **Lobby** |
-| live session | **Session** |
-| archived | **Archived** (history only) |
-| not found / not a member | notice card, "Your teams" (same wording pattern as today's session page) |
-| removed from team while here | notice card "You left this team" |
+| Room state                   | View                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| loading                      | spinner                                                                  |
+| no live session              | **Lobby**                                                                |
+| live session                 | **Session**                                                              |
+| archived                     | **Archived** (history only)                                              |
+| not found / not a member     | notice card, "Your teams" (same wording pattern as today's session page) |
+| removed from team while here | notice card "You left this team"                                         |
 
 ### 4.1 Lobby
 
@@ -180,7 +180,7 @@ History
   1. The lobby card is replaced by "**Dana started Sprint 42 refinement.** Joining…" for about 1.2 seconds (a fade; with `prefers-reduced-motion`, no animation, same text and delay).
   2. The session view takes over. Focus moves to the session heading; a polite live region announces "Session started by Dana".
   3. If the tab is in the background, `document.title` becomes "● Session started · Checkout" until the tab is focused.
-  There is no "join?" prompt and no cancel. Being in the room is the consent. The delay exists so the screen doesn't change under someone's cursor without a word of explanation.
+     There is no "join?" prompt and no cancel. Being in the room is the consent. The delay exists so the screen doesn't change under someone's cursor without a word of explanation.
 - **Arriving when a session is live.** No transition and no lobby: straight to the session view.
 - **After a session ends**, the lobby shows a dismissible line above the Start card for the rest of the visit: "**Sprint 42 refinement** ended by Dana. It's in the history below." The ended session is the first history row.
 
@@ -236,14 +236,14 @@ Room name with an "Archived" badge, the line "This room is archived. Its history
 
 Existing roles are `owner` (exactly one per team) and `member`. Today: any member starts, closes and reopens sessions and can copy the invite link; only the owner renames or deletes the team, replaces the invite link, removes members and transfers ownership. Rooms follow the same line: everyday actions for everyone, structure and destruction for the owner.
 
-| Action | Member | Owner |
-| --- | --- | --- |
-| Open a room, see presence and history | yes | yes |
-| Start, end, resume a session | yes | yes |
-| Create a room | yes | yes |
-| Rename a room | yes | yes |
-| Archive / unarchive a room | no | yes |
-| Delete a room (and its sessions) | no | yes |
+| Action                                | Member | Owner |
+| ------------------------------------- | ------ | ----- |
+| Open a room, see presence and history | yes    | yes   |
+| Start, end, resume a session          | yes    | yes   |
+| Create a room                         | yes    | yes   |
+| Rename a room                         | yes    | yes   |
+| Archive / unarchive a room            | no     | yes   |
+| Delete a room (and its sessions)      | no     | yes   |
 
 Members see owner-only menu items hidden, not disabled. A member's direct API call gets 403, a non-member's 404, as everywhere else in the API.
 
@@ -264,47 +264,61 @@ All under `/api`, same conventions (401 / 404 / 403, same-origin writes, GETs wi
 
 ```ts
 interface TeamRoomDto {
-  id: string; teamId: string; name: string;
-  createdAt: number; archivedAt: number | null;
+  id: string;
+  teamId: string;
+  name: string;
+  createdAt: number;
+  archivedAt: number | null;
   /** The live session, or null (lobby). */
   liveSession: TeamSessionDto | null;
   /** Distinct people connected to the room right now (lobby or session); null if unavailable. */
   present: number | null;
-  sessionCount: number;            // ended sessions
-  lastSessionAt: number | null;    // latest closedAt
+  sessionCount: number; // ended sessions
+  lastSessionAt: number | null; // latest closedAt
 }
 
-interface TeamSessionDto { /* as today, plus: */ roomId: string; channel: string /* was roomName */ }
+interface TeamSessionDto {
+  /* as today, plus: */ roomId: string;
+  channel: string /* was roomName */;
+}
 
 interface TeamDetailDto {
   /* id, name, createdAt, role, members, invite as today */
-  rooms: TeamRoomDto[];            // non-archived, by name
-  archivedRooms: TeamRoomDto[];    // by name; liveSession always null
+  rooms: TeamRoomDto[]; // non-archived, by name
+  archivedRooms: TeamRoomDto[]; // by name; liveSession always null
   /* openSessions, closedSessions: removed */
 }
 
 interface TeamRoomDetailDto {
-  team: { id: string; name: string }; role: TeamRole; room: TeamRoomDto;
-  history: SessionPageDto;         // first page
+  team: { id: string; name: string };
+  role: TeamRole;
+  room: TeamRoomDto;
+  history: SessionPageDto; // first page
 }
-interface SessionPageDto { sessions: TeamSessionDto[]; nextBefore: number | null }
-interface StartSessionResponse { session: TeamSessionDto; started: boolean }
+interface SessionPageDto {
+  sessions: TeamSessionDto[];
+  nextBefore: number | null;
+}
+interface StartSessionResponse {
+  session: TeamSessionDto;
+  started: boolean;
+}
 ```
 
-| Endpoint | Who | Result |
-| --- | --- | --- |
-| `GET /teams/:id` | member | `TeamDetailDto` with rooms |
-| `POST /teams` | any user | as today; also creates the General room |
-| `POST /teams/:id/rooms {name}` | member | 201 `TeamRoomDto`; 409 `name_taken`, 409 `room_limit` |
-| `GET /teams/:id/rooms/:roomId` | member | `TeamRoomDetailDto` |
-| `PATCH /teams/:id/rooms/:roomId {name?, archived?}` | member (`name`), owner (`archived`) | `TeamRoomDto` |
-| `DELETE /teams/:id/rooms/:roomId` | owner | 204 |
-| `GET /teams/:id/rooms/:roomId/sessions?before=` | member | `SessionPageDto` (20, by `closedAt` desc) |
-| `POST /teams/:id/rooms/:roomId/sessions {name?}` | member | 201 `started: true`, or 200 `started: false` with the session that is already live; 409 `room_archived` |
-| `GET /teams/:id/sessions/:sid` | member | as today plus `room: {id, name}` (the redirect route needs it) |
-| `POST /teams/:id/sessions/:sid/close` | member | as today, then notifies the lobby |
-| `POST /teams/:id/sessions/:sid/reopen` | member | as today; 409 `room_busy` if the room has another live session, 409 `room_archived` |
-| `POST /teams/:id/sessions` | — | 410 `gone`, message "Reload the page" (stale tabs) |
+| Endpoint                                            | Who                                 | Result                                                                                                  |
+| --------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `GET /teams/:id`                                    | member                              | `TeamDetailDto` with rooms                                                                              |
+| `POST /teams`                                       | any user                            | as today; also creates the General room                                                                 |
+| `POST /teams/:id/rooms {name}`                      | member                              | 201 `TeamRoomDto`; 409 `name_taken`, 409 `room_limit`                                                   |
+| `GET /teams/:id/rooms/:roomId`                      | member                              | `TeamRoomDetailDto`                                                                                     |
+| `PATCH /teams/:id/rooms/:roomId {name?, archived?}` | member (`name`), owner (`archived`) | `TeamRoomDto`                                                                                           |
+| `DELETE /teams/:id/rooms/:roomId`                   | owner                               | 204                                                                                                     |
+| `GET /teams/:id/rooms/:roomId/sessions?before=`     | member                              | `SessionPageDto` (20, by `closedAt` desc)                                                               |
+| `POST /teams/:id/rooms/:roomId/sessions {name?}`    | member                              | 201 `started: true`, or 200 `started: false` with the session that is already live; 409 `room_archived` |
+| `GET /teams/:id/sessions/:sid`                      | member                              | as today plus `room: {id, name}` (the redirect route needs it)                                          |
+| `POST /teams/:id/sessions/:sid/close`               | member                              | as today, then notifies the lobby                                                                       |
+| `POST /teams/:id/sessions/:sid/reopen`              | member                              | as today; 409 `room_busy` if the room has another live session, 409 `room_archived`                     |
+| `POST /teams/:id/sessions`                          | —                                   | 410 `gone`, message "Reload the page" (stale tabs)                                                      |
 
 An empty or missing session name gets the server default `{room name}` (the client normally sends the prefilled, localised one).
 
@@ -381,8 +395,14 @@ interface LobbyState {
   type: "state";
   room: { id: string; name: string };
   /** The live session to be in, or null: show the lobby. */
-  session: { id: string; name: string; channel: string;
-             startedBy: string; startedByName: string | null; startedAt: number } | null;
+  session: {
+    id: string;
+    name: string;
+    channel: string;
+    startedBy: string;
+    startedByName: string | null;
+    startedAt: number;
+  } | null;
   /** Set on the first state after a session ended, and kept until the next one starts. */
   lastEnded: { id: string; name: string; endedByName: string | null; auto: boolean } | null;
   /** Distinct people connected, by name; at most 50. */
@@ -399,14 +419,14 @@ Close codes (in `CLOSE_CODES`): existing `removed` 4403 and `unauthorized` 4401,
 
 The Worker tells it, after the D1 write, by RPC, with the same retry pattern as `disconnectRooms`:
 
-| D1 change (in `party/api/teams.ts`) | Then |
-| --- | --- |
-| session started or resumed | `lobby.refresh()` |
-| session ended | `disconnect` on the session channel (as today), then `lobby.refresh()` |
-| room renamed | `lobby.refresh()` |
-| room archived or deleted | end the live session if any, then `lobby.disconnect(null, roomGone)` |
-| member left or removed | `lobby.disconnect(userId, removed)` for each of the team's rooms, as well as the session channels |
-| team deleted | `lobby.disconnect(null, roomGone)` for each room |
+| D1 change (in `party/api/teams.ts`) | Then                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| session started or resumed          | `lobby.refresh()`                                                                                 |
+| session ended                       | `disconnect` on the session channel (as today), then `lobby.refresh()`                            |
+| room renamed                        | `lobby.refresh()`                                                                                 |
+| room archived or deleted            | end the live session if any, then `lobby.disconnect(null, roomGone)`                              |
+| member left or removed              | `lobby.disconnect(userId, removed)` for each of the team's rooms, as well as the session channels |
+| team deleted                        | `lobby.disconnect(null, roomGone)` for each room                                                  |
 
 `refresh()` carries no payload: the lobby reads the room and its live session from D1 and broadcasts. A missed or reordered RPC can therefore never leave the lobby with wrong data, only late data. Two things bound "late":
 
@@ -432,23 +452,23 @@ The lobby owns this, because it is the one place that knows whether anyone is at
 
 ## 10. Edge cases
 
-| Case | Behaviour |
-| --- | --- |
-| Lobby socket can't connect (offline, 503) | Room page works from REST: lobby or session by the 30-second poll. A quiet line under the presence area: "Reconnecting… you may join a few seconds late." Presence shows "—". |
-| Lobby says live, session channel refuses (ended a moment ago) | Stay on "Joining…" up to 5 seconds, re-fetch the room; show whatever it says. |
-| Session channel closes with `sessionClosed` before the lobby state arrives | Show the lobby immediately; the lobby state confirms. |
-| Start pressed while a session became live | 200 with `started: false`; join it. |
-| Resume pressed while another session is live | 409 `room_busy`: "A session is already running in this room." The button was disabled anyway; this covers the race. |
-| Same person in two tabs | One presence entry. Both tabs move together. |
-| Removed from the team while in a room | Both sockets close with 4403; "You left this team" notice. |
-| Room archived or deleted while people are in it | Live session ends; lobby closes with 4404; page re-fetches and shows the archived view or the not-found notice. |
-| Room renamed while people are in it | Heading updates on the next state. |
-| Signed out while waiting | 4401 or a 401 on the poll: `auth.signIn(router.url)`, returning to the same room. |
-| Old `/team/…/session/…` link to a deleted session | "Session not found" notice with a link to the team. |
-| Team has no rooms | Empty state on the team page (section 3). |
-| Background tab when a session starts | Joins anyway; the title shows "● Session started". |
-| Very long names | Room name ellipsised to one line in rows and headings; full name in `title`. |
-| Narrow screens | Team page rows stack name over status; header buttons collapse `Invite` into the `⋯` menu below 480 px. Lobby is a single centred column already. |
+| Case                                                                       | Behaviour                                                                                                                                                                     |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lobby socket can't connect (offline, 503)                                  | Room page works from REST: lobby or session by the 30-second poll. A quiet line under the presence area: "Reconnecting… you may join a few seconds late." Presence shows "—". |
+| Lobby says live, session channel refuses (ended a moment ago)              | Stay on "Joining…" up to 5 seconds, re-fetch the room; show whatever it says.                                                                                                 |
+| Session channel closes with `sessionClosed` before the lobby state arrives | Show the lobby immediately; the lobby state confirms.                                                                                                                         |
+| Start pressed while a session became live                                  | 200 with `started: false`; join it.                                                                                                                                           |
+| Resume pressed while another session is live                               | 409 `room_busy`: "A session is already running in this room." The button was disabled anyway; this covers the race.                                                           |
+| Same person in two tabs                                                    | One presence entry. Both tabs move together.                                                                                                                                  |
+| Removed from the team while in a room                                      | Both sockets close with 4403; "You left this team" notice.                                                                                                                    |
+| Room archived or deleted while people are in it                            | Live session ends; lobby closes with 4404; page re-fetches and shows the archived view or the not-found notice.                                                               |
+| Room renamed while people are in it                                        | Heading updates on the next state.                                                                                                                                            |
+| Signed out while waiting                                                   | 4401 or a 401 on the poll: `auth.signIn(router.url)`, returning to the same room.                                                                                             |
+| Old `/team/…/session/…` link to a deleted session                          | "Session not found" notice with a link to the team.                                                                                                                           |
+| Team has no rooms                                                          | Empty state on the team page (section 3).                                                                                                                                     |
+| Background tab when a session starts                                       | Joins anyway; the title shows "● Session started".                                                                                                                            |
+| Very long names                                                            | Room name ellipsised to one line in rows and headings; full name in `title`.                                                                                                  |
+| Narrow screens                                                             | Team page rows stack name over status; header buttons collapse `Invite` into the `⋯` menu below 480 px. Lobby is a single centred column already.                             |
 
 Accessibility: the room row is one link with an accessible name including its status ("Checkout, live, 5 people"). The live dot is never the only signal; the word "Live" is always there. Presence changes are not announced (too noisy); session start and end are, through a polite live region. The joining transition moves focus once, to the session heading.
 

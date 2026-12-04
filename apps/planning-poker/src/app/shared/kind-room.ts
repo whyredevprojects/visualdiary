@@ -21,6 +21,11 @@ export const STAGE_KEY = "stage";
 export const SETTINGS_KEY = "settings";
 /** Whether the room shows plugin kinds. */
 export const LABS_KEY = "labs";
+/**
+ * The `rev` (TeamKindDto) of the saved voting type the room picked, written with it. New Round
+ * (and picking it again) takes a newer version from the team's list; never an older one.
+ */
+export const KIND_REV_KEY = "kindRev";
 
 /**
  * The kill switch: ids of plugin kinds that are off everywhere. Rooms playing one fall back to

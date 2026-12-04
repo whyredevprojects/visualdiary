@@ -137,3 +137,14 @@ describe("check-plugins.ts", () => {
     expect(out).toContain("Plugin kinds: 3 problem(s).");
   });
 });
+
+describe("check-plugins.ts and saved voting types", () => {
+  it("PLUG-11: refuses a folder whose name starts with custom-, kept for saved types", () => {
+    put("custom-mood/kind.json", { ...KIND, id: "custom-mood" });
+    const { ok, out } = run(dir);
+    expect(out).toContain(
+      'plugins/custom-mood: ids starting with "custom-" are for voting types saved in the app',
+    );
+    expect(ok).toBe(false);
+  });
+});

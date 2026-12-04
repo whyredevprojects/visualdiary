@@ -43,6 +43,15 @@ export function createTeamApiStub() {
     session: fn<"session">(),
     closeSession: fn<"closeSession">(),
     reopenSession: fn<"reopenSession">(),
+    myKinds: fn<"myKinds">(),
+    createKind: fn<"createKind">(),
+    kind: fn<"kind">(),
+    updateKind: fn<"updateKind">(),
+    deleteKind: fn<"deleteKind">(),
+    teamKinds: fn<"teamKinds">(),
+    teamKind: fn<"teamKind">(),
+    availableKinds: fn<"availableKinds">(),
+    setTeamKind: fn<"setTeamKind">(),
     previewInvite: fn<"previewInvite">(),
     acceptInvite: fn<"acceptInvite">(),
   } satisfies ApiMethods;
@@ -91,6 +100,7 @@ export const teamDetail = (over: Partial<TeamDetailDto> = {}): TeamDetailDto => 
   openSessions: [],
   closedSessions: [],
   invite: { token: "tok", path: "/join/tok", createdAt: 5 },
+  kinds: [],
   ...over,
 });
 

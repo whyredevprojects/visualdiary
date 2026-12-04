@@ -9,6 +9,13 @@
 /** A kind's stable identity. History and `next` rules refer to it; the title is free to change. */
 export const KIND_ID = /^[a-z][a-z0-9-]{1,31}$/;
 
+/**
+ * The start of a saved voting type's id (`custom-` + 20 hex characters, `CUSTOM_KIND_ID` in
+ * team-api.ts). No plugin folder and no manifest id may start with it, so a saved type can never
+ * collide with a core, plugin or other person's kind.
+ */
+export const CUSTOM_KIND_PREFIX = "custom-";
+
 export const KIND_LIMITS = {
   title: 40,
   prompt: 120,
@@ -431,6 +438,58 @@ export function resolveKind(
     next.push({ ...rule, kind: resolved });
   }
   return { ...rest, next };
+}
+
+/**
+ * What is wrong with one kind of a set, by its index in the list given to `checkKindSet`.
+ * Findings, not sentences: the plugins check, the Worker and the editor each word them.
+ * - `reserved`: its id is one of the reserved ids (the built-in kinds').
+ * - `prefix`: its id starts with CUSTOM_KIND_PREFIX.
+ * - `taken`: an earlier kind of the list has its id.
+ * - `missing`: `next[rule]` names `id`, which no kind of the set has.
+ * - `chain`: its `next` rules chain more than KIND_LIMITS.depth kinds, or loop.
+ */
+export type KindSetFinding =
+  | { readonly index: number; readonly problem: "reserved" | "prefix" | "taken" }
+  | {
+      readonly index: number;
+      readonly problem: "missing";
+      readonly rule: number;
+      readonly id: string;
+    }
+  | { readonly index: number; readonly problem: "chain" };
+
+/**
+ * The rules for a set of kinds whose `next` rules name each other (the plugins folder, or one
+ * person's saved voting types): ids are unique, not reserved and don't start with
+ * CUSTOM_KIND_PREFIX; every `next` names a kind of the set; every chain resolves. A kind refused
+ * for its id is left out of the set: nothing can lead to it, and it isn't checked further.
+ * Findings about ids come first, then the others, each in the order of `kinds`.
+ */
+export function checkKindSet(
+  kinds: readonly KindDef[],
+  reserved: readonly string[],
+): KindSetFinding[] {
+  const findings: KindSetFinding[] = [];
+  const set = new Map<string, KindDef>();
+  kinds.forEach((kind, index) => {
+    if (reserved.includes(kind.id)) findings.push({ index, problem: "reserved" });
+    else if (kind.id.startsWith(CUSTOM_KIND_PREFIX)) findings.push({ index, problem: "prefix" });
+    else if (set.has(kind.id)) findings.push({ index, problem: "taken" });
+    else set.set(kind.id, kind);
+  });
+  const find = (id: string): KindDef | undefined => set.get(id);
+  kinds.forEach((kind, index) => {
+    if (set.get(kind.id) !== kind) return;
+    let missing = false;
+    (kind.next ?? []).forEach((rule, i) => {
+      if (find(rule.kind)) return;
+      missing = true;
+      findings.push({ index, problem: "missing", rule: i, id: rule.kind });
+    });
+    if (!missing && !resolveKind(kind, find)) findings.push({ index, problem: "chain" });
+  });
+  return findings;
 }
 
 // --- A round of a kind --------------------------------------------------------------------

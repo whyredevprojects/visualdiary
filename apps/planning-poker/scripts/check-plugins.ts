@@ -12,7 +12,13 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkManifest, KIND_LIMITS, type KindDef, resolveKind } from "../src/app/shared/kind.ts";
+import {
+  CUSTOM_KIND_PREFIX,
+  checkKindSet,
+  checkManifest,
+  KIND_LIMITS,
+  type KindDef,
+} from "../src/app/shared/kind.ts";
 
 const check = process.argv.includes("--check");
 const [folder] = process.argv.slice(2).filter((arg) => arg !== "--check");
@@ -22,22 +28,22 @@ const coreDir = join(app, "src/app/kinds/core");
 const generatedPath = join(app, "src/app/kinds/labs.generated.ts");
 const problems: string[] = [];
 
-/** Reads a manifest; null (with the reasons in `problems`) if it isn't a valid kind. */
-function readManifest(path: string, name: string): KindDef | null {
+/** Reads a manifest; null (with the reasons in `found`) if it isn't a valid kind. */
+function readManifest(path: string, name: string, found = problems): KindDef | null {
   const bytes = readFileSync(path);
   if (bytes.length > KIND_LIMITS.bytes) {
-    problems.push(`${name}: ${bytes.length} bytes; the limit is ${KIND_LIMITS.bytes}`);
+    found.push(`${name}: ${bytes.length} bytes; the limit is ${KIND_LIMITS.bytes}`);
     return null;
   }
   let raw: unknown;
   try {
     raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch (err) {
-    problems.push(`${name}: not valid JSON (${err instanceof Error ? err.message : err})`);
+    found.push(`${name}: not valid JSON (${err instanceof Error ? err.message : err})`);
     return null;
   }
   const checked = checkManifest(raw);
-  for (const problem of checked.problems ?? []) problems.push(`${name}: ${problem}`);
+  for (const problem of checked.problems ?? []) found.push(`${name}: ${problem}`);
   return checked.problems ? null : checked.kind;
 }
 
@@ -48,42 +54,66 @@ for (const file of readdirSync(coreDir).sort()) {
   if (kind) reserved.push(kind.id);
 }
 
-const kinds: KindDef[] = [];
+// Each folder's problems, in folder order; the set rules below add theirs to the same lists.
+const entries: { entry: string; problems: string[] }[] = [];
+const candidates: { kind: KindDef; problems: string[] }[] = [];
 for (const entry of existsSync(pluginsDir) ? readdirSync(pluginsDir).sort() : []) {
   const path = join(pluginsDir, entry);
   // lstat: a symlink is neither a file nor a folder here
   const stat = lstatSync(path);
   if (entry === "README.md" && stat.isFile()) continue;
+  const found: string[] = [];
+  entries.push({ entry, problems: found });
   const file = join(path, "kind.json");
   if (!stat.isDirectory()) {
-    problems.push(`plugins/${entry}: only README.md and one folder per kind belong here`);
+    found.push(`plugins/${entry}: only README.md and one folder per kind belong here`);
   } else if (readdirSync(path).join() !== "kind.json" || !lstatSync(file).isFile()) {
-    problems.push(`plugins/${entry}: must hold exactly one file, kind.json`);
+    found.push(`plugins/${entry}: must hold exactly one file, kind.json`);
   } else {
-    const kind = readManifest(file, `plugins/${entry}/kind.json`);
+    const kind = readManifest(file, `plugins/${entry}/kind.json`, found);
     if (!kind) continue;
     if (kind.id !== entry) {
-      problems.push(`plugins/${entry}/kind.json: "id" must be "${entry}", the folder's name`);
-    } else if (reserved.includes(kind.id)) {
-      problems.push(`plugins/${entry}: "${entry}" is the id of a built-in voting type`);
+      found.push(`plugins/${entry}/kind.json: "id" must be "${entry}", the folder's name`);
     } else {
-      kinds.push(kind);
+      candidates.push({ kind, problems: found });
     }
   }
 }
+
+// The set rules (kind.ts), shared with the Worker and the editor for saved voting types
+const findings = checkKindSet(
+  candidates.map((c) => c.kind),
+  reserved,
+);
+const refused = new Set<number>();
+for (const finding of findings) {
+  const { kind, problems: found } = candidates[finding.index] ?? {};
+  if (!kind || !found) continue;
+  if (finding.problem === "reserved") {
+    found.push(`plugins/${kind.id}: "${kind.id}" is the id of a built-in voting type`);
+  } else if (finding.problem === "prefix") {
+    found.push(
+      `plugins/${kind.id}: ids starting with "${CUSTOM_KIND_PREFIX}" are for voting types saved in the app`,
+    );
+  } else {
+    continue;
+  }
+  refused.add(finding.index);
+}
+for (const { problems: found } of entries) problems.push(...found);
+const kinds = candidates.filter((_, i) => !refused.has(i)).map((c) => c.kind);
 if (kinds.length > KIND_LIMITS.kinds) {
   problems.push(`plugins: ${kinds.length} kinds; the limit is ${KIND_LIMITS.kinds}`);
 }
-
-const find = (id: string): KindDef | undefined => kinds.find((kind) => kind.id === id);
-for (const kind of kinds) {
-  const missing = (kind.next ?? []).map((rule) => rule.kind).filter((id) => !find(id));
-  for (const id of missing) {
-    problems.push(`plugins/${kind.id}/kind.json: "next" names "${id}", which is not a plugin kind`);
-  }
-  if (missing.length === 0 && !resolveKind(kind, find)) {
+for (const finding of findings) {
+  const id = candidates[finding.index]?.kind.id;
+  if (finding.problem === "missing") {
     problems.push(
-      `plugins/${kind.id}/kind.json: its "next" rules chain more than ${KIND_LIMITS.depth} kinds (or loop)`,
+      `plugins/${id}/kind.json: "next" names "${finding.id}", which is not a plugin kind`,
+    );
+  } else if (finding.problem === "chain") {
+    problems.push(
+      `plugins/${id}/kind.json: its "next" rules chain more than ${KIND_LIMITS.depth} kinds (or loop)`,
     );
   }
 }

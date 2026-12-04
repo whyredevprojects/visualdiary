@@ -2,13 +2,18 @@ import { Injectable, InjectionToken, inject } from "@angular/core";
 import { AuthService } from "../auth/auth.service";
 import type {
   ApiErrorBody,
+  AvailableKindsDto,
   CreateTeamResponse,
+  CustomKindDto,
   InviteDto,
   InvitePreviewDto,
   JoinTeamResponse,
+  MyKindsDto,
   SessionPageDto,
   StartSessionResponse,
   TeamDetailDto,
+  TeamKindsDto,
+  TeamKindViewDto,
   TeamRoomDetailDto,
   TeamRoomDto,
   TeamSessionDetailDto,
@@ -43,13 +48,16 @@ export function errorMessage(err: unknown): string {
 /** 404 from the API: no such team/session/invite, or the caller isn't a member. */
 export const isNotFound = (err: unknown): boolean => err instanceof ApiError && err.status === 404;
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 const team = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
 const member = (teamId: string, userId: string) =>
   `${team(teamId)}/members/${encodeURIComponent(userId)}`;
 const room = (teamId: string, roomId: string) =>
   `${team(teamId)}/rooms/${encodeURIComponent(roomId)}`;
+const kind = (kindId: string) => `/kinds/${encodeURIComponent(kindId)}`;
+const teamKind = (teamId: string, kindId: string) =>
+  `${team(teamId)}/kinds/${encodeURIComponent(kindId)}`;
 const session = (teamId: string, sessionId: string) =>
   `${team(teamId)}/sessions/${encodeURIComponent(sessionId)}`;
 
@@ -152,6 +160,53 @@ export class TeamApiService {
 
   reopenSession(teamId: string, sessionId: string): Promise<TeamSessionDetailDto> {
     return this.request("POST", `${session(teamId, sessionId)}/reopen`);
+  }
+
+  // --- Saved voting types ---
+
+  /** My voting types, and whether I may create another. */
+  myKinds(): Promise<MyKindsDto> {
+    return this.request("GET", "/kinds");
+  }
+
+  createKind(manifest: unknown): Promise<CustomKindDto> {
+    return this.request("POST", "/kinds", { manifest });
+  }
+
+  /** One of my voting types (404 for anyone else's). */
+  kind(kindId: string): Promise<CustomKindDto> {
+    return this.request("GET", kind(kindId));
+  }
+
+  updateKind(kindId: string, manifest: unknown): Promise<CustomKindDto> {
+    return this.request("PUT", kind(kindId), { manifest });
+  }
+
+  deleteKind(kindId: string): Promise<void> {
+    return this.request("DELETE", kind(kindId));
+  }
+
+  /** The saved types a signed-in person's quick rooms offer (theirs, and their teams'). */
+  availableKinds(): Promise<AvailableKindsDto> {
+    return this.request("GET", "/kinds/available");
+  }
+
+  /** What the team's room picker offers: built-ins turned off, and saved types on, resolved. */
+  teamKinds(teamId: string): Promise<TeamKindsDto> {
+    return this.request("GET", `${team(teamId)}/kinds`);
+  }
+
+  /** A saved type the caller sees in the team, with its stages' JSON (the View dialog). */
+  teamKind(teamId: string, kindId: string): Promise<TeamKindViewDto> {
+    return this.request("GET", teamKind(teamId, kindId));
+  }
+
+  /**
+   * Turns a voting type on or off in the team (owner or admin; a saved type's first time on is
+   * its creator's). Idempotent.
+   */
+  setTeamKind(teamId: string, kindId: string, enabled: boolean): Promise<void> {
+    return this.request(enabled ? "PUT" : "DELETE", teamKind(teamId, kindId));
   }
 
   /** The token goes in the body (never a URL), and previewing never joins. */

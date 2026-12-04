@@ -78,4 +78,24 @@ describe("TeamsPanelComponent", () => {
     expect(c.createError()).toBe("Name must be 1–60 characters");
     expect(c.creating()).toBe(false);
   });
+
+  it("PANEL-05: rows show Owner or Admin; plain members have no badge", async () => {
+    const row = { name: "T", memberCount: 2, liveSessionCount: 0, createdAt: 1 };
+    api.teams.mockResolvedValue([
+      { ...row, id: "a", name: "A", role: "owner" },
+      { ...row, id: "b", name: "B", role: "admin" },
+      { ...row, id: "c", name: "C", role: "member" },
+    ]);
+    const fixture = TestBed.createComponent(TeamsPanelComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll(".team"));
+    expect(rows.map((r) => r.querySelector("wa-badge")?.textContent?.trim() ?? null)).toEqual([
+      "Owner",
+      "Admin",
+      null,
+    ]);
+    fixture.destroy();
+  });
 });

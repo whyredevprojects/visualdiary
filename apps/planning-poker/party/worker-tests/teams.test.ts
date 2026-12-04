@@ -544,11 +544,11 @@ describe("owner actions", () => {
       "POST",
       `/api/teams/${team.id}/members/${member.id}/make-owner`,
     );
-    expect(after.role).toBe("member");
+    expect(after.role).toBe("admin");
     expect(after.members.find((m) => m.userId === member.id)?.role).toBe("owner");
     expect(after.members.filter((m) => m.role === "owner")).toHaveLength(1);
-    // The old owner is a member now; the new one can do owner things.
-    await owner.error("PATCH", `/api/teams/${team.id}`, { name: "Nope" }, 403);
+    // The old owner is an admin now; the new one can do owner things.
+    await owner.error("DELETE", `/api/teams/${team.id}`, undefined, 403);
     await member.json("PATCH", `/api/teams/${team.id}`, { name: "Yes" });
   });
 
@@ -717,16 +717,18 @@ describe("concurrent changes", () => {
     // The removal from another tab, which saw the caller as owner and the target as member:
     expect(await store.removeMember(env.DB, team.id, member.id, owner.id)).toBe(false);
     expect(await roleOf(team.id, member.id)).toBe("owner");
-    expect(await roleOf(team.id, owner.id)).toBe("member");
+    expect(await roleOf(team.id, owner.id)).toBe("admin");
   });
 
-  it("an owner's removal of a member needs them to still be owner", async () => {
+  it("an owner's removal of an admin needs them to still be owner", async () => {
     const { owner, member, team, invite } = await teamWithMember();
     const third = await signUp();
     await join(third, invite.token);
+    await owner.json("POST", `/api/teams/${team.id}/members/${third.id}/make-admin`);
     await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
+    // The old owner is an admin now: an admin can't remove another admin
     expect(await store.removeMember(env.DB, team.id, third.id, owner.id)).toBe(false);
-    expect(await roleOf(team.id, third.id)).toBe("member");
+    expect(await roleOf(team.id, third.id)).toBe("admin");
     expect(await store.removeMember(env.DB, team.id, third.id, member.id)).toBe(true);
   });
 

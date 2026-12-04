@@ -17,6 +17,7 @@ import { ApiError, errorMessage, isNotFound, TeamApiService } from "../services/
 import { formatDateTime, plural } from "../shared/format";
 import { inputValue } from "../shared/input-value";
 import {
+  canManage,
   LIMITS,
   ROOM_ERROR_CODES,
   type SessionPageDto,
@@ -227,7 +228,7 @@ export function mergeHistory(
               @if (detail(); as d) {
                 <app-room-menu
                   [room]="d.room"
-                  [isOwner]="isOwner()"
+                  [canManage]="canManage()"
                   (action)="onRoomAction($event)"
                 />
               }
@@ -256,7 +257,7 @@ export function mergeHistory(
           @if (view() === "archived") {
             <div class="archived-line wa-stack wa-gap-s">
               <p>This room is archived. Its history is kept.</p>
-              @if (isOwner()) {
+              @if (canManage()) {
                 <div>
                   <wa-button
                     variant="brand"
@@ -701,7 +702,8 @@ export class TeamRoomPageComponent implements OnInit {
   private readonly seenEnded = signal<string | null>(null);
   private readonly dismissedEnded = signal<string | null>(null);
 
-  readonly isOwner = computed(() => this.detail()?.role === "owner");
+  /** Owner or admin: archives, unarchives and deletes the room. */
+  readonly canManage = computed(() => canManage(this.detail()?.role ?? "member"));
   readonly teamName = computed(() => this.detail()?.team.name ?? "Back to the team");
 
   /** True when the lobby's state is the latest word (it spoke after the last REST request began). */

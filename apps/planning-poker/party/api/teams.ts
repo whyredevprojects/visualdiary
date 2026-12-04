@@ -1,7 +1,7 @@
 /**
  * Teams, members, invite links, rooms and their sessions. Every route needs a signed-in user
- * (`requireUser`); a team the caller isn't in answers 404 (as if it didn't exist), and
- * owner-only actions answer 403 to members. After a D1 write that people in a room must see,
+ * (`requireUser`); a team the caller isn't in answers 404 (as if it didn't exist), and actions
+ * that need the owner or an admin answer 403 to those without the role. After a D1 write that people in a room must see,
  * the route tells the room's lobby and the session channels (rooms.ts; section 9 of
  * docs/planning-poker/rooms-ux.md).
  */
@@ -19,6 +19,8 @@ import { type Context, Hono } from "hono";
 import {
   CLOSE_CODES,
   type CreateTeamResponse,
+  canManage,
+  canManageAdmins,
   ID_PATTERN,
   type InviteDto,
   type InvitePreviewDto,
@@ -112,9 +114,26 @@ async function teamAccess(c: Ctx): Promise<{ team: store.TeamRow; role: TeamRole
   return access;
 }
 
+const OWNER_ONLY = "Only the team owner can do that";
+const MANAGERS_ONLY = "Only the team's owner or an admin can do that";
+
 async function ownerAccess(c: Ctx): Promise<store.TeamRow> {
   const { team, role } = await teamAccess(c);
-  if (role !== "owner") throw forbidden("Only the team owner can do that");
+  if (role !== "owner") throw forbidden(OWNER_ONLY);
+  return team;
+}
+
+/** The team and the caller's role, or 403 unless they are its owner or an admin. */
+async function managerAccess(c: Ctx): Promise<{ team: store.TeamRow; role: TeamRole }> {
+  const access = await teamAccess(c);
+  if (!canManage(access.role)) throw forbidden(MANAGERS_ONLY);
+  return access;
+}
+
+/** The team, or 403 unless the caller may make, unmake and remove admins (`canManageAdmins`). */
+async function adminsAccess(c: Ctx): Promise<store.TeamRow> {
+  const { team, role } = await teamAccess(c);
+  if (!canManageAdmins(role)) throw forbidden(OWNER_ONLY);
   return team;
 }
 
@@ -367,10 +386,10 @@ export const teamRoutes = new Hono<AppEnv>()
     return c.json<TeamDetailDto>(await teamDetail(c, team, role));
   })
   .patch("/:teamId", async (c) => {
-    const team = await ownerAccess(c);
+    const { team, role } = await managerAccess(c);
     const name = nameField(await jsonBody(c), LIMITS.teamNameMax);
     await store.renameTeam(c.env.DB, team.id, name);
-    return c.json<TeamDetailDto>(await teamDetail(c, { ...team, name }, "owner"));
+    return c.json<TeamDetailDto>(await teamDetail(c, { ...team, name }, role));
   })
   .delete("/:teamId", async (c) => {
     const team = await ownerAccess(c);
@@ -381,15 +400,16 @@ export const teamRoutes = new Hono<AppEnv>()
     }
     return c.body(null, 204);
   })
-  // Invite link: every member sees it (GET /:teamId); only the owner regenerates or turns it off.
+  // Invite link: every member sees it (GET /:teamId); the owner and admins regenerate it or turn
+  // it off.
   .post("/:teamId/invite", async (c) => {
-    const team = await ownerAccess(c);
+    const { team } = await managerAccess(c);
     const invite = newInvite();
     await store.setInvite(c.env.DB, team.id, invite.token, c.var.user.id, invite.createdAt);
     return c.json<InviteDto>(invite, 201);
   })
   .delete("/:teamId/invite", async (c) => {
-    const team = await ownerAccess(c);
+    const { team } = await managerAccess(c);
     await store.deleteInvite(c.env.DB, team.id);
     return c.body(null, 204);
   })
@@ -405,7 +425,7 @@ export const teamRoutes = new Hono<AppEnv>()
       }
       throw conflict("Make someone else the owner before leaving the team");
     }
-    // Only while still a plain member: an ownership transfer to them may have just committed.
+    // Only while still not the owner: an ownership transfer to them may have just committed.
     if (!(await store.removeMember(c.env.DB, team.id, userId))) {
       const now = await store.memberRole(c.env.DB, team.id, userId);
       if (now === null) throw notFound("Team");
@@ -415,14 +435,16 @@ export const teamRoutes = new Hono<AppEnv>()
     return c.body(null, 204);
   })
   .delete("/:teamId/members/:userId", async (c) => {
-    const team = await ownerAccess(c);
+    const { team } = await managerAccess(c);
     const userId = idParam(c, "userId", "Member");
     if (userId === c.var.user.id) throw badRequest("Use leave to remove yourself");
-    // Only a plain member, and only while the caller is still the owner.
+    // Never the owner; an admin only while the caller may manage admins; and only while the
+    // caller still has their role. Otherwise read again to say why.
     if (!(await store.removeMember(c.env.DB, team.id, userId, c.var.user.id))) {
-      await ownerAccess(c);
-      const role = await store.memberRole(c.env.DB, team.id, userId);
-      if (role === null) throw notFound("Member");
+      const { role } = await managerAccess(c);
+      const target = await store.memberRole(c.env.DB, team.id, userId);
+      if (target === null) throw notFound("Member");
+      if (!canManageAdmins(role)) throw forbidden(OWNER_ONLY);
       throw conflict("That member is the owner now");
     }
     await disconnectMember(c, team.id, userId);
@@ -435,9 +457,11 @@ export const teamRoutes = new Hono<AppEnv>()
     if (!(await store.transferOwnership(c.env.DB, team.id, c.var.user.id, userId))) {
       throw notFound("Member");
     }
-    return c.json<TeamDetailDto>(await teamDetail(c, team, "member"));
+    return c.json<TeamDetailDto>(await teamDetail(c, team, await callerRole(c, team.id)));
   })
-  // Rooms: any member creates and renames; the owner archives, unarchives and deletes.
+  .post("/:teamId/members/:userId/make-admin", (c) => setAdmin(c, true))
+  .post("/:teamId/members/:userId/remove-admin", (c) => setAdmin(c, false))
+  // Rooms: any member creates and renames; the owner and admins archive, unarchive and delete.
   .post("/:teamId/rooms", async (c) => {
     const { team } = await teamAccess(c);
     const name = nameField(await jsonBody(c), LIMITS.roomNameMax);
@@ -484,9 +508,7 @@ export const teamRoutes = new Hono<AppEnv>()
     }
     const name = body["name"] !== undefined ? nameField(body, LIMITS.roomNameMax) : undefined;
     if (name === undefined && archived === undefined) throw badRequest("Nothing to change");
-    if (archived !== undefined && role !== "owner") {
-      throw forbidden("Only the team owner can do that");
-    }
+    if (archived !== undefined && !canManage(role)) throw forbidden(MANAGERS_ONLY);
     const { DB } = c.env;
     const userId = c.var.user.id;
     if (name !== undefined) {
@@ -501,15 +523,15 @@ export const teamRoutes = new Hono<AppEnv>()
       if (!res.archived) {
         const now = await store.roomOf(DB, team.id, room.id);
         if (!now) throw notFound("Room");
-        // Not archived by this call and not archived at all: the caller is no longer owner.
-        if (now.archived_at === null) await ownerAccess(c);
+        // Not archived by this call and not archived at all: the caller lost their role.
+        if (now.archived_at === null) await managerAccess(c);
       }
       ended = res.endedSessionIds;
       gone = res.archived;
     } else if (archived === false) {
       const failed = await store.unarchiveRoom(DB, team.id, room.id, userId, LIMITS.roomsPerTeam);
       if (failed === "missing") {
-        await ownerAccess(c);
+        await managerAccess(c);
         throw notFound("Room");
       }
       if (failed === "name_taken") {
@@ -525,7 +547,7 @@ export const teamRoutes = new Hono<AppEnv>()
     return c.json<TeamRoomDto>(await roomDetailDto(c, updated));
   })
   .delete("/:teamId/rooms/:roomId", async (c) => {
-    const team = await ownerAccess(c);
+    const { team } = await managerAccess(c);
     const roomId = idParam(c, "roomId", "Room");
     const { deleted, liveSessionIds } = await store.deleteRoom(
       c.env.DB,
@@ -535,8 +557,8 @@ export const teamRoutes = new Hono<AppEnv>()
     );
     if (!deleted) {
       if (!(await store.roomOf(c.env.DB, team.id, roomId))) throw notFound("Room");
-      // Ownership moved since the check above
-      await ownerAccess(c);
+      // The caller lost their role since the check above
+      await managerAccess(c);
       throw conflict("The team changed. Reload and try again");
     }
     await closeRoomSockets(c, roomId, liveSessionIds);
@@ -606,6 +628,31 @@ export const teamRoutes = new Hono<AppEnv>()
     await refreshLobby(c.env, row.room_id);
     return c.json<TeamSessionDetailDto>(await sessionDetail(c, team, role, await reread(c, row)));
   });
+
+/** The caller's role in the team now (404 if they left meanwhile). */
+async function callerRole(c: Ctx, teamId: string): Promise<TeamRole> {
+  const role = await store.memberRole(c.env.DB, teamId, c.var.user.id);
+  if (role === null) throw notFound("Team");
+  return role;
+}
+
+/**
+ * make-admin / remove-admin: the caller must be allowed to manage admins (the owner); the target
+ * is any other member. Idempotent. 409 for the owner, 404 for someone who isn't in the team.
+ */
+async function setAdmin(c: Ctx, admin: boolean): Promise<Response> {
+  const team = await adminsAccess(c);
+  const userId = idParam(c, "userId", "Member");
+  if (!(await store.setAdmin(c.env.DB, team.id, userId, c.var.user.id, admin))) {
+    await adminsAccess(c);
+    const target = await store.memberRole(c.env.DB, team.id, userId);
+    if (target === null) throw notFound("Member");
+    throw conflict(
+      target === "owner" ? "The owner can't be made an admin or a member" : "The team changed",
+    );
+  }
+  return c.json<TeamDetailDto>(await teamDetail(c, team, await callerRole(c, team.id)));
+}
 
 /** The session as it is now (404 if it went meanwhile, with its room). */
 async function reread(c: Ctx, row: store.SessionRow): Promise<store.SessionRow> {

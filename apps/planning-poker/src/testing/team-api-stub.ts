@@ -4,6 +4,7 @@ import type {
   MemberDto,
   SessionPageDto,
   TeamDetailDto,
+  TeamRole,
   TeamRoomDetailDto,
   TeamRoomDto,
   TeamSessionDetailDto,
@@ -31,6 +32,8 @@ export function createTeamApiStub() {
     leaveTeam: fn<"leaveTeam">(),
     removeMember: fn<"removeMember">(),
     makeOwner: fn<"makeOwner">(),
+    makeAdmin: fn<"makeAdmin">(),
+    removeAdmin: fn<"removeAdmin">(),
     createRoom: fn<"createRoom">(),
     room: fn<"room">(),
     updateRoom: fn<"updateRoom">(),
@@ -93,7 +96,7 @@ export const teamDetail = (over: Partial<TeamDetailDto> = {}): TeamDetailDto => 
 
 export const sessionDetail = (
   session: Partial<TeamSessionDto> = {},
-  role: "owner" | "member" = "member",
+  role: TeamRole = "member",
 ): TeamSessionDetailDto => ({
   team: { id: TEAM_ID, name: "Platform" },
   role,
@@ -125,7 +128,7 @@ export const sessionPage = (
 export const roomDetail = (
   room: Partial<TeamRoomDto> = {},
   history: SessionPageDto = sessionPage(),
-  role: "owner" | "member" = "member",
+  role: TeamRole = "member",
 ): TeamRoomDetailDto => ({
   team: { id: TEAM_ID, name: "Platform" },
   role,

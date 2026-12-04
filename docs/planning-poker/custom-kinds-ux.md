@@ -27,7 +27,7 @@ Teams get a middle role, **admin**, so the owner isn't the only person who can d
 | `next` rules                   | May name only the creator's own other voting types.                                                                                          | The creator's types work like a private plugins folder; nothing depends on someone else's edits.                                                               |
 | Creator loses admin in a team  | The type stays enabled there.                                                                                                                | Changing one person's rights shouldn't change what the team's rooms offer.                                                                                     |
 | Creator leaves or is removed   | Their types leave that team.                                                                                                                 | A team never depends on a type controlled by someone outside it.                                                                                               |
-| Admin role in the schema       | `team_members.is_admin`, an added column. `role` stays `owner` or `member`.                                                                  | Additive, and the single-owner SQL keeps working unchanged (section 3.6).                                                                                      |
+| Admin role in the schema       | `'admin'` as a value of `team_members.role`, by rebuilding the table (owner decision, overriding the first draft).                           | One column carries the role. Not additive: a one-off exception, accepted while the app has no users (section 3.6).                                             |
 | Admins and other admins        | Only the owner promotes, demotes or removes an admin.                                                                                        | No admin can entrench or push out a peer. The owner stays the one accountable person.                                                                          |
 | Ownership transfer             | The outgoing owner becomes an admin. Other admins stay admins.                                                                               | Handing over the team shouldn't drop someone to no rights; the new owner can demote in one click.                                                              |
 
@@ -135,29 +135,21 @@ Items a viewer can't use are hidden, not disabled, as everywhere else.
 
 ### 3.5 Ownership transfer
 
-One batch, as today, with one more column per statement: the new owner's row gets `role = 'owner', is_admin = 0`; the old owner's row gets `role = 'member', is_admin = 1`. Other admins are untouched. The old owner can then leave like anyone else. People who join by invite are plain members.
+One batch, as today: the new owner's row (an admin or a member: `role <> 'owner'`) gets `role = 'owner'`; the old owner's row gets `role = 'admin'`. Other admins are untouched. The old owner can then leave like anyone else. People who join by invite are plain members.
 
-### 3.6 Schema: `is_admin` column, not a table rebuild
+### 3.6 Schema: `role = 'admin'`, by a table rebuild
 
-`team_members.role` has `CHECK (role IN ('owner', 'member'))`. SQLite can't alter a CHECK, so a third role value means rebuilding the table (create, copy, drop, rename, re-index).
+`team_members.role` had `CHECK (role IN ('owner', 'member'))`. SQLite can't alter a CHECK, so migration 0004 rebuilds the table: create `team_members_new` with `CHECK (role IN ('owner', 'admin', 'member'))`, copy the rows, drop the old table, rename, recreate the `team_members_user` index. Nothing references `team_members`, so dropping it touches no other table's foreign key; its own `REFERENCES teams(id) ON DELETE CASCADE` is recreated as it was, and `PRAGMA defer_foreign_keys` covers the swap.
 
-|                                                      | `is_admin` column                                                                                                  | Rebuild with `role = 'admin'`                                                                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Additive                                             | Yes: one `ADD COLUMN` with a default.                                                                              | No: drops and recreates the membership table.                                                                                                    |
-| Old Worker in the deploy window, or after a rollback | Ignores the column. Admins are plain members to it: they can leave, be removed, be made owner. Fails closed.       | Its SQL says `role = 'member'` for "not the owner". An admin can't leave, can't be removed and can't be made owner until the new Worker is back. |
-| Race-safe SQL                                        | `transferOwnership`, `deleteTeam` and `removeMember` keep their conditions. `role` still means "the owner or not". | Every `role = 'member'` has to be re-read and split into "not the owner" and "plain member".                                                     |
-| Risk of the migration itself                         | None to speak of.                                                                                                  | A mistake loses every membership.                                                                                                                |
-| Cost                                                 | Two columns carry one idea, and `owner` + `is_admin = 1` can exist.                                                | One column.                                                                                                                                      |
+**Decision (the owner's, overriding this spec's first recommendation of an additive `is_admin` column):** one column carries the role. The rebuild isn't additive; that is accepted as a one-off exception because nobody uses the app yet and a brief failure during the deploy is fine. The cost noted in the first draft still holds and was accepted: an old Worker that met an admin would read its `role = 'member'` conditions as "plain member", so an admin couldn't leave, be removed or be made owner until the new Worker is live. No admin exists until the new Worker makes one.
 
-**Recommendation: `is_admin`.** The rule that pays for it: `is_admin` means nothing on the owner's row. The API role is derived in one place, `CASE WHEN role = 'owner' THEN 'owner' WHEN is_admin = 1 THEN 'admin' ELSE 'member' END`, and the transfer statements write both columns. No cross-column CHECK: the old Worker's `make-owner` on an admin would trip it during a deploy.
+Every statement that said `role = 'member'` to mean "not the owner" now says `role <> 'owner'`, and the single-owner race safety is unchanged: each write is still one conditional statement or one batch.
 
-Statements that change (all stay single conditional statements or one batch):
-
-- "Caller is a manager" replaces "caller is the owner" inside `archiveRoom`, `unarchiveRoom` and `deleteRoom`: `AND (role = 'owner' OR is_admin = 1)`.
-- `removeMember` by a manager: the existing `DELETE … AND role = 'member'`, with the caller condition `c.role = 'owner' OR (c.is_admin = 1 AND team_members.is_admin = 0)`. A concurrent promotion of the target or demotion of the caller makes it a no-op, and the route re-reads to choose 403, 404 or 409 as it does today.
-- `removeMember` for leaving, `deleteTeam`, `addMemberByInvite`: unchanged.
-- New `setAdmin`: `UPDATE team_members SET is_admin = ?4 WHERE team_id = ?1 AND user_id = ?2 AND role = 'member' AND EXISTS (caller ?3 has role = 'owner')`.
-- `members` orders by `role = 'owner' DESC, is_admin DESC, joined_at`.
+- "Caller is a manager" replaces "caller is the owner" inside `archiveRoom`, `unarchiveRoom` and `deleteRoom`: `AND role IN ('owner', 'admin')`.
+- `removeMember` (removal and leaving): `DELETE … AND role <> 'owner'`, so admins can leave and be removed and a concurrent handover can't delete the new owner. With a caller: `c.role = 'owner' OR (c.role = 'admin' AND team_members.role = 'member')`. A concurrent promotion of the target or demotion of the caller makes it a no-op, and the route re-reads to choose 403, 404 or 409 as it does today.
+- `transferOwnership`: 3.5. `deleteTeam` and `addMemberByInvite`: unchanged (they test `role = 'owner'` and insert `'member'`).
+- New `setAdmin`: `UPDATE team_members SET role = ?4 WHERE team_id = ?1 AND user_id = ?2 AND role <> 'owner' AND EXISTS (caller ?3 has role = 'owner')`, with `?4` `'admin'` or `'member'`.
+- `members` orders by `role = 'owner' DESC, role = 'admin' DESC, joined_at`.
 
 ## 4. My voting types
 
@@ -519,12 +511,21 @@ Building a team's list (`GET /teams/:id/kinds`, and the summaries in `GET /teams
 
 ## 11. Data model and migrations
 
-Two migrations, both additive. The features ship separately, admins first.
+Two migrations. 0005 is additive; 0004 rebuilds `team_members` (the one-off exception of 3.6). The features ship separately, admins first.
 
 ```sql
--- 0004_team_admins.sql
-ALTER TABLE team_members
-  ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1));
+-- 0004_team_admins.sql: rebuild team_members (section 3.6)
+CREATE TABLE team_members_new (
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (team_id, user_id)
+);
+INSERT INTO team_members_new SELECT team_id, user_id, role, joined_at FROM team_members;
+DROP TABLE team_members;
+ALTER TABLE team_members_new RENAME TO team_members;
+CREATE INDEX team_members_user ON team_members (user_id);
 ```
 
 ```sql
@@ -557,7 +558,7 @@ Titles are read from the manifest; there is no title column to keep in step.
 
 In the style of `store.ts`: the condition lives in the statement, so a concurrent role change can't slip between a check and a write.
 
-- **Create:** `INSERT INTO custom_kinds … SELECT … WHERE EXISTS (a team_members row of the caller with role = 'owner' OR is_admin = 1) AND (SELECT COUNT(*) FROM custom_kinds WHERE created_by = ?) < :limit`. A unique-index failure is 409 `id_taken`.
+- **Create:** `INSERT INTO custom_kinds … SELECT … WHERE EXISTS (a team_members row of the caller with role IN ('owner', 'admin')) AND (SELECT COUNT(*) FROM custom_kinds WHERE created_by = ?) < :limit`. A unique-index failure is 409 `id_taken`.
 - **Enable:** `INSERT INTO team_kinds … SELECT … FROM custom_kinds k WHERE k.id = ? AND k.created_by = :caller AND EXISTS (the caller is a manager of the team) AND (SELECT COUNT(*) FROM team_kinds WHERE team_id = ?) < :limit ON CONFLICT DO NOTHING`. The route checks first that the type passes today's check (409 `invalid_kind`).
 - **Remove from a team:** `DELETE FROM team_kinds WHERE team_id = ? AND kind_id = ? AND (the caller is a manager of the team OR the caller created the kind)`.
 - **A team's list** joins the creator's membership: `JOIN team_members cm ON cm.team_id = tk.team_id AND cm.user_id = k.created_by`. A row whose creator isn't in the team is never served, whatever else happened.
@@ -568,7 +569,7 @@ In the style of `store.ts`: the condition lives in the statement, so a concurren
 
 The old Worker keeps running for a moment after each migration.
 
-- **0004.** It ignores `is_admin`. No admin exists until the new Worker makes one. An old isolate that then meets an admin treats them as a member: manager actions get 403, and leaving, removing and make-owner work. Its make-owner leaves the old owner a plain member and may leave `is_admin = 1` on the new owner's row; both are harmless (3.6).
+- **0004.** Requests that hit `team_members` during the swap may fail for a moment (accepted, 3.6). The old Worker only writes `'owner'` and `'member'`, and no admin exists until the new Worker makes one; an old isolate that meets an admin can't let them leave, be removed or be made owner until it is replaced.
 - **0005.** It doesn't know the tables. If it removes a member who has types enabled, their `team_kinds` rows stay behind: the list's join hides them and the join-time delete clears them.
 - **New client, old Worker:** the `/kinds` endpoints answer 404 for those seconds. The picker shows core and Labs; My voting types shows its load error with Try again.
 
@@ -578,7 +579,7 @@ Deleting a type or a team cascades to `team_kinds`. Room docs that hold a copy o
 
 ## 12. Implementation order
 
-1. **Admin role.** `0004`, the `store.ts` statements of 3.6, `managerAccess`, the two new endpoints, `TeamRole` and `canManage`, member list menus and badges, `RoomMenuComponent`, the landing badge. Worker tests: every row of 3.2 for each role, and the races (promote during remove, transfer to an admin). Ships on its own.
+1. **Admin role.** `0004` (the rebuild), the `store.ts` statements of 3.6, `managerAccess`, the two new endpoints, `TeamRole` and `canManage`, member list menus and badges, `RoomMenuComponent`, the landing badge. Worker tests: every row of 3.2 for each role, and the races (promote during remove, transfer to an admin). Ships on its own.
 2. **Contract for custom types** (one person, small, before the packages): `CUSTOM_KIND_PREFIX` in `kind.ts` and its refusal in `check-plugins.ts`; `checkKindSet` moved out of the script; the DTOs, `LIMITS` and `KIND_ERROR_CODES` of sections 7 and 10; `KIND_REV_KEY` in `kind-room.ts`; `TeamApiService` method signatures and the test stub.
 3. **Package A, data and API:** `0005`, the store functions and statements of section 11, `kindRoutes`, the team kind routes, `TeamDetailDto.kinds`, the cleanup on leave, remove and join. Worker tests: permissions per endpoint, caps, the creator-must-be-a-member join, a stored manifest that no longer passes.
 4. **Package B, room picker:** the `teamKinds` input and its loading on the room page, order and badges, `kindRev` and the New Round upgrade, the Labs-off fix, the Removed state. Extends `kind-picker.spec.ts` and `room.service.kinds.spec.ts`.

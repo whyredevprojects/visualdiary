@@ -13,8 +13,8 @@ const ACTIONS: readonly string[] = ["copy", "rename", "archive", "unarchive", "d
 
 /**
  * A room's `⋯` menu, on the team page's rows and the room page: Copy link and Rename for
- * everyone (Rename on active rooms), Archive / Unarchive and Delete for the owner (hidden, not
- * disabled, for members). The page carries out the action.
+ * everyone (Rename on active rooms), Archive / Unarchive and Delete for the owner and admins
+ * (hidden, not disabled, for members). The page carries out the action.
  */
 @Component({
   selector: "app-room-menu",
@@ -40,7 +40,7 @@ const ACTIONS: readonly string[] = ["copy", "rename", "archive", "unarchive", "d
           Rename
         </wa-dropdown-item>
       }
-      @if (isOwner()) {
+      @if (canManage()) {
         @if (room().archivedAt === null) {
           <wa-dropdown-item value="archive">
             <wa-icon slot="icon" name="box-archive"></wa-icon>
@@ -64,7 +64,7 @@ const ACTIONS: readonly string[] = ["copy", "rename", "archive", "unarchive", "d
 })
 export class RoomMenuComponent {
   readonly room = input.required<TeamRoomDto>();
-  readonly isOwner = input(false);
+  readonly canManage = input(false);
   readonly action = output<RoomAction>();
 
   onSelect(event: Event): void {

@@ -46,6 +46,8 @@ export const isNotFound = (err: unknown): boolean => err instanceof ApiError && 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 const team = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
+const member = (teamId: string, userId: string) =>
+  `${team(teamId)}/members/${encodeURIComponent(userId)}`;
 const room = (teamId: string, roomId: string) =>
   `${team(teamId)}/rooms/${encodeURIComponent(roomId)}`;
 const session = (teamId: string, sessionId: string) =>
@@ -86,11 +88,20 @@ export class TeamApiService {
   }
 
   removeMember(teamId: string, userId: string): Promise<void> {
-    return this.request("DELETE", `${team(teamId)}/members/${encodeURIComponent(userId)}`);
+    return this.request("DELETE", member(teamId, userId));
   }
 
+  /** Hands the team over; the caller stays in it as an admin. */
   makeOwner(teamId: string, userId: string): Promise<TeamDetailDto> {
-    return this.request("POST", `${team(teamId)}/members/${encodeURIComponent(userId)}/make-owner`);
+    return this.request("POST", `${member(teamId, userId)}/make-owner`);
+  }
+
+  makeAdmin(teamId: string, userId: string): Promise<TeamDetailDto> {
+    return this.request("POST", `${member(teamId, userId)}/make-admin`);
+  }
+
+  removeAdmin(teamId: string, userId: string): Promise<TeamDetailDto> {
+    return this.request("POST", `${member(teamId, userId)}/remove-admin`);
   }
 
   createRoom(teamId: string, name: string): Promise<TeamRoomDto> {
@@ -102,12 +113,12 @@ export class TeamApiService {
     return this.request("GET", room(teamId, roomId));
   }
 
-  /** Rename (any member) and/or archive or unarchive (owner). */
+  /** Rename (any member) and/or archive or unarchive (owner or admin). */
   updateRoom(teamId: string, roomId: string, change: UpdateRoomRequest): Promise<TeamRoomDto> {
     return this.request("PATCH", room(teamId, roomId), change);
   }
 
-  /** Deletes the room and its sessions (owner). */
+  /** Deletes the room and its sessions (owner or admin). */
   deleteRoom(teamId: string, roomId: string): Promise<void> {
     return this.request("DELETE", room(teamId, roomId));
   }

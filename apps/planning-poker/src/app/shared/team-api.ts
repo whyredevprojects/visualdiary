@@ -89,7 +89,20 @@ export const LIMITS = {
   sessionsPerPage: 20,
 } as const;
 
-export type TeamRole = "owner" | "member";
+/**
+ * A member's role. One owner per team; any of the others can be admins. An admin can do what the
+ * owner can, except deleting the team, changing its owner and managing admins.
+ */
+export type TeamRole = "owner" | "admin" | "member";
+
+/** Owner or admin: renames the team, manages the invite link, members, rooms and voting types. */
+export const canManage = (role: TeamRole): boolean => role !== "member";
+
+/**
+ * Who makes, unmakes and removes admins (open question 1 of custom-kinds-ux.md: the owner only).
+ * The Worker's SQL says the same in `CALLER_MANAGES_ADMINS` (party/api/store.ts).
+ */
+export const canManageAdmins = (role: TeamRole): boolean => role === "owner";
 
 export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> };
@@ -245,13 +258,14 @@ export interface TeamSessionDetailDto {
 // --- Rooms ---
 //
 // Endpoints of the rooms contract. Under /api: 401 signed out, 404 not a member or no such room,
-// 403 owner-only.
+// 403 for a member where the owner or an admin is needed.
 //   GET    /teams/:id                               member  TeamDetailDto (with rooms)
 //   POST   /teams                                   anyone  CreateTeamResponse; also creates "General"
 //   POST   /teams/:id/rooms                         member  201 TeamRoomDto; 409 name_taken | room_limit
 //   GET    /teams/:id/rooms/:roomId                 member  TeamRoomDetailDto
-//   PATCH  /teams/:id/rooms/:roomId                 member (name) / owner (archived)  TeamRoomDto
-//   DELETE /teams/:id/rooms/:roomId                 owner   204 (sessions go with it)
+//   PATCH  /teams/:id/rooms/:roomId                 member (name) / owner, admin (archived)
+//                                                           TeamRoomDto
+//   DELETE /teams/:id/rooms/:roomId                 owner, admin  204 (sessions go with it)
 //   GET    /teams/:id/rooms/:roomId/sessions?before= member SessionPageDto
 //   POST   /teams/:id/rooms/:roomId/sessions        member  201 / 200 StartSessionResponse;
 //                                                           409 room_archived
@@ -311,8 +325,8 @@ export interface CreateRoomRequest {
 }
 
 /**
- * PATCH /api/teams/:teamId/rooms/:roomId → `TeamRoomDto`. Any member may rename (`name`); only
- * the owner may archive or unarchive (`archived`).
+ * PATCH /api/teams/:teamId/rooms/:roomId → `TeamRoomDto`. Any member may rename (`name`); the
+ * owner and admins may archive or unarchive (`archived`).
  */
 export interface UpdateRoomRequest {
   name?: string;

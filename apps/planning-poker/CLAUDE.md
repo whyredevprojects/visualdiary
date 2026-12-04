@@ -48,7 +48,9 @@ every push to `main`, after typecheck, lint, tests and build pass for the whole 
 (`deploy` job, matrix entry `planning-poker`): it applies `migrations/` to the remote `DB`,
 then deploys to `poker.deskdrawer.work`. The Worker has no secrets; the `accounts` Worker must
 be deployed for its `ACCOUNTS` binding. Migrations must stay additive (the old Worker keeps
-running during a deploy).
+running during a deploy). One exception, made once: `0004_team_admins.sql` rebuilds
+`team_members` to add `'admin'` to the `role` CHECK (the owner accepted a brief failure during
+that deploy because nobody used the app yet). Don't take it as precedent.
 
 ## Architecture
 

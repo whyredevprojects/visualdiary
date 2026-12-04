@@ -308,3 +308,64 @@ describe("revealVotes", () => {
     expect(svc.phase()).toBe("revealed");
   });
 });
+
+describe("saved voting types and kindRev", () => {
+  const SAVED = { ...MOOD, id: `custom-${"1".repeat(20)}`, title: "Mood v1" };
+  const entry = (rev: number, title = `Mood v${rev}`) => ({
+    kind: { ...SAVED, title },
+    rev,
+    createdBy: "user-dana",
+    createdByName: "Dana",
+  });
+
+  it("SVC-KIND-REV-01: picking a saved type stores its rev; a plugin kind clears it", () => {
+    svc.selectKind(SAVED, 10);
+    expect(session().get("kindRev")).toBe(10);
+    expect(svc.kindRev()).toBe(10);
+    svc.selectKind(MOOD);
+    expect(session().has("kindRev")).toBe(false);
+    expect(svc.kindRev()).toBe(0);
+  });
+
+  it("SVC-KIND-REV-02: picking it again only starts over with a newer version", () => {
+    svc.selectKind(SAVED, 10);
+    svc.vote("up");
+    svc.selectKind(SAVED, 10);
+    svc.selectKind(SAVED, 5);
+    expect(svc.votes()).toEqual({ me: "up" });
+    svc.selectKind(entry(11).kind, 11);
+    expect(svc.votes()).toEqual({});
+    expect(svc.pickedKind().title).toBe("Mood v11");
+    expect(svc.kindRev()).toBe(11);
+  });
+
+  it("SVC-KIND-REV-03: New Round takes a newer version from the list, never an older one", () => {
+    svc.selectKind(entry(10).kind, 10);
+    svc.setKindList([entry(9)]);
+    svc.newRound();
+    expect(svc.pickedKind().title).toBe("Mood v10");
+    expect(svc.kindRev()).toBe(10);
+    svc.setKindList([entry(12)]);
+    svc.newRound();
+    expect(svc.pickedKind().title).toBe("Mood v12");
+    expect(session().get("kindRev")).toBe(12);
+    // A version another client wrote is what this one sees
+    p.remote((d) => {
+      session(d).set("kind", entry(15).kind);
+      session(d).set("kindRev", 15);
+    });
+    expect(svc.kindRev()).toBe(15);
+    svc.newRound();
+    expect(svc.pickedKind().title).toBe("Mood v15");
+  });
+
+  it("SVC-KIND-REV-04: turning Labs off keeps a saved type", () => {
+    svc.toggleLabs();
+    svc.selectKind(SAVED, 3);
+    svc.vote("up");
+    svc.toggleLabs();
+    expect(svc.labs()).toBe(false);
+    expect(svc.pickedKind().id).toBe(SAVED.id);
+    expect(svc.votes()).toEqual({ me: "up" });
+  });
+});

@@ -12,6 +12,7 @@ import {
 import { AuthService } from "../auth/auth.service";
 import { RoomViewComponent } from "../room/room-view";
 import { type RoomEnd, RoomService } from "../services/room.service";
+import type { TeamKindsDto } from "../shared/team-api";
 
 /**
  * Why the session's channel let this client go: a final close code from the server (`closed`,
@@ -33,7 +34,12 @@ export const RECHECK_AFTER_FAILURES = 2;
   selector: "app-team-session-view",
   imports: [RoomViewComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  template: `<app-room-view [heading]="heading()" [sessionLabel]="sessionLabel()" />`,
+  template: `<app-room-view
+    [heading]="heading()"
+    [sessionLabel]="sessionLabel()"
+    [team]="true"
+    [kindList]="kindList()"
+  />`,
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class TeamSessionViewComponent implements OnDestroy {
@@ -46,6 +52,8 @@ export class TeamSessionViewComponent implements OnDestroy {
   readonly heading = input("Planning Poker");
   /** The session's name. */
   readonly sessionLabel = input<string | null>(null);
+  /** The team's voting types for the picker (`GET /teams/:id/kinds`), null while loading. */
+  readonly kindList = input<TeamKindsDto | null>(null);
 
   readonly trouble = output<SessionTrouble>();
 

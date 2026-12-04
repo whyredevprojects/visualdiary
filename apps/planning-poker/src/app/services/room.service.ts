@@ -19,6 +19,7 @@ import {
   type RoomMode,
 } from "../shared/confidence-protocol";
 import {
+  CUSTOM_KIND_PREFIX,
   isAnonymous,
   missingSettings,
   optionLabels,
@@ -30,6 +31,7 @@ import {
 } from "../shared/kind";
 import {
   KIND_KEY,
+  KIND_REV_KEY,
   LABS_KEY,
   PROMOTED_KINDS,
   roomKind,
@@ -37,7 +39,7 @@ import {
   SETTINGS_KEY,
   STAGE_KEY,
 } from "../shared/kind-room";
-import { anonymousRoomName, CLOSE_CODES, PARTY } from "../shared/team-api";
+import { anonymousRoomName, CLOSE_CODES, PARTY, type TeamKindDto } from "../shared/team-api";
 import {
   confidencePlayers,
   confidentIdsForRound,
@@ -124,6 +126,13 @@ export class RoomService {
   private readonly settingsRaw = signal<unknown>(undefined);
   /** Whether the room shows plugin kinds. */
   readonly labs = signal(false);
+  /**
+   * The `rev` of the saved voting type the room picked (`TeamKindDto.rev`), 0 for any other kind.
+   * New Round takes a newer version of it from `kindList` (custom-kinds-ux.md, section 6).
+   */
+  readonly kindRev = signal(0);
+  /** The saved types this client's picker offers, newest versions (see `setKindList`). */
+  private kindList: readonly TeamKindDto[] = [];
   /** The kind the room picked. Missing in the doc (older rooms) = point voting. */
   readonly pickedKind = computed(() => {
     const kind = roomKind(this.kindRaw());
@@ -339,6 +348,8 @@ export class RoomService {
       this.stageRaw.set(sessionMap.get(STAGE_KEY));
       this.settingsRaw.set(sessionMap.get(SETTINGS_KEY));
       this.labs.set(sessionMap.get(LABS_KEY) === true);
+      const rev = sessionMap.get(KIND_REV_KEY);
+      this.kindRev.set(typeof rev === "number" ? rev : 0);
       this.mode.set(sessionMap.get(MODE_KEY) === "confidence" ? "confidence" : "points");
       this.itemUrl.set((sessionMap.get(ITEM_URL_KEY) as string) ?? "");
       this.check.set(sessionMap.has(CHECK_KEY) ? normaliseCheck(sessionMap.get(CHECK_KEY)) : null);
@@ -431,6 +442,8 @@ export class RoomService {
     this.stageRaw.set(undefined);
     this.settingsRaw.set(undefined);
     this.labs.set(false);
+    this.kindRev.set(0);
+    this.kindList = [];
     this.mode.set("points");
     this.itemUrl.set("");
     this.check.set(null);
@@ -567,40 +580,68 @@ export class RoomService {
       // Reset
       sessionMap.set("phase", "voting");
       sessionMap.set("storyName", "");
-      // Back to the kind the room picked, with a blank form
+      // Back to the kind the room picked, with a blank form, in its newest version if the
+      // picker has a newer one (a stale list never has, so it can't downgrade the room)
       sessionMap.delete(STAGE_KEY);
       sessionMap.delete(SETTINGS_KEY);
+      const newer = this.newerVersion(this.pickedKind().id);
+      if (newer) {
+        sessionMap.set(KIND_KEY, newer.kind);
+        sessionMap.set(KIND_REV_KEY, newer.rev);
+      }
     });
     this.resetTimer();
   }
 
   // --- Voting kind ---
 
-  /** Switches the room to voting with `kind` (a fresh round, unless it is already picked). */
-  selectKind(kind: ResolvedKind): void {
-    this.playKind(kind);
+  /**
+   * Switches the room to voting with `kind` (a fresh round, unless it is already picked in this
+   * version). `rev`: a saved type's `TeamKindDto.rev`; picking it again with a newer one starts
+   * a fresh round with that version.
+   */
+  selectKind(kind: ResolvedKind, rev?: number): void {
+    this.playKind(kind, rev);
     this.setMode("points");
+  }
+
+  /** The saved types the picker offers, so New Round can take a newer version of one. */
+  setKindList(list: readonly TeamKindDto[]): void {
+    this.kindList = list;
+  }
+
+  private newerVersion(kindId: string): TeamKindDto | undefined {
+    const entry = this.kindList.find((k) => k.kind.id === kindId);
+    return entry && entry.rev > this.kindRev() ? entry : undefined;
   }
 
   setSetting(key: string, value: SettingValue): void {
     this.doc?.getMap("session").set(SETTINGS_KEY, { ...this.settings(), [key]: value });
   }
 
-  /** Shows or hides the plugin kinds. Hiding them takes the room off the one it is playing. */
+  /**
+   * Shows or hides the plugin kinds. Hiding them takes the room off a Labs kind it is playing;
+   * point voting, promoted and saved (`custom-…`) kinds stay.
+   */
   toggleLabs(): void {
     const on = !this.labs();
     this.doc?.getMap("session").set(LABS_KEY, on);
-    if (!on && !PROMOTED_KINDS.includes(this.pickedKind().id)) this.playKind(POINTS);
+    const { id } = this.pickedKind();
+    const labsKind =
+      id !== POINTS.id && !id.startsWith(CUSTOM_KIND_PREFIX) && !PROMOTED_KINDS.includes(id);
+    if (!on && labsKind) this.playKind(POINTS);
   }
 
-  private playKind(kind: ResolvedKind): void {
+  private playKind(kind: ResolvedKind, rev = 0): void {
     const doc = this.doc;
-    if (!doc || kind.id === this.pickedKind().id) return;
+    if (!doc || (kind.id === this.pickedKind().id && rev <= this.kindRev())) return;
     doc.transact(() => {
       const sessionMap = doc.getMap("session");
       const votesMap = doc.getMap("votes");
       if (kind === POINTS) sessionMap.delete(KIND_KEY);
       else sessionMap.set(KIND_KEY, kind);
+      if (rev > 0) sessionMap.set(KIND_REV_KEY, rev);
+      else sessionMap.delete(KIND_REV_KEY);
       sessionMap.delete(STAGE_KEY);
       sessionMap.delete(SETTINGS_KEY);
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);

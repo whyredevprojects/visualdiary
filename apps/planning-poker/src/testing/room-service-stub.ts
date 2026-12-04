@@ -20,6 +20,7 @@ import {
   type SettingValue,
   summarize,
 } from "../app/shared/kind";
+import type { TeamKindDto } from "../app/shared/team-api";
 
 /** Writable-signal stand-in for RoomService, for component tests. */
 export function createRoomServiceStub() {
@@ -39,6 +40,7 @@ export function createRoomServiceStub() {
     pickedKind: kind,
     settings,
     labs: signal(false),
+    kindRev: signal(0),
     options: computed(() => optionsOf(kind(), settings())),
     labels: computed(() => optionLabels(kind(), settings())),
     missingSettings: computed(() => missingSettings(kind(), settings())),
@@ -76,7 +78,8 @@ export function createRoomServiceStub() {
     disconnect: vi.fn<() => void>(),
     vote: vi.fn<(value: string) => void>(),
     clearVote: vi.fn<() => void>(),
-    selectKind: vi.fn<(kind: ResolvedKind) => void>(),
+    selectKind: vi.fn<(kind: ResolvedKind, rev?: number) => void>(),
+    setKindList: vi.fn<(list: readonly TeamKindDto[]) => void>(),
     setSetting: vi.fn<(key: string, value: SettingValue) => void>(),
     toggleLabs: vi.fn<() => void>(),
     toggleTimerVisible: vi.fn<() => void>(),

@@ -14,6 +14,7 @@ import { loadLabKinds } from "../kinds/registry";
 import { type RoomMode, RoomService } from "../services/room.service";
 import type { ResolvedKind } from "../shared/kind";
 import { PROMOTED_KINDS } from "../shared/kind-room";
+import type { TeamKindsDto } from "../shared/team-api";
 import { ActionBarComponent } from "./action-bar/action-bar";
 import { BallotComponent } from "./ballot/ballot";
 import { ConfidenceCheckComponent } from "./confidence-check/confidence-check";
@@ -51,7 +52,7 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
       <div class="mode-switch">
         <div class="kinds" role="radiogroup" aria-label="Room mode">
           <div class="segmented">
-            @for (m of modes; track m.value) {
+            @for (m of shownModes(); track m.value) {
               <wa-button
                 size="s"
                 [attr.variant]="playing(m.value) ? 'brand' : 'neutral'"
@@ -64,6 +65,9 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
                 (click)="m.value === 'points' ? room.selectKind(points) : room.setMode(m.value)"
               >
                 {{ m.label }}
+                @if (m.value === 'points' && pointsRemoved()) {
+                  <wa-badge variant="neutral" pill>Removed</wa-badge>
+                }
               </wa-button>
             }
           </div>
@@ -83,9 +87,43 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
               (click)="room.selectKind(kind)"
             >
               {{ kind.title }}
-              @if (!promoted.includes(kind.id)) {
+              @if (!team() && !promoted.includes(kind.id)) {
                 <wa-badge variant="warning" pill>Labs</wa-badge>
               }
+            </wa-button>
+          }
+          @for (saved of savedKinds(); track saved.kind.id) {
+            <wa-button
+              size="s"
+              [attr.variant]="playing(saved.kind) ? 'brand' : 'neutral'"
+              [attr.appearance]="playing(saved.kind) ? 'filled' : 'outlined'"
+              role="radio"
+              [attr.aria-checked]="playing(saved.kind)"
+              [attr.title]="saved.hint"
+              [attr.disabled]="
+                room.checkPhase() === 'checking' ||
+                (room.mode() === 'confidence' && !room.canRequestChecks())
+                  ? ''
+                  : null
+              "
+              (click)="room.selectKind(saved.kind, saved.rev)"
+            >
+              {{ saved.label }}
+              <wa-badge variant="brand" appearance="outlined" pill>Custom</wa-badge>
+            </wa-button>
+          }
+          @if (removedKind(); as removed) {
+            <wa-button
+              size="s"
+              [attr.variant]="playing(removed) ? 'brand' : 'neutral'"
+              [attr.appearance]="playing(removed) ? 'filled' : 'outlined'"
+              role="radio"
+              [attr.aria-checked]="playing(removed)"
+              title="Turned off for this team. It stays until the room picks another type."
+              [attr.disabled]="''"
+            >
+              {{ removed.title }}
+              <wa-badge variant="neutral" pill>Removed</wa-badge>
             </wa-button>
           }
         </div>
@@ -96,6 +134,7 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
         } @else if (room.checkPhase() === 'checking') {
           <span class="mode-hint">Finish or cancel this check to change mode</span>
         }
+        @if (!team()) {
         <wa-button
           class="labs-toggle"
           size="s"
@@ -108,6 +147,7 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
           <wa-icon slot="start" name="flask"></wa-icon>
           Labs
         </wa-button>
+        }
       </div>
 
       @if (room.mode() === 'confidence') {
@@ -215,6 +255,17 @@ export class RoomViewComponent {
   readonly heading = input("Planning Poker");
   /** What the header's copy-link button shows; defaults to the room code from the URL. */
   readonly sessionLabel = input<string | null>(null);
+  /**
+   * A team room: the picker offers exactly the voting types the team has on (`kindList`), with
+   * no Labs toggle. A quick room offers point voting, the confidence check, Labs behind its
+   * toggle, and the saved types in `kindList`.
+   */
+  readonly team = input(false);
+  /**
+   * Team rooms: the team's list (`GET /teams/:id/kinds`), null while it loads. Quick rooms: the
+   * signed-in person's saved types (`off` empty), or null.
+   */
+  readonly kindList = input<TeamKindsDto | null>(null);
 
   readonly modes: { value: RoomMode; label: string }[] = [
     { value: "points", label: "Point voting" },
@@ -223,11 +274,78 @@ export class RoomViewComponent {
 
   readonly points = POINTS;
   readonly promoted = PROMOTED_KINDS;
-  private readonly labKinds = signal<readonly ResolvedKind[]>([]);
-  /** The plugin kinds this room can pick: all of them with Labs on, else the promoted ones. */
-  readonly pluginKinds = computed(() =>
-    this.labKinds().filter((kind) => this.room.labs() || PROMOTED_KINDS.includes(kind.id)),
+  private readonly labKinds = signal<readonly ResolvedKind[] | null>(null);
+  private readonly off = computed(() => new Set(this.kindList()?.off ?? []));
+  /**
+   * The plugin kinds this room can pick. Team rooms: those the team has on (none until both lists
+   * load). Quick rooms: all of them with Labs on, else the promoted ones.
+   */
+  readonly pluginKinds = computed(() => {
+    const labs = this.labKinds() ?? [];
+    if (this.team()) {
+      return this.kindList() ? labs.filter((kind) => !this.off().has(kind.id)) : [];
+    }
+    return labs.filter((kind) => this.room.labs() || PROMOTED_KINDS.includes(kind.id));
+  });
+  /**
+   * The saved types offered, by title. A button whose title another one in the picker shares
+   * adds its creator's name.
+   */
+  readonly savedKinds = computed(() => {
+    const saved = this.kindList()?.kinds ?? [];
+    const titles = [
+      ...this.modes.map((m) => m.label),
+      ...this.pluginKinds().map((k) => k.title),
+      ...saved.map((k) => k.kind.title),
+    ];
+    return saved.map((entry) => {
+      const by = entry.createdByName ?? "a former member";
+      const shared = titles.filter((t) => t === entry.kind.title).length > 1;
+      return {
+        kind: entry.kind,
+        rev: entry.rev,
+        label: shared ? `${entry.kind.title} · ${by}` : entry.kind.title,
+        hint: this.team() ? `By ${by} · only in this team` : `By ${by}`,
+      };
+    });
+  });
+  /**
+   * Team rooms: nothing the team has on can be played (every type off, or the saved ones need
+   * fixing), so point voting stays offered as the fallback.
+   */
+  private readonly nothingOn = computed(
+    () =>
+      this.team() &&
+      this.kindList() !== null &&
+      this.labKinds() !== null &&
+      this.off().has(POINTS.id) &&
+      this.pluginKinds().length === 0 &&
+      this.savedKinds().length === 0,
   );
+  /** Team rooms: whether the team has point voting (or the confidence check) on. */
+  private readonly modeOn = (mode: RoomMode): boolean =>
+    !this.team() || !this.off().has(mode) || (mode === "points" && this.nothingOn());
+  /** The room plays point voting though the team turned it off: shown, marked Removed. */
+  readonly pointsRemoved = computed(
+    () => !this.modeOn("points") && this.room.pickedKind().id === POINTS.id,
+  );
+  readonly shownModes = computed(() =>
+    this.modes.filter(
+      (m) => this.modeOn(m.value) || (m.value === "points" && this.pointsRemoved()),
+    ),
+  );
+  /**
+   * Team rooms: the picked kind once the team's list no longer offers it (turned off, deleted,
+   * or needing fixing). The room keeps playing its copy until it picks another type.
+   */
+  readonly removedKind = computed(() => {
+    const picked = this.room.pickedKind();
+    if (!this.team() || !this.kindList() || this.labKinds() === null || picked === POINTS) {
+      return null;
+    }
+    const offered = [...this.pluginKinds(), ...this.savedKinds().map((k) => k.kind)];
+    return offered.some((k) => k.id === picked.id) ? null : picked;
+  });
 
   private confettiFired = false;
 
@@ -237,8 +355,19 @@ export class RoomViewComponent {
   );
 
   constructor() {
+    effect(() => this.room.setKindList(this.kindList()?.kinds ?? []));
+    // A team that turned point voting off: a room still on it, before anyone voted, moves to the
+    // first type the team has on. Every client picks the same one, so their writes agree.
     effect(() => {
-      if (!this.room.labs() && PROMOTED_KINDS.length === 0) return;
+      if (!this.pointsRemoved() || this.room.mode() !== "points") return;
+      if (this.room.phase() !== "voting" || Object.keys(this.room.votes()).length > 0) return;
+      const [plugin] = this.pluginKinds();
+      const [saved] = this.savedKinds();
+      if (plugin) this.room.selectKind(plugin);
+      else if (saved) this.room.selectKind(saved.kind, saved.rev);
+    });
+    effect(() => {
+      if (!this.team() && !this.room.labs() && PROMOTED_KINDS.length === 0) return;
       loadLabKinds().then(
         (kinds) => this.labKinds.set(kinds),
         (err: unknown) => console.error("Failed to load the Labs voting types", err),

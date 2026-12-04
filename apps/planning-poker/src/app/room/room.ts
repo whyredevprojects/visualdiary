@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
+  Injector,
   inject,
   type OnDestroy,
   type OnInit,
@@ -9,7 +10,7 @@ import {
 } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { RoomService } from "../services/room.service";
-import { normaliseRoomCode } from "../shared/team-api";
+import { normaliseRoomCode, type TeamKindsDto } from "../shared/team-api";
 import { RoomViewComponent } from "./room-view";
 
 /** An anonymous quick room (/room/:code): asks for a display name, then shows the room. */
@@ -62,7 +63,7 @@ import { RoomViewComponent } from "./room-view";
         </wa-card>
       </div>
     } @else {
-      <app-room-view />
+      <app-room-view [kindList]="kindList()" />
     }
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -96,6 +97,9 @@ import { RoomViewComponent } from "./room-view";
 export class RoomComponent implements OnInit, OnDestroy {
   readonly room = inject(RoomService);
   private route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
+  /** A signed-in person's saved types for the picker; null for everyone else. */
+  readonly kindList = signal<TeamKindsDto | null>(null);
 
   awaitingName = signal(false);
   /** The link's code can't be a room (the Worker would refuse it): say so instead of retrying. */
@@ -110,6 +114,12 @@ export class RoomComponent implements OnInit, OnDestroy {
       return;
     }
     this.roomCode = code;
+    import("./quick-kinds")
+      .then(({ loadQuickKinds }) => loadQuickKinds(this.injector))
+      .then(
+        (list) => this.kindList.set(list),
+        () => undefined,
+      );
     const name = localStorage.getItem("pp-name");
     if (!name) {
       this.awaitingName.set(true);

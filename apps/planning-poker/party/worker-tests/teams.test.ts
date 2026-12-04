@@ -720,13 +720,14 @@ describe("concurrent changes", () => {
     expect(await roleOf(team.id, owner.id)).toBe("admin");
   });
 
-  it("an owner's removal of an admin needs them to still be owner", async () => {
+  it("a removal of an admin needs the caller to still be owner or admin", async () => {
     const { owner, member, team, invite } = await teamWithMember();
     const third = await signUp();
     await join(third, invite.token);
     await owner.json("POST", `/api/teams/${team.id}/members/${third.id}/make-admin`);
     await owner.json("POST", `/api/teams/${team.id}/members/${member.id}/make-owner`);
-    // The old owner is an admin now: an admin can't remove another admin
+    // The old owner is an admin now; once the new owner demotes them, their removal is a no-op
+    await member.json("POST", `/api/teams/${team.id}/members/${owner.id}/remove-admin`);
     expect(await store.removeMember(env.DB, team.id, third.id, owner.id)).toBe(false);
     expect(await roleOf(team.id, third.id)).toBe("admin");
     expect(await store.removeMember(env.DB, team.id, third.id, member.id)).toBe(true);

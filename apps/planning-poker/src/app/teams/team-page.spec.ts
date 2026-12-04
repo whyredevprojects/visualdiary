@@ -315,9 +315,9 @@ describe("admins", () => {
     expect(asAdmin.canManage()).toBe(true);
     expect(asAdmin.isOwner()).toBe(false);
     expect(asAdmin.memberActions(OWNER)).toEqual([]);
-    expect(asAdmin.memberActions(ADA)).toEqual([]);
+    expect(asAdmin.memberActions(ADA)).toEqual(["remove-admin", "remove"]);
     expect(asAdmin.memberActions(me)).toEqual([]);
-    expect(asAdmin.memberActions(BOB)).toEqual(["remove"]);
+    expect(asAdmin.memberActions(BOB)).toEqual(["make-admin", "remove"]);
 
     const asMember = await setup(teamDetail({ role: "member", members: [OWNER, ADA, BOB] }));
     expect(asMember.canManage()).toBe(false);

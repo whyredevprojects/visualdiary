@@ -28,7 +28,7 @@ Teams get a middle role, **admin**, so the owner isn't the only person who can d
 | Creator loses admin in a team  | The type stays enabled there.                                                                                                                | Changing one person's rights shouldn't change what the team's rooms offer.                                                                                     |
 | Creator leaves or is removed   | Their types leave that team.                                                                                                                 | A team never depends on a type controlled by someone outside it.                                                                                               |
 | Admin role in the schema       | `'admin'` as a value of `team_members.role`, by rebuilding the table (owner decision, overriding the first draft).                           | One column carries the role. Not additive: a one-off exception, accepted while the app has no users (section 3.6).                                             |
-| Admins and other admins        | Only the owner promotes, demotes or removes an admin.                                                                                        | No admin can entrench or push out a peer. The owner stays the one accountable person.                                                                          |
+| Admins and other admins        | The owner and admins promote, demote and remove admins. Nobody acts on the owner.                                                            | Owner decision (question 1). The owner stays the one accountable person and can't be pushed out.                                                               |
 | Ownership transfer             | The outgoing owner becomes an admin. Other admins stay admins.                                                                               | Handing over the team shouldn't drop someone to no rights; the new owner can demote in one click.                                                              |
 
 ### Words in the UI
@@ -78,27 +78,27 @@ All new pages are lazy routes and load `teamElements()`; the editor also loads `
 
 Every team has exactly one owner, as today. Any number of the other members can be admins. `TeamRole` becomes `"owner" | "admin" | "member"`.
 
-An admin can do everything the owner can, except: delete the team, transfer ownership, and make, unmake or remove admins. The owner can never be removed or demoted by anyone; the only way out of the role is to make someone else the owner. This is the owner's proposed split with one adjustment: admin management is owner-only (question 1).
+An admin can do everything the owner can, except delete the team and transfer ownership. Admins make, unmake and remove other admins, as the owner does (the owner's answer to question 1). The owner can never be removed or demoted by anyone; the only way out of the role is to make someone else the owner.
 
 ### 3.2 Endpoints and their new permission
 
 Checked against `party/api/teams.ts`: these are all the `ownerAccess` call sites, the `role !== "owner"` check in the room `PATCH`, and the owner branch of `leave`.
 
-| Endpoint                                             | Today                                 | New                                                                                          |
-| ---------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `PATCH /teams/:id {name}`                            | owner                                 | owner, admin                                                                                 |
-| `DELETE /teams/:id`                                  | owner                                 | owner                                                                                        |
-| `POST /teams/:id/invite`, `DELETE /teams/:id/invite` | owner                                 | owner, admin                                                                                 |
-| `POST /teams/:id/leave`                              | anyone; the owner only as last member | unchanged. An admin leaves like a member.                                                    |
-| `DELETE /teams/:id/members/:userId`                  | owner; target is a plain member       | owner: any other member or admin. Admin: plain members only (403 for an admin or the owner). |
-| `POST /teams/:id/members/:userId/make-owner`         | owner                                 | owner. Target may be a member or an admin. The caller becomes an admin.                      |
-| `POST /teams/:id/members/:userId/make-admin`         | —                                     | **new**, owner. Returns `TeamDetailDto`. Idempotent.                                         |
-| `POST /teams/:id/members/:userId/remove-admin`       | —                                     | **new**, owner. Returns `TeamDetailDto`. Idempotent.                                         |
-| `PATCH /teams/:id/rooms/:roomId {archived}`          | owner                                 | owner, admin                                                                                 |
-| `DELETE /teams/:id/rooms/:roomId`                    | owner                                 | owner, admin                                                                                 |
-| Everything else (rooms, sessions, `GET`s)            | member                                | unchanged                                                                                    |
+| Endpoint                                             | Today                                 | New                                                                            |
+| ---------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------ |
+| `PATCH /teams/:id {name}`                            | owner                                 | owner, admin                                                                   |
+| `DELETE /teams/:id`                                  | owner                                 | owner                                                                          |
+| `POST /teams/:id/invite`, `DELETE /teams/:id/invite` | owner                                 | owner, admin                                                                   |
+| `POST /teams/:id/leave`                              | anyone; the owner only as last member | unchanged. An admin leaves like a member.                                      |
+| `DELETE /teams/:id/members/:userId`                  | owner; target is a plain member       | owner, admin: any other member or admin. 409 for the owner.                    |
+| `POST /teams/:id/members/:userId/make-owner`         | owner                                 | owner. Target may be a member or an admin. The caller becomes an admin.        |
+| `POST /teams/:id/members/:userId/make-admin`         | —                                     | **new**, owner, admin. Returns `TeamDetailDto`. Idempotent. 409 for the owner. |
+| `POST /teams/:id/members/:userId/remove-admin`       | —                                     | **new**, owner, admin. Returns `TeamDetailDto`. Idempotent. 409 for the owner. |
+| `PATCH /teams/:id/rooms/:roomId {archived}`          | owner                                 | owner, admin                                                                   |
+| `DELETE /teams/:id/rooms/:roomId`                    | owner                                 | owner, admin                                                                   |
+| Everything else (rooms, sessions, `GET`s)            | member                                | unchanged                                                                      |
 
-403 messages: "Only the team's owner or an admin can do that" for manager actions; "Only the team owner can do that" for deleting the team, make-owner, make-admin, remove-admin and removing an admin. Non-members still get 404, and so does a `:userId` that isn't in the team. make-admin and remove-admin answer 409 when the target is the owner.
+403 messages: "Only the team's owner or an admin can do that" for manager actions; "Only the team owner can do that" for deleting the team and make-owner. Non-members still get 404, and so does a `:userId` that isn't in the team. make-admin, remove-admin and removal answer 409 when the target is the owner. Every one of these statements requires the target's `role <> 'owner'` inside the SQL, so an admin can't act on someone who became owner while the request was in flight.
 
 ### 3.3 Promoting and demoting
 
@@ -107,10 +107,10 @@ The Members list replaces its two per-row buttons with a `⋯` row menu (`wa-dro
 | Viewer | Row is a member                  | Row is an admin                    | Row is the owner |
 | ------ | -------------------------------- | ---------------------------------- | ---------------- |
 | Owner  | Make admin · Make owner · Remove | Remove admin · Make owner · Remove | no menu          |
-| Admin  | Remove                           | no menu                            | no menu          |
+| Admin  | Make admin · Remove              | Remove admin · Remove              | no menu          |
 | Member | no menu                          | no menu                            | no menu          |
 
-- **Make admin** asks once: "Make Priya an admin? Admins can rename the team, replace the invite link, remove members, archive and delete rooms, and add their own voting types. They can't delete the team, change its owner or manage other admins." Confirm label: "Make admin".
+- **Make admin** asks once: "Make Priya an admin? Admins can rename the team, replace the invite link, make and remove admins, remove members, and archive and delete rooms. They can't delete the team or change its owner." Confirm label: "Make admin".
 - **Remove admin** has no confirm. It is reversible and nothing else changes: the voting types they enabled stay (section 8).
 - **Make owner** keeps its confirm with new text: "They'll be able to delete the team and manage its admins. You'll stay in the team as an admin."
 - **Remove** keeps its confirm. If the person has voting types enabled in the team, it adds: "Their 2 voting types (Triage, T-shirt sizes) leave this team. Copy them first if the team wants to keep them."
@@ -592,8 +592,8 @@ B and C build against the stub once step 2 is merged; A can run in parallel with
 
 ## 13. Open questions for the owner
 
-1. **Admins and other admins.** Your split lets admins do everything but delete the team, transfer it, or touch the owner. This spec also keeps making, unmaking and removing admins for the owner alone. Is that right, or should admins manage each other?
+1. **Admins and other admins.** Answered: admins manage each other (promote, demote, remove), and nobody can act on the owner.
 2. **What a team keeps when its creator's role changes.** Spec: a demoted creator's types stay enabled and they can still edit them; when they leave or are removed, their types leave the team. Alternatives are removing the types on demotion too, or freezing a copy for the team when the creator goes.
-3. **After a transfer, the old owner becomes an admin** (today: a member). Good, or should they drop to member?
+3. **After a transfer, the old owner becomes an admin.** Answered: yes, in the same batch as the promotion.
 4. **Caps:** 20 voting types per person and 12 enabled per team. Right sizes?
 5. **Quick rooms.** Custom types are for team rooms only. Should a signed-in person also get their own types in a quick room?

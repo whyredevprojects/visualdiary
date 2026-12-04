@@ -133,7 +133,7 @@ async function managerAccess(c: Ctx): Promise<{ team: store.TeamRow; role: TeamR
 /** The team, or 403 unless the caller may make, unmake and remove admins (`canManageAdmins`). */
 async function adminsAccess(c: Ctx): Promise<store.TeamRow> {
   const { team, role } = await teamAccess(c);
-  if (!canManageAdmins(role)) throw forbidden(OWNER_ONLY);
+  if (!canManageAdmins(role)) throw forbidden(MANAGERS_ONLY);
   return team;
 }
 
@@ -444,8 +444,9 @@ export const teamRoutes = new Hono<AppEnv>()
       const { role } = await managerAccess(c);
       const target = await store.memberRole(c.env.DB, team.id, userId);
       if (target === null) throw notFound("Member");
-      if (!canManageAdmins(role)) throw forbidden(OWNER_ONLY);
-      throw conflict("That member is the owner now");
+      if (target === "owner") throw conflict("The team's owner can't be removed");
+      if (!canManageAdmins(role)) throw forbidden(MANAGERS_ONLY);
+      throw conflict("The team changed");
     }
     await disconnectMember(c, team.id, userId);
     return c.body(null, 204);
@@ -637,8 +638,8 @@ async function callerRole(c: Ctx, teamId: string): Promise<TeamRole> {
 }
 
 /**
- * make-admin / remove-admin: the caller must be allowed to manage admins (the owner); the target
- * is any other member. Idempotent. 409 for the owner, 404 for someone who isn't in the team.
+ * make-admin / remove-admin: the caller must be allowed to manage admins (the owner or an admin);
+ * the target is anyone in the team but the owner. Idempotent. 409 for the owner, 404 for someone who isn't in the team.
  */
 async function setAdmin(c: Ctx, admin: boolean): Promise<Response> {
   const team = await adminsAccess(c);

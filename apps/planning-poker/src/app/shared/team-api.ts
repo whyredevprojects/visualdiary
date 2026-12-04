@@ -99,10 +99,11 @@ export type TeamRole = "owner" | "admin" | "member";
 export const canManage = (role: TeamRole): boolean => role !== "member";
 
 /**
- * Who makes, unmakes and removes admins (open question 1 of custom-kinds-ux.md: the owner only).
- * The Worker's SQL says the same in `CALLER_MANAGES_ADMINS` (party/api/store.ts).
+ * Who makes, unmakes and removes admins: the owner and admins (the owner's decision on open
+ * question 1 of custom-kinds-ux.md). Nobody can act on the owner. The Worker's SQL says the same
+ * in `CALLER_MANAGES_ADMINS` (party/api/store.ts).
  */
-export const canManageAdmins = (role: TeamRole): boolean => role === "owner";
+export const canManageAdmins = (role: TeamRole): boolean => role !== "member";
 
 export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> };

@@ -126,18 +126,18 @@ describe("what each role may do", () => {
     expect(await roleOf(team.id, member.id)).toBeNull();
   });
 
-  it("ADM-15: removing: an admin removes plain members only", async () => {
+  it("ADM-15: removing: an admin removes members and other admins, never the owner", async () => {
     const { owner, admin, member, invite, t, team } = await setup();
     const other = await signUp("Ann Other");
     await other.json("POST", "/api/invites/accept", { token: invite.token });
     await owner.json("POST", `${t}/members/${other.id}/make-admin`);
-    for (const target of [owner, other]) {
-      const err = await admin.error("DELETE", `${t}/members/${target.id}`, undefined, 403);
-      expect(err.error.message).toBe(OWNER_ONLY);
-    }
+    const err = await admin.error("DELETE", `${t}/members/${owner.id}`, undefined, 409);
+    expect(err.error.message).toBe("The team's owner can't be removed");
+    expect(await roleOf(team.id, owner.id)).toBe("owner");
     await admin.json("DELETE", `${t}/members/${member.id}`, undefined, 204);
+    await admin.json("DELETE", `${t}/members/${other.id}`, undefined, 204);
     expect(await roleOf(team.id, member.id)).toBeNull();
-    expect(await roleOf(team.id, other.id)).toBe("admin");
+    expect(await roleOf(team.id, other.id)).toBeNull();
     // Someone who isn't in the team
     await admin.error("DELETE", `${t}/members/${member.id}`, undefined, 404);
   });
@@ -178,15 +178,16 @@ describe("what each role may do", () => {
     expect(await roleOf(team.id, owner.id)).toBe("admin");
   });
 
-  it("ADM-19: make-admin and remove-admin: the owner only, idempotent", async () => {
+  it("ADM-19: make-admin and remove-admin: the owner, idempotent; a member can't", async () => {
     const { owner, admin, member, outsider, t, team } = await setup();
     const make = `${t}/members/${member.id}/make-admin`;
     const unmake = `${t}/members/${admin.id}/remove-admin`;
     for (const path of [make, unmake]) {
-      expect((await admin.error("POST", path, {}, 403)).error.message).toBe(OWNER_ONLY);
-      expect((await member.error("POST", path, {}, 403)).error.message).toBe(OWNER_ONLY);
+      expect((await member.error("POST", path, {}, 403)).error.message).toBe(MANAGERS_ONLY);
       await outsider.error("POST", path, {}, 404);
     }
+    expect(await roleOf(team.id, member.id)).toBe("member");
+    expect(await roleOf(team.id, admin.id)).toBe("admin");
     const made = await owner.json<TeamDetailDto>("POST", make);
     expect(made.members.find((m) => m.userId === member.id)?.role).toBe("admin");
     await owner.json<TeamDetailDto>("POST", make);
@@ -195,6 +196,48 @@ describe("what each role may do", () => {
     expect(unmade.members.find((m) => m.userId === admin.id)?.role).toBe("member");
     await owner.json<TeamDetailDto>("POST", unmake);
     expect(await roleOf(team.id, admin.id)).toBe("member");
+  });
+
+  it("ADM-19a: an admin promotes a member and demotes another admin", async () => {
+    const { admin, member, invite, t, team } = await setup();
+    const made = await admin.json<TeamDetailDto>("POST", `${t}/members/${member.id}/make-admin`);
+    expect(made.members.find((m) => m.userId === member.id)?.role).toBe("admin");
+    const other = await signUp("Ann Other");
+    await other.json("POST", "/api/invites/accept", { token: invite.token });
+    await admin.json("POST", `${t}/members/${other.id}/make-admin`);
+    await admin.json("POST", `${t}/members/${other.id}/remove-admin`);
+    expect(await roleOf(team.id, other.id)).toBe("member");
+    // The member just made admin demotes the one who promoted them
+    await member.json("POST", `${t}/members/${admin.id}/remove-admin`);
+    expect(await roleOf(team.id, admin.id)).toBe("member");
+  });
+
+  it("ADM-19b: an admin can't demote or promote the owner", async () => {
+    const { owner, admin, t, team } = await setup();
+    for (const action of ["remove-admin", "make-admin"]) {
+      await admin.error("POST", `${t}/members/${owner.id}/${action}`, {}, 409);
+    }
+    expect(await roleOf(team.id, owner.id)).toBe("owner");
+    expect(await store.setAdmin(env.DB, team.id, owner.id, admin.id, false)).toBe(false);
+    expect(await roleOf(team.id, owner.id)).toBe("owner");
+  });
+
+  it("ADM-19c: a member can't promote, demote or remove anyone", async () => {
+    const { owner, admin, member, invite, t, team } = await setup();
+    const other = await signUp("Ann Other");
+    await other.json("POST", "/api/invites/accept", { token: invite.token });
+    for (const target of [owner, admin, other]) {
+      for (const action of ["make-admin", "remove-admin"]) {
+        await member.error("POST", `${t}/members/${target.id}/${action}`, {}, 403);
+      }
+      await member.error("DELETE", `${t}/members/${target.id}`, undefined, 403);
+    }
+    expect(await roleOf(team.id, owner.id)).toBe("owner");
+    expect(await roleOf(team.id, admin.id)).toBe("admin");
+    expect(await roleOf(team.id, other.id)).toBe("member");
+    // ...nor through the statements directly
+    expect(await store.setAdmin(env.DB, team.id, other.id, member.id, true)).toBe(false);
+    expect(await store.removeMember(env.DB, team.id, other.id, member.id)).toBe(false);
   });
 
   it("ADM-20: make-admin and remove-admin: 409 for the owner, 404 for someone not in it", async () => {
@@ -246,13 +289,18 @@ describe("what each role may do", () => {
  * commits in between. Each test makes the other change first, then runs the stale write.
  */
 describe("concurrent role changes", () => {
-  it("ADM-30: an admin's removal of a member who was just made admin is a no-op", async () => {
+  it("ADM-30: an admin's stale removal or demotion of someone just made owner is a no-op", async () => {
     const { owner, admin, member, t, team } = await setup();
-    await owner.json("POST", `${t}/members/${member.id}/make-admin`);
+    // The handover commits between the admin's read and their write
+    expect(await store.transferOwnership(env.DB, team.id, owner.id, member.id)).toBe(true);
+    expect(await store.setAdmin(env.DB, team.id, member.id, admin.id, false)).toBe(false);
     expect(await store.removeMember(env.DB, team.id, member.id, admin.id)).toBe(false);
-    expect(await roleOf(team.id, member.id)).toBe("admin");
-    // The route answers 403, not 204
-    await admin.error("DELETE", `${t}/members/${member.id}`, undefined, 403);
+    expect(await roleOf(team.id, member.id)).toBe("owner");
+    await admin.error("DELETE", `${t}/members/${member.id}`, undefined, 409);
+    await admin.error("POST", `${t}/members/${member.id}/remove-admin`, {}, 409);
+    // The old owner is an admin now, so an admin may act on them
+    await admin.json("POST", `${t}/members/${owner.id}/remove-admin`);
+    expect(await roleOf(team.id, owner.id)).toBe("member");
   });
 
   it("ADM-31: an admin's removal after being demoted is a no-op", async () => {
@@ -270,12 +318,13 @@ describe("concurrent role changes", () => {
     expect(await roleOf(team.id, member.id)).toBe("owner");
   });
 
-  it("ADM-33: a stale make-admin from the old owner after a handover changes nothing", async () => {
+  it("ADM-33: after a handover the old owner, now an admin, can't demote the new owner", async () => {
     const { owner, member, admin, team } = await setup();
     await owner.json("POST", `/api/teams/${team.id}/members/${admin.id}/make-owner`);
-    expect(await store.setAdmin(env.DB, team.id, member.id, owner.id, true)).toBe(false);
-    expect(await roleOf(team.id, member.id)).toBe("member");
-    // ...and can't demote the new owner either
+    // As an admin they still manage admins...
+    expect(await store.setAdmin(env.DB, team.id, member.id, owner.id, true)).toBe(true);
+    expect(await roleOf(team.id, member.id)).toBe("admin");
+    // ...but can't demote the new owner
     expect(await store.setAdmin(env.DB, team.id, admin.id, owner.id, false)).toBe(false);
     expect(await roleOf(team.id, admin.id)).toBe("owner");
   });

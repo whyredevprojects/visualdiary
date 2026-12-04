@@ -41,10 +41,12 @@ export interface SessionRow {
 export const IS_MANAGER = "role IN ('owner', 'admin')";
 
 /**
- * The caller's row `c` may make, unmake and remove admins. The owner only (open question 1 of
- * custom-kinds-ux.md); the client says the same in `canManageAdmins` (shared/team-api.ts).
+ * The caller's row `c` may make, unmake and remove admins: the owner and admins (the owner's
+ * decision on open question 1 of custom-kinds-ux.md). Nobody acts on the owner: every statement
+ * that does this also requires the target's `role <> 'owner'`. The client says the same in
+ * `canManageAdmins` (shared/team-api.ts).
  */
-const CALLER_MANAGES_ADMINS = "c.role = 'owner'";
+const CALLER_MANAGES_ADMINS = "c.role IN ('owner', 'admin')";
 
 /**
  * After a handover the old owner stays in the team as an admin (open question 3 of
@@ -219,9 +221,9 @@ export async function addMemberByInvite(
 
 /**
  * Removes `userId` while they aren't the owner (a concurrent ownership transfer can't make this
- * delete the new owner) and, with `callerId`, while the caller may remove them: the owner removes
- * any other member or admin, an admin plain members only. So a concurrent promotion of the target
- * or demotion of the caller makes it a no-op. False when nothing was removed.
+ * delete the new owner) and, with `callerId`, while the caller may remove them: the owner and
+ * admins remove members, and admins too while they may manage admins (`CALLER_MANAGES_ADMINS`).
+ * So a concurrent handover to the target or demotion of the caller makes it a no-op. False when nothing was removed.
  */
 export async function removeMember(
   db: D1Database,

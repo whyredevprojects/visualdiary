@@ -862,9 +862,8 @@ export class TeamPageComponent implements OnInit {
     this.ask({
       title: `Make ${m.name} an admin?`,
       message:
-        "Admins can rename the team, replace the invite link, remove members, archive and delete " +
-        "rooms, and add their own voting types. They can't delete the team, change its owner or " +
-        "manage other admins.",
+        "Admins can rename the team, replace the invite link, make and remove admins, remove " +
+        "members, and archive and delete rooms. They can't delete the team or change its owner.",
       confirmLabel: "Make admin",
       variant: "brand",
       run: () =>

@@ -109,7 +109,7 @@ describe("KindEditorComponent", () => {
     expect(c.previewKind()?.id).toBe("custom-00000000000000000000");
   });
 
-  it("KED-04: the first save stores it, moves to its URL and opens the Teams dialog", async () => {
+  it("KED-04: the first save stores it and moves to its URL, asking it to open Teams", async () => {
     const c = await setup();
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, "navigate").mockResolvedValue(true);
@@ -118,10 +118,27 @@ describe("KindEditorComponent", () => {
     type(c, JSON.stringify(manifest("triage", "Triage")));
     await c.save();
     expect(api.createKind).toHaveBeenCalledWith(manifest("triage", "Triage"));
-    expect(navigate).toHaveBeenCalledWith(["/voting-types", created.id], { replaceUrl: true });
-    expect(c.teamsOpen()).toBe(true);
+    expect(navigate).toHaveBeenCalledWith(["/voting-types", created.id], {
+      replaceUrl: true,
+      state: { teams: true },
+    });
     expect(c.status()).toBe("Saved");
     expect(c.dirty()).toBe(false);
+  });
+
+  it("KED-04a: the editor the route makes after the first save opens the Teams dialog", async () => {
+    const created = dto(7, manifest("triage", "Triage"));
+    api.myKinds.mockResolvedValue({ kinds: [created], canCreate: true, eligible: true });
+    params = { kindId: created.id };
+    history.replaceState({ teams: true }, "");
+    try {
+      const c = await setup();
+      expect(c.teamsOpen()).toBe(true);
+    } finally {
+      history.replaceState(null, "");
+    }
+    // Opened any other way, it stays shut
+    expect((await setup()).teamsOpen()).toBe(false);
   });
 
   it("KED-05: the server's problems show in the same list", async () => {

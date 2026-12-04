@@ -21,7 +21,7 @@
     "typecheck": "pnpm run kinds && tsc -p scripts/tsconfig.json && tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit && tsc -p party/tsconfig.json && tsc -p party/tsconfig.spec.json && tsc -p party/tsconfig.worker-tests.json && tsc -p tsconfig.e2e.json",
     "test:worker": "vitest run --config party/vitest.worker.config.ts",
     "e2e": "playwright test",
-    "e2e:server": "pnpm run build && wrangler dev -c wrangler.jsonc -c node_modules/@workspace/accounts/testing/wrangler.fake.jsonc --port 8797 --host localhost:8797 --var APP_ORIGIN:http://localhost:8797",
+    "e2e:server": "pnpm run build && pnpm run db:migrate:local && wrangler dev -c wrangler.jsonc -c node_modules/@workspace/accounts/testing/wrangler.fake.jsonc --port 8797 --host localhost:8797 --var APP_ORIGIN:http://localhost:8797",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
   },

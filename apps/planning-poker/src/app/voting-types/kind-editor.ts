@@ -306,6 +306,8 @@ export class KindEditorComponent implements OnInit {
       if (current) {
         this.saved.set(current);
         this.setText(canonicalText(current.manifest));
+        // Just saved for the first time: offer to turn it on in teams
+        if ((history.state as { teams?: boolean } | null)?.teams) this.teamsOpen.set(true);
       } else {
         // Duplicate (?from=) or Copy to my voting types (a manifest in the navigation state)
         const from = this.route.snapshot.queryParamMap.get("from");
@@ -371,9 +373,12 @@ export class KindEditorComponent implements OnInit {
       this.setText(canonicalText(result.manifest));
       this.status.set("Saved");
       if (!saved) {
+        // The route makes a new editor: it opens Teams from the navigation state
         this.kindId = result.id;
-        await this.router.navigate(["/voting-types", result.id], { replaceUrl: true });
-        this.teamsOpen.set(true);
+        await this.router.navigate(["/voting-types", result.id], {
+          replaceUrl: true,
+          state: { teams: true },
+        });
       }
     } catch (err) {
       const fields = err instanceof ApiError ? err.fields["manifest"] : undefined;

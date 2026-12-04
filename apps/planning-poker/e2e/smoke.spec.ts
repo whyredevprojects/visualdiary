@@ -130,3 +130,133 @@ for (const kind of kinds) {
     await expectRoomIntact(page);
   });
 }
+
+// --- A saved voting type in a team (docs/planning-poker/custom-kinds-ux.md) ---
+
+/** Collects the page's errors for the afterEach check. */
+function watchErrors(page: Page): void {
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && !msg.text().includes("unload is not allowed")) {
+      errors.push(msg.text());
+    }
+  });
+}
+
+/** Signs a new account up through the fake accounts service's local form. */
+async function signUp(page: Page, name: string): Promise<void> {
+  const email = `${name.toLowerCase()}-${roomCode().toLowerCase()}@example.com`;
+  await page.goto("/api/auth/dev-login?next=%2F&mode=signup");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel(/^Name/).fill(name);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("/");
+}
+
+/** A same-origin API call from the page (writes must come from the app). */
+function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
+  return page.evaluate(
+    async ({ method, path, body }) => {
+      const res = await fetch(`/api${path}`, {
+        method,
+        headers: body === undefined ? {} : { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, body: res.status === 204 ? null : await res.json() };
+    },
+    { method, path, body },
+  ) as Promise<T>;
+}
+
+test("a creator saves a voting type, turns it on for a team; a member votes with it", async ({
+  browser,
+}) => {
+  errors = [];
+  const creatorContext = await browser.newContext();
+  const memberContext = await browser.newContext();
+  const creator = await creatorContext.newPage();
+  const member = await memberContext.newPage();
+  watchErrors(creator);
+  watchErrors(member);
+
+  // The creator makes a team: they are its owner
+  await signUp(creator, "Dana");
+  const teamName = `E2E ${roomCode()}`;
+  const created = await api<{ body: { team: { id: string }; invite: { token: string } } }>(
+    creator,
+    "POST",
+    "/teams",
+    { name: teamName },
+  );
+  const { team, invite } = created.body;
+
+  // ...saves a voting type in the editor...
+  const title = `Fit ${roomCode()}`;
+  const manifest = {
+    schema: 1,
+    id: "fit-check",
+    title,
+    prompt: "Does it fit?",
+    options: [
+      { value: "fits", label: "Fits", icon: "🟢" },
+      { value: "no", label: "Doesn't fit", icon: "🔴" },
+    ],
+    ballot: "radios",
+    visibility: "hidden",
+    results: { layout: "per-person", stat: "mode" },
+  };
+  await creator.goto("/voting-types/new");
+  await creator
+    .locator("wa-textarea textarea")
+    .fill(`\`\`\`json\n${JSON.stringify(manifest)}\n\`\`\``);
+  await expect(creator.getByTestId("kind-check")).toContainText("Valid · radios · 2 options");
+  await expect(creator.getByTestId("kind-preview")).toContainText("Does it fit?");
+  await creator.getByRole("button", { name: "Save" }).click();
+  await creator.waitForURL(/\/voting-types\/custom-[0-9a-f]{20}$/);
+  const kindId = creator.url().split("/").at(-1) ?? "";
+
+  // ...and turns it on for the team in the Teams dialog that opens
+  const toggle = creator.getByRole("switch", { name: teamName });
+  await expect(toggle).not.toBeChecked();
+  // The switch's own input sits under its thumb: click the element around it
+  await creator.locator("wa-switch", { hasText: teamName }).click();
+  await expect(toggle).toBeChecked();
+  await expect(creator.getByText(`On in ${teamName}.`)).toBeVisible();
+  await creator.getByRole("button", { name: "Done" }).click();
+
+  // A member joins and votes with it in a team room
+  await signUp(member, "Max");
+  await api(member, "POST", "/invites/accept", { token: invite.token });
+  const detail = await api<{ body: { rooms: { id: string }[] } }>(
+    member,
+    "GET",
+    `/teams/${team.id}`,
+  );
+  const roomId = detail.body.rooms[0]?.id ?? "";
+  await member.goto(`/team/${team.id}/room/${roomId}`);
+  await member.getByRole("button", { name: "Start session" }).click();
+  const pick = member.getByRole("radio", { name: new RegExp(title) });
+  await expect(pick).toContainText("Custom");
+  // A team room has no Labs toggle
+  await expect(member.getByRole("button", { name: "Labs", exact: true })).toHaveCount(0);
+  await pick.click();
+  await expect(pick).toHaveAttribute("aria-checked", "true");
+  await member.locator("app-ballot wa-radio").first().click();
+  await expect(member.getByText("All votes in!")).toBeVisible();
+  await member.getByRole("button", { name: "Reveal Votes" }).click();
+  await expect(member.locator("app-voting-history")).toContainText(title);
+
+  // The member can't edit it: the editor says not found, and the API answers 404
+  await member.goto(`/voting-types/${kindId}`);
+  await expect(member.getByText("Voting type not found")).toBeVisible();
+  // (from outside the page, which would log the 404 as an error)
+  const origin = new URL(member.url()).origin;
+  const put = await memberContext.request.put(`/api/kinds/${kindId}`, {
+    headers: { origin },
+    data: { manifest },
+  });
+  expect(put.status()).toBe(404);
+
+  await creatorContext.close();
+  await memberContext.close();
+});

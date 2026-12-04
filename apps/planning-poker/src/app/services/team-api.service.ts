@@ -6,9 +6,14 @@ import type {
   InviteDto,
   InvitePreviewDto,
   JoinTeamResponse,
+  SessionPageDto,
+  StartSessionResponse,
   TeamDetailDto,
+  TeamRoomDetailDto,
+  TeamRoomDto,
   TeamSessionDetailDto,
   TeamSummaryDto,
+  UpdateRoomRequest,
 } from "../shared/team-api";
 
 /** `fetch`, swappable in tests. */
@@ -41,10 +46,12 @@ export const isNotFound = (err: unknown): boolean => err instanceof ApiError && 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 const team = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
+const room = (teamId: string, roomId: string) =>
+  `${team(teamId)}/rooms/${encodeURIComponent(roomId)}`;
 const session = (teamId: string, sessionId: string) =>
   `${team(teamId)}/sessions/${encodeURIComponent(sessionId)}`;
 
-/** Planning Poker's `/api`: teams, invites, team sessions (types in `shared/team-api.ts`). */
+/** Planning Poker's `/api`: teams, invites, rooms, team sessions (types in `shared/team-api.ts`). */
 @Injectable({ providedIn: "root" })
 export class TeamApiService {
   private readonly fetch = inject(FETCH);
@@ -86,8 +93,38 @@ export class TeamApiService {
     return this.request("POST", `${team(teamId)}/members/${encodeURIComponent(userId)}/make-owner`);
   }
 
-  createSession(teamId: string, name: string): Promise<TeamSessionDetailDto> {
-    return this.request("POST", `${team(teamId)}/sessions`, { name });
+  createRoom(teamId: string, name: string): Promise<TeamRoomDto> {
+    return this.request("POST", `${team(teamId)}/rooms`, { name });
+  }
+
+  /** A room with the first page of its history. */
+  room(teamId: string, roomId: string): Promise<TeamRoomDetailDto> {
+    return this.request("GET", room(teamId, roomId));
+  }
+
+  /** Rename (any member) and/or archive or unarchive (owner). */
+  updateRoom(teamId: string, roomId: string, change: UpdateRoomRequest): Promise<TeamRoomDto> {
+    return this.request("PATCH", room(teamId, roomId), change);
+  }
+
+  /** Deletes the room and its sessions (owner). */
+  deleteRoom(teamId: string, roomId: string): Promise<void> {
+    return this.request("DELETE", room(teamId, roomId));
+  }
+
+  /** A page of the room's ended sessions; `before` is the previous page's `nextBefore`. */
+  roomSessions(teamId: string, roomId: string, before?: number): Promise<SessionPageDto> {
+    const query = before === undefined ? "" : `?before=${encodeURIComponent(before)}`;
+    return this.request("GET", `${room(teamId, roomId)}/sessions${query}`);
+  }
+
+  /**
+   * Starts a session in the room, or answers with the one already live (`started: false`). An
+   * empty name gets the server's default.
+   */
+  startSession(teamId: string, roomId: string, name?: string): Promise<StartSessionResponse> {
+    const trimmed = name?.trim();
+    return this.request("POST", `${room(teamId, roomId)}/sessions`, trimmed ? { name: trimmed } : {});
   }
 
   session(teamId: string, sessionId: string): Promise<TeamSessionDetailDto> {

@@ -152,13 +152,12 @@ export interface MemberDto {
 
 /**
  * One session (a sitting of estimation in a room).
- *
- * Pending, added by Package A together with migration 0002 (the column doesn't exist before):
- * `roomId: string`, the room the session belongs to.
  */
 export interface TeamSessionDto {
   id: string;
   teamId: string;
+  /** The room the session belongs to. */
+  roomId: string;
   name: string;
   /** The session channel to connect to in PARTY: `sessionChannelName(id)` (`t-{id}`). */
   channel: string;
@@ -185,10 +184,7 @@ export interface TeamDetailDto {
   /** The caller's role. */
   role: TeamRole;
   members: MemberDto[];
-  /**
-   * The team's non-archived rooms, by name (case-insensitive). Empty until Package A ships the
-   * rooms table.
-   */
+  /** The team's non-archived rooms, by name (case-insensitive). */
   rooms: TeamRoomDto[];
   /** The team's archived rooms, by name; their `liveSession` is always null. */
   archivedRooms: TeamRoomDto[];
@@ -237,20 +233,18 @@ export interface JoinTeamResponse {
 
 /**
  * GET /api/teams/:teamId/sessions/:sessionId (and the close / reopen responses).
- *
- * Pending, added by Package A together with migration 0002: `room: { id: string; name: string }`,
- * the session's room (the `/team/:teamId/session/:sessionId` redirect route needs it).
  */
 export interface TeamSessionDetailDto {
   team: { id: string; name: string };
   role: TeamRole;
+  /** The session's room (the `/team/:teamId/session/:sessionId` redirect route needs it). */
+  room: { id: string; name: string };
   session: TeamSessionDto;
 }
 
 // --- Rooms ---
 //
-// Endpoints of the rooms contract (Package A implements them; until then the old session
-// routes answer as before). Under /api: 401 signed out, 404 not a member or no such room,
+// Endpoints of the rooms contract. Under /api: 401 signed out, 404 not a member or no such room,
 // 403 owner-only.
 //   GET    /teams/:id                               member  TeamDetailDto (with rooms)
 //   POST   /teams                                   anyone  CreateTeamResponse; also creates "General"

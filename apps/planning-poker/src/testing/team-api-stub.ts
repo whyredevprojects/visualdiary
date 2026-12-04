@@ -2,7 +2,10 @@ import { vi } from "vitest";
 import { ApiError, type TeamApiService } from "../app/services/team-api.service";
 import type {
   MemberDto,
+  SessionPageDto,
   TeamDetailDto,
+  TeamRoomDetailDto,
+  TeamRoomDto,
   TeamSessionDetailDto,
   TeamSessionDto,
 } from "../app/shared/team-api";
@@ -28,7 +31,12 @@ export function createTeamApiStub() {
     leaveTeam: fn<"leaveTeam">(),
     removeMember: fn<"removeMember">(),
     makeOwner: fn<"makeOwner">(),
-    createSession: fn<"createSession">(),
+    createRoom: fn<"createRoom">(),
+    room: fn<"room">(),
+    updateRoom: fn<"updateRoom">(),
+    deleteRoom: fn<"deleteRoom">(),
+    roomSessions: fn<"roomSessions">(),
+    startSession: fn<"startSession">(),
     session: fn<"session">(),
     closeSession: fn<"closeSession">(),
     reopenSession: fn<"reopenSession">(),
@@ -43,6 +51,7 @@ export const notFound = () => new ApiError(404, "not_found", "Team not found");
 
 export const TEAM_ID = "0b7c1f4e-2d3a-4c5b-8e9f-000000000001";
 export const SESSION_ID = "0b7c1f4e-2d3a-4c5b-8e9f-000000000002";
+export const ROOM_ID = "0b7c1f4e-2d3a-4c5b-8e9f-000000000003";
 
 export const member = (over: Partial<MemberDto> = {}): MemberDto => ({
   userId: ANN.id,
@@ -55,6 +64,7 @@ export const member = (over: Partial<MemberDto> = {}): MemberDto => ({
 export const teamSession = (over: Partial<TeamSessionDto> = {}): TeamSessionDto => ({
   id: SESSION_ID,
   teamId: TEAM_ID,
+  roomId: ROOM_ID,
   name: "Sprint 42 refinement",
   channel: `t-${SESSION_ID}`,
   createdBy: ANN.id,
@@ -87,5 +97,38 @@ export const sessionDetail = (
 ): TeamSessionDetailDto => ({
   team: { id: TEAM_ID, name: "Platform" },
   role,
+  room: { id: ROOM_ID, name: "General" },
   session: teamSession(session),
+});
+
+/** A room of the test team ("Checkout", lobby, no sessions yet) with overrides. */
+export const teamRoom = (over: Partial<TeamRoomDto> = {}): TeamRoomDto => ({
+  id: ROOM_ID,
+  teamId: TEAM_ID,
+  name: "Checkout",
+  createdAt: 1,
+  archivedAt: null,
+  liveSession: null,
+  present: null,
+  sessionCount: 0,
+  lastSessionAt: null,
+  ...over,
+});
+
+/** A page of history (the last page unless `nextBefore` says otherwise). */
+export const sessionPage = (
+  sessions: TeamSessionDto[] = [],
+  nextBefore: number | null = null,
+): SessionPageDto => ({ sessions, nextBefore });
+
+/** GET …/rooms/:roomId for the test team's room. */
+export const roomDetail = (
+  room: Partial<TeamRoomDto> = {},
+  history: SessionPageDto = sessionPage(),
+  role: "owner" | "member" = "member",
+): TeamRoomDetailDto => ({
+  team: { id: TEAM_ID, name: "Platform" },
+  role,
+  room: teamRoom(room),
+  history,
 });

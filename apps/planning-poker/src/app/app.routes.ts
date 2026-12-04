@@ -58,11 +58,20 @@ export const routes: Routes = [
       Promise.all([import("./teams/team-page"), teamElements()]).then(([m]) => m.TeamPageComponent),
   },
   {
+    path: "team/:teamId/room/:roomId",
+    canActivate: [signedInGuard],
+    loadComponent: () =>
+      Promise.all([import("./teams/team-room-page"), roomElements(), teamElements()]).then(
+        ([m]) => m.TeamRoomPageComponent,
+      ),
+  },
+  // Old session links: replaced by the session's room URL
+  {
     path: "team/:teamId/session/:sessionId",
     canActivate: [signedInGuard],
     loadComponent: () =>
-      Promise.all([import("./teams/team-session-view"), roomElements(), teamElements()]).then(
-        ([m]) => m.TeamSessionViewComponent,
+      Promise.all([import("./teams/session-redirect"), teamElements()]).then(
+        ([m]) => m.SessionRedirectComponent,
       ),
   },
   { path: "**", redirectTo: "" },

@@ -1,5 +1,4 @@
 ---
-
 name: voting-kind
 description: Writes the kind.json for a Planning Poker voting type. Use when someone describes a new voting type, voting kind, estimation game or poll idea for Planning Poker and wants the JSON for it ("give me the JSON for idea X"), or wants an existing kind.json changed, checked or explained.
 ---
@@ -55,56 +54,56 @@ start or end; how long it may be is under [Limits](#limits).
 
 ### The kind
 
-| Key             |          | Value                                                                                                                                                                                                                                |
-| --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`        | required | `1`                                                                                                                                                                                                                                  |
-| `id`            | required | The folder's name.                                                                                                                                                                                                                   |
-| `title`         | required | Text. The name on the picker and in the history.                                                                                                                                                                                     |
-| `prompt`        | required | Text, may be `""`. Shown above the ballot. `{key}` is replaced by what the room typed into the `text` setting `key`.                                                                                                                 |
-| `options`       | required | What people choose between: a list of [options](#an-option), or `{ "fromSetting": "<key>" }` to use what the room typed into the `list` setting `key`.                                                                               |
-| `ballot`        | required | `"cards"`: a deck, for labels of a few characters. `"radios"`: a list, for anything longer.                                                                                                                                          |
-| `visibility`    | required | `"hidden"`: answers show when the round is revealed. `"live"`: each answer shows next to its voter's name as soon as it is given.                                                                                                    |
-| `results`       | required | An object: see [results](#results).                                                                                                                                                                                                  |
-| `settings`      | optional | A list of [settings](#a-setting): what the room fills in for a round. Default: none.                                                                                                                                                 |
-| `reclickClears` | optional | `true`: choosing your chosen card again takes the answer back. Cards only. Default: `false`.                                                                                                                                         |
-| `defaultValue`  | optional | The `value` of one of the listed options. When the round is revealed, everyone present who hasn't answered counts as this. Not with `fromSetting`. Default: they don't count.                                                        |
-| `anonymous`     | optional | `{ "whenSetting": "<key>" }`, naming a `checkbox` setting. While it is ticked nobody is shown who chose what: not in the results and not in the history, which keep only the counts. Needs `"visibility": "hidden"`. Default: never. |
-| `closeWhen`     | optional | `"all-answered"`: the round closes by itself once everyone present has answered. Default: someone presses Reveal.                                                                                                                    |
-| `record`        | optional | `false`: the round isn't saved to the history. Default: it is.                                                                                                                                                                       |
-| `next`          | optional | A list of [rules](#a-next-rule) for what to play after the round closed by itself. Needs `closeWhen`. Default: none.                                                                                                                 |
+| Key |  | Value |
+| --- | --- | --- |
+| `schema` | required | `1` |
+| `id` | required | The folder's name. |
+| `title` | required | Text. The name on the picker and in the history. |
+| `prompt` | required | Text, may be `""`. Shown above the ballot. `{key}` is replaced by what the room typed into the `text` setting `key`. |
+| `options` | required | What people choose between: a list of [options](#an-option), or `{ "fromSetting": "<key>" }` to use what the room typed into the `list` setting `key`. |
+| `ballot` | required | `"cards"`: a deck, for labels of a few characters. `"radios"`: a list, for anything longer. |
+| `visibility` | required | `"hidden"`: answers show when the round is revealed. `"live"`: each answer shows next to its voter's name as soon as it is given. |
+| `results` | required | An object: see [results](#results). |
+| `settings` | optional | A list of [settings](#a-setting): what the room fills in for a round. Default: none. |
+| `reclickClears` | optional | `true`: choosing your chosen card again takes the answer back. Cards only. Default: `false`. |
+| `defaultValue` | optional | The `value` of one of the listed options. When the round is revealed, everyone present who hasn't answered counts as this. Not with `fromSetting`. Default: they don't count. |
+| `anonymous` | optional | `{ "whenSetting": "<key>" }`, naming a `checkbox` setting. While it is ticked nobody is shown who chose what: not in the results and not in the history, which keep only the counts. Needs `"visibility": "hidden"`. Default: never. |
+| `closeWhen` | optional | `"all-answered"`: the round closes by itself once everyone present has answered. Default: someone presses Reveal. |
+| `record` | optional | `false`: the round isn't saved to the history. Default: it is. |
+| `next` | optional | A list of [rules](#a-next-rule) for what to play after the round closed by itself. Needs `closeWhen`. Default: none. |
 
 ### An option
 
 A listed kind has at least 2 options.
 
-| Key      |          | Value                                                                                            |
-| -------- | -------- | ------------------------------------------------------------------------------------------------ |
-| `value`  | required | Text, unique in the kind. The stored answer; nobody sees it. Short and stable: `"fits"`, `"5"`.  |
-| `label`  | required | Text. What people see.                                                                           |
-| `icon`   | optional | One emoji, shown before the label.                                                               |
+| Key |  | Value |
+| --- | --- | --- |
+| `value` | required | Text, unique in the kind. The stored answer; nobody sees it. Short and stable: `"fits"`, `"5"`. |
+| `label` | required | Text. What people see. |
+| `icon` | optional | One emoji, shown before the label. |
 | `weight` | optional | A number: what the option is worth in an average. Leave it out for "?", "not sure" and the like. |
 
 ### Results
 
-| Key         |          | Value                                                                                                                                                                                                                                                                                 |
-| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `layout`    | required | `"per-person"`: each answer next to its voter. `"per-option"`: that, plus a row per option with its count and its voters.                                                                                                                                                             |
-| `stat`      | required | The result line. `"mean"`: the average of the chosen options' `weight`, as `Avg: 5.3`; options without a weight are skipped, and at least one listed option must have one. `"mode"`: the most chosen option, as `🟢 Fits (3 of 5)` or `Tie: A, B (2 each)`. `"none"`: only `5 votes`. |
-| `celebrate` | optional | `"unanimous"`: confetti when at least two people answered and all agree. In a kind with weights, answers without a weight are ignored for this. Default: no confetti.                                                                                                                 |
+| Key |  | Value |
+| --- | --- | --- |
+| `layout` | required | `"per-person"`: each answer next to its voter. `"per-option"`: that, plus a row per option with its count and its voters. |
+| `stat` | required | The result line. `"mean"`: the average of the chosen options' `weight`, as `Avg: 5.3`; options without a weight are skipped, and at least one listed option must have one. `"mode"`: the most chosen option, as `🟢 Fits (3 of 5)` or `Tie: A, B (2 each)`. `"none"`: only `5 votes`. |
+| `celebrate` | optional | `"unanimous"`: confetti when at least two people answered and all agree. In a kind with weights, answers without a weight are ignored for this. Default: no confetti. |
 
 ### A setting
 
 Settings are a small form above the ballot. Anyone in the room can fill it in until the round is
 revealed; New Round empties it.
 
-| Key           |                       | Value                                                                                                            |
-| ------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `key`         | required              | A camelCase name matching `^[a-z][a-zA-Z0-9]{0,23}$`, unique in the kind.                                        |
-| `label`       | required              | Text.                                                                                                            |
-| `type`        | required              | `"text"`, `"url"`, `"list"` or `"checkbox"`.                                                                     |
-| `optional`    | `text`, `url`         | `true`: may stay empty. Default: nobody can answer until it is filled in.                                        |
-| `placeholder` | `text`, `url`         | Text shown in the empty field.                                                                                   |
-| `min`, `max`  | `list`, both required | Whole numbers, 1 ≤ `min` ≤ `max` ≤ the `options` limit. Nobody can answer until `min` different items are typed. |
+| Key |  | Value |
+| --- | --- | --- |
+| `key` | required | A camelCase name matching `^[a-z][a-zA-Z0-9]{0,23}$`, unique in the kind. |
+| `label` | required | Text. |
+| `type` | required | `"text"`, `"url"`, `"list"` or `"checkbox"`. |
+| `optional` | `text`, `url` | `true`: may stay empty. Default: nobody can answer until it is filled in. |
+| `placeholder` | `text`, `url` | Text shown in the empty field. |
+| `min`, `max` | `list`, both required | Whole numbers, 1 ≤ `min` ≤ `max` ≤ the `options` limit. Nobody can answer until `min` different items are typed. |
 
 - `text`: use it in the prompt as `{key}`. The first one also names the round in the history
   when the room gave no story name.
@@ -116,9 +115,9 @@ revealed; New Round empties it.
 
 ### A `next` rule
 
-| Key    |          | Value                                                                                                                                                                                             |
-| ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind` | required | The `id` of another kind in the plugins folder. Not `points` or `confidence`.                                                                                                                     |
+| Key |  | Value |
+| --- | --- | --- |
+| `kind` | required | The `id` of another kind in the plugins folder. Not `points` or `confidence`. |
 | `when` | optional | `{ "all": "<value>" }`: everyone answered that. `{ "any": "<value>" }`: at least one person did. `<value>` is the `value` of one of this kind's listed options. Default: the rule always matches. |
 
 The rules are tried in order when the round closes by itself, and the first that matches decides.
@@ -128,20 +127,20 @@ at the first stage. If no rule matches, the round is revealed as usual. A chain 
 
 ### Limits
 
-| Limit      | Value | What it caps                                                                     |
-| ---------- | ----- | -------------------------------------------------------------------------------- |
-| `title`    | 40    | Characters in `title`.                                                           |
-| `prompt`   | 120   | Characters in `prompt`.                                                          |
-| `options`  | 24    | Options in a kind, listed or typed.                                              |
-| `value`    | 40    | Characters in an option's `value`, and in an option typed into a `list` setting. |
-| `label`    | 40    | Characters in any `label` or `placeholder`.                                      |
-| `icon`     | 8     | Characters in `icon`: room for one emoji.                                        |
-| `settings` | 6     | Settings in a kind.                                                              |
-| `text`     | 200   | Characters the room can type into a `text` or `url` setting.                     |
-| `rules`    | 4     | Rules in `next`.                                                                 |
-| `depth`    | 3     | Kinds in a chain of `next` rules, the first stage included.                      |
-| `bytes`    | 4096  | Size of a `kind.json`.                                                           |
-| `kinds`    | 24    | Kinds in the plugins folder.                                                     |
+| Limit | Value | What it caps |
+| --- | --- | --- |
+| `title` | 40 | Characters in `title`. |
+| `prompt` | 120 | Characters in `prompt`. |
+| `options` | 24 | Options in a kind, listed or typed. |
+| `value` | 40 | Characters in an option's `value`, and in an option typed into a `list` setting. |
+| `label` | 40 | Characters in any `label` or `placeholder`. |
+| `icon` | 8 | Characters in `icon`: room for one emoji. |
+| `settings` | 6 | Settings in a kind. |
+| `text` | 200 | Characters the room can type into a `text` or `url` setting. |
+| `rules` | 4 | Rules in `next`. |
+| `depth` | 3 | Kinds in a chain of `next` rules, the first stage included. |
+| `bytes` | 4096 | Size of a `kind.json`. |
+| `kinds` | 24 | Kinds in the plugins folder. |
 
 ## How a round goes
 
@@ -155,26 +154,26 @@ at the first stage. If no rule matches, the round is revealed as usual. A chain 
 
 ## From idea to fields
 
-| The idea says…                                    | Write                                                           |
-| ------------------------------------------------- | --------------------------------------------------------------- |
-| Estimate with numbers, show the average           | Options with a `weight`; `"stat": "mean"`                       |
-| A "?" or "not sure" that stays out of the average | An option without `weight`                                      |
-| Show the most popular answer                      | `"stat": "mode"`                                                |
-| A deck of cards                                   | `"ballot": "cards"`, usually with `"reclickClears": true`       |
-| Longer answers, or answers with an emoji          | `"ballot": "radios"`; `icon` on the options                     |
-| Answers stay secret until the reveal              | `"visibility": "hidden"`                                        |
-| Everyone sees the answers as they come in         | `"visibility": "live"`                                          |
-| Saying nothing counts as X                        | `"defaultValue": "<X's value>"`                                 |
-| The host types the question                       | A `text` setting; `"prompt": "{key}"`                           |
-| The host types the options                        | A `list` setting; `"options": { "fromSetting": "<key>" }`       |
-| A link to the ticket                              | A `url` setting with `"optional": true`                         |
-| An anonymous vote, as a choice per round          | A `checkbox` setting; `"anonymous": { "whenSetting": "<key>" }` |
-| Counts per option                                 | `"layout": "per-option"`                                        |
-| Confetti when everyone agrees                     | `"celebrate": "unanimous"`                                      |
-| It ends by itself once everyone has answered      | `"closeWhen": "all-answered"`                                   |
-| A warm-up question that isn't kept                | `"record": false`                                               |
-| A first question decides which vote follows       | `"closeWhen": "all-answered"` and `next`, one kind per stage    |
-| A scale from 1 to 5 (or 1 to 10)                  | One option per step, each with a `weight`                       |
+| The idea says… | Write |
+| --- | --- |
+| Estimate with numbers, show the average | Options with a `weight`; `"stat": "mean"` |
+| A "?" or "not sure" that stays out of the average | An option without `weight` |
+| Show the most popular answer | `"stat": "mode"` |
+| A deck of cards | `"ballot": "cards"`, usually with `"reclickClears": true` |
+| Longer answers, or answers with an emoji | `"ballot": "radios"`; `icon` on the options |
+| Answers stay secret until the reveal | `"visibility": "hidden"` |
+| Everyone sees the answers as they come in | `"visibility": "live"` |
+| Saying nothing counts as X | `"defaultValue": "<X's value>"` |
+| The question is typed in for each round | A `text` setting; `"prompt": "{key}"` |
+| The options are typed in for each round | A `list` setting; `"options": { "fromSetting": "<key>" }` |
+| A link to the ticket | A `url` setting with `"optional": true` |
+| An anonymous vote, as a choice per round | A `checkbox` setting; `"anonymous": { "whenSetting": "<key>" }` |
+| Counts per option | `"layout": "per-option"` |
+| Confetti when everyone agrees | `"celebrate": "unanimous"` |
+| It ends by itself once everyone has answered | `"closeWhen": "all-answered"` |
+| A warm-up question that isn't kept | `"record": false` |
+| A first question decides which vote follows | `"closeWhen": "all-answered"` and `next`, one kind per stage |
+| A scale from 1 to 5 (or 1 to 10) | One option per step, each with a `weight` |
 
 ## What a kind can't do
 
@@ -257,13 +256,19 @@ Each of these is a complete, valid `kind.json`.
   "id": "smaller-or-poker",
   "title": "Smaller / Planning Combo",
   "prompt": "Is it smaller than a 5?",
-  "options": [{ "value": "unsure", "label": "Not sure" }, { "value": "lt5", "label": "<5" }],
+  "options": [
+    { "value": "unsure", "label": "Not sure" },
+    { "value": "lt5", "label": "<5" }
+  ],
   "ballot": "radios",
   "visibility": "hidden",
   "results": { "layout": "per-person", "stat": "none" },
   "closeWhen": "all-answered",
   "record": false,
-  "next": [{ "when": { "all": "lt5" }, "kind": "smaller-than-5" }, { "kind": "planning-poker-100" }]
+  "next": [
+    { "when": { "all": "lt5" }, "kind": "smaller-than-5" },
+    { "kind": "planning-poker-100" }
+  ]
 }
 ```
 

@@ -1,0 +1,7 @@
+{
+  // SKILL.md opens with YAML front matter, which Biome's Markdown formatter would break (the
+  // root config leaves out .claude/skills for the same reason).
+  "root": false,
+  "extends": "//",
+  "files": { "includes": ["**", "!SKILL.md"] }
+}

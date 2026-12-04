@@ -86,6 +86,7 @@ jobs:
       # Worker with the dev mailbox.
       - run: pnpm --filter accounts run e2e
       - run: pnpm --filter home run e2e
+      - run: pnpm --filter planning-poker run e2e
       # One account across the suite: the real accounts Worker plus Tidemark,
       # Sandglass and home dev servers over the local dev registry.
       - run: pnpm --filter accounts run e2e:suite
@@ -99,6 +100,7 @@ jobs:
             apps/accounts/playwright-report
             apps/accounts/playwright-report-suite
             apps/home/playwright-report
+            apps/planning-poker/playwright-report
           retention-days: 7
 
   # The login origin (accounts.deskdrawer.work) deploys first: every app's

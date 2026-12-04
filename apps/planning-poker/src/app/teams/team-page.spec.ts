@@ -9,10 +9,12 @@ import {
   TEAM_ID,
   type TeamApiStub,
   teamDetail,
+  teamRoom,
   teamSession,
 } from "../../testing/team-api-stub";
 import { AuthService } from "../auth/auth.service";
 import { ApiError, TeamApiService } from "../services/team-api.service";
+import { LIMITS } from "../shared/team-api";
 import { TeamPageComponent } from "./team-page";
 
 let api: TeamApiStub;
@@ -104,53 +106,125 @@ describe("invite link", () => {
   });
 });
 
-describe("sessions", () => {
-  it("TEAM-20: starting a session opens its room", async () => {
-    const c = await setup();
-    api.createSession.mockResolvedValue({
-      team: { id: TEAM_ID, name: "Platform" },
-      role: "owner",
-      session: teamSession(),
-    });
-    c.sessionName.set("  Sprint 42 refinement ");
-    await c.startSession();
-    expect(api.createSession).toHaveBeenCalledWith(TEAM_ID, "Sprint 42 refinement");
-    expect(router.navigate).toHaveBeenCalledWith(["/team", TEAM_ID, "session", teamSession().id]);
+describe("rooms", () => {
+  const LEDGER = teamRoom({
+    id: "room-ledger",
+    name: "ledger",
+    sessionCount: 14,
+    lastSessionAt: 50,
+  });
+  const GENERAL = teamRoom({ id: "room-general", name: "General", present: 2 });
+  const CHECKOUT = teamRoom({ liveSession: teamSession(), present: 5 });
+
+  it("TEAM-20: rooms are alphabetical, case-insensitive, with their status", async () => {
+    const c = await setup(teamDetail({ rooms: [LEDGER, CHECKOUT, GENERAL] }));
+    expect(c.roomRows().map((r) => r.room.name)).toEqual(["Checkout", "General", "ledger"]);
+    expect(c.roomRows().map((r) => r.status.kind)).toEqual(["live", "waiting", "history"]);
+    expect(c.roomRows()[0]?.status.text).toBe("Live · 5 people");
+    expect(c.roomRows()[0]?.status.spoken).toBe("live, 5 people");
+    expect(c.roomRows()[1]?.status.text).toBe("2 waiting");
+    expect(c.roomRows()[2]?.status.text).toMatch(/^Last session .+ · 14 sessions$/);
+    expect(c.liveRooms().map((r) => r.id)).toEqual([CHECKOUT.id]);
+    expect(c.roomLink(CHECKOUT)).toEqual(["/team", TEAM_ID, "room", CHECKOUT.id]);
   });
 
-  it("TEAM-21: closing asks first, then reloads", async () => {
-    const s = teamSession();
-    const c = await setup(teamDetail({ openSessions: [s] }));
-    api.closeSession.mockResolvedValue({
-      team: { id: TEAM_ID, name: "P" },
-      role: "owner",
-      session: s,
-    });
-    c.confirmClose(s);
-    expect(api.closeSession).not.toHaveBeenCalled();
+  it("TEAM-21: a new room is added to the list without leaving the page", async () => {
+    const c = await setup(teamDetail({ rooms: [GENERAL] }));
+    const created = teamRoom({ id: "room-new", name: "Apollo" });
+    api.createRoom.mockResolvedValue(created);
+    c.openNameDialog({ kind: "new-room" });
+    expect(c.nameDialogText().submit).toBe("Create");
+    await c.submitName("Apollo");
+    expect(api.createRoom).toHaveBeenCalledWith(TEAM_ID, "Apollo");
+    expect(c.rooms().map((r) => r.name)).toEqual(["Apollo", "General"]);
+    expect(c.nameDialog()).toBeNull();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it("TEAM-22: a name clash shows the API's field message in the dialog", async () => {
+    const c = await setup(teamDetail({ rooms: [CHECKOUT] }));
+    api.createRoom.mockRejectedValue(
+      new ApiError(409, "name_taken", "Conflict", {
+        name: "There's already a room called Checkout",
+      }),
+    );
+    c.openNameDialog({ kind: "new-room" });
+    await c.submitName("checkout");
+    expect(c.nameError()).toBe("There's already a room called Checkout");
+    expect(c.nameDialog()).not.toBeNull();
+  });
+
+  it("TEAM-23: at the room limit New room is disabled", async () => {
+    const rooms = Array.from({ length: LIMITS.roomsPerTeam }, (_, i) =>
+      teamRoom({ id: `r${i}`, name: `Room ${i}` }),
+    );
+    const c = await setup(teamDetail({ rooms }));
+    expect(c.atRoomLimit()).toBe(true);
+  });
+
+  it("TEAM-24: rename a room from its menu", async () => {
+    const c = await setup(teamDetail({ rooms: [CHECKOUT] }));
+    api.updateRoom.mockResolvedValue({ ...CHECKOUT, name: "Payments" });
+    c.onRoomAction(CHECKOUT, "rename");
+    expect(c.nameDialogText()).toMatchObject({ label: "Rename room", value: "Checkout" });
+    await c.submitName("Payments");
+    expect(api.updateRoom).toHaveBeenCalledWith(TEAM_ID, CHECKOUT.id, { name: "Payments" });
+    expect(c.rooms()[0]?.name).toBe("Payments");
+  });
+
+  it("TEAM-25: archiving asks first (mentioning the live session), then reloads", async () => {
+    const c = await setup(teamDetail({ rooms: [CHECKOUT] }));
+    api.updateRoom.mockResolvedValue({ ...CHECKOUT, archivedAt: 9, liveSession: null });
+    c.onRoomAction(CHECKOUT, "archive");
+    expect(c.pending()?.message).toContain("The live session will end.");
+    expect(api.updateRoom).not.toHaveBeenCalled();
+    api.team.mockResolvedValue(
+      teamDetail({ archivedRooms: [{ ...CHECKOUT, archivedAt: 9, liveSession: null }] }),
+    );
     await c.runPending();
-    expect(api.closeSession).toHaveBeenCalledWith(TEAM_ID, s.id);
-    expect(api.team).toHaveBeenCalledTimes(2);
+    expect(api.updateRoom).toHaveBeenCalledWith(TEAM_ID, CHECKOUT.id, { archived: true });
+    expect(c.rooms()).toEqual([]);
+    expect(c.archivedRooms().map((r) => r.id)).toEqual([CHECKOUT.id]);
   });
 
-  it("TEAM-22: reopen", async () => {
-    const s = teamSession({ closedAt: 20 });
-    const c = await setup(teamDetail({ closedSessions: [s] }));
-    api.reopenSession.mockResolvedValue({
-      team: { id: TEAM_ID, name: "P" },
-      role: "owner",
-      session: s,
-    });
-    await c.reopen(s);
-    expect(api.reopenSession).toHaveBeenCalledWith(TEAM_ID, s.id);
+  it("TEAM-26: unarchive doesn't ask", async () => {
+    const archived = teamRoom({ archivedAt: 9 });
+    const c = await setup(teamDetail({ archivedRooms: [archived] }));
+    api.updateRoom.mockResolvedValue({ ...archived, archivedAt: null });
+    c.onRoomAction(archived, "unarchive");
+    await vi.waitFor(() =>
+      expect(api.updateRoom).toHaveBeenCalledWith(TEAM_ID, archived.id, { archived: false }),
+    );
+    expect(c.pending()).toBeNull();
   });
 
-  it("TEAM-23: failures show the API's message", async () => {
-    const s = teamSession({ closedAt: 20 });
-    const c = await setup();
-    api.reopenSession.mockRejectedValue(new ApiError(500, "internal", "Something went wrong"));
-    await c.reopen(s);
-    expect(c.actionError()).toBe("Something went wrong");
+  it("TEAM-27: delete asks with the session count, then removes the row", async () => {
+    const c = await setup(teamDetail({ rooms: [LEDGER, GENERAL] }));
+    api.deleteRoom.mockResolvedValue(undefined);
+    c.onRoomAction(LEDGER, "delete");
+    expect(c.pending()?.title).toBe("Delete ledger and its 14 sessions?");
+    expect(c.pending()?.confirmLabel).toBe("Delete room");
+    await c.runPending();
+    expect(api.deleteRoom).toHaveBeenCalledWith(TEAM_ID, LEDGER.id);
+    expect(c.rooms().map((r) => r.id)).toEqual([GENERAL.id]);
+  });
+
+  it("TEAM-28: copy link copies the room's permanent URL", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const c = await setup(teamDetail({ rooms: [GENERAL] }));
+    await c.copyLink(GENERAL);
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/team/${TEAM_ID}/room/${GENERAL.id}`);
+    expect(c.notice()).toBe("Link to General copied.");
+  });
+
+  it("TEAM-29: failures show the API's message", async () => {
+    const c = await setup(teamDetail({ archivedRooms: [teamRoom({ archivedAt: 9 })] }));
+    api.updateRoom.mockRejectedValue(
+      new ApiError(409, "name_taken", "Rename the other Checkout first"),
+    );
+    c.onRoomAction(teamRoom({ archivedAt: 9 }), "unarchive");
+    await vi.waitFor(() => expect(c.actionError()).toBe("Rename the other Checkout first"));
     expect(c.busy()).toBeNull();
   });
 });
@@ -161,6 +235,7 @@ describe("members", () => {
     expect(c.ownerMustHandOver()).toBe(true);
     c.confirmLeave();
     expect(c.pending()).toBeNull();
+    expect(c.actionError()).toMatch(/Make someone else the owner/);
   });
 
   it("TEAM-31: the last member leaving is told the team goes too", async () => {
@@ -210,18 +285,56 @@ describe("members", () => {
   it("TEAM-34: rename and delete", async () => {
     const c = await setup();
     api.renameTeam.mockResolvedValue(teamDetail({ name: "Core" }));
-    c.startRename();
-    expect(c.renameDraft()).toBe("Platform");
-    c.renameDraft.set("Core");
-    await c.rename();
+    c.openNameDialog({ kind: "rename-team" });
+    expect(c.nameDialogText()).toMatchObject({ label: "Rename team", value: "Platform" });
+    await c.submitName("Core");
     expect(api.renameTeam).toHaveBeenCalledWith(TEAM_ID, "Core");
     expect(c.team()?.name).toBe("Core");
-    expect(c.renaming()).toBe(false);
+    expect(c.nameDialog()).toBeNull();
 
     api.deleteTeam.mockResolvedValue(undefined);
     c.confirmDelete();
     await c.runPending();
     expect(api.deleteTeam).toHaveBeenCalledWith(TEAM_ID);
     expect(router.navigateByUrl).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("rendering", () => {
+  it("TEAM-40: rows, Live now, members and archived rooms render", async () => {
+    api.team.mockResolvedValue(
+      teamDetail({
+        rooms: [
+          teamRoom({ liveSession: teamSession(), present: 5 }),
+          teamRoom({ id: "r2", name: "General" }),
+        ],
+        archivedRooms: [teamRoom({ id: "r3", name: "Old", archivedAt: 9 })],
+      }),
+    );
+    const fixture = TestBed.createComponent(TeamPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const text = el.textContent ?? "";
+    expect(text).toContain("Live now");
+    expect(text).toContain("Sprint 42 refinement");
+    expect(text).toContain("Live · 5 people");
+    expect(text).toContain("No sessions yet");
+    expect(text).toContain("Members (1)");
+    expect(text).toContain("Archived rooms (1)");
+    const link = el.querySelector(".room-link");
+    expect(link?.getAttribute("aria-label")).toBe("Checkout, live, 5 people");
+    fixture.destroy();
+  });
+
+  it("TEAM-41: a team without rooms shows the empty state", async () => {
+    api.team.mockResolvedValue(teamDetail());
+    const fixture = TestBed.createComponent(TeamPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain("No rooms yet.");
+    fixture.destroy();
   });
 });

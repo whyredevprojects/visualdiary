@@ -45,7 +45,13 @@ describe("TeamApiService", () => {
     await api.leaveTeam("t1");
     await api.removeMember("t1", "u2");
     await api.makeOwner("t1", "u2");
-    await api.createSession("t1", "S");
+    await api.createRoom("t1", "Checkout");
+    await api.room("t1", "r1");
+    await api.updateRoom("t1", "r1", { archived: true });
+    await api.deleteRoom("t1", "r1");
+    await api.roomSessions("t1", "r1");
+    await api.roomSessions("t1", "r1", 1700);
+    await api.startSession("t1", "r1", "S");
     await api.session("t1", "s1");
     await api.closeSession("t1", "s1");
     await api.reopenSession("t1", "s1");
@@ -59,7 +65,13 @@ describe("TeamApiService", () => {
       "POST /api/teams/t1/leave",
       "DELETE /api/teams/t1/members/u2",
       "POST /api/teams/t1/members/u2/make-owner",
-      "POST /api/teams/t1/sessions",
+      "POST /api/teams/t1/rooms",
+      "GET /api/teams/t1/rooms/r1",
+      "PATCH /api/teams/t1/rooms/r1",
+      "DELETE /api/teams/t1/rooms/r1",
+      "GET /api/teams/t1/rooms/r1/sessions",
+      "GET /api/teams/t1/rooms/r1/sessions?before=1700",
+      "POST /api/teams/t1/rooms/r1/sessions",
       "GET /api/teams/t1/sessions/s1",
       "POST /api/teams/t1/sessions/s1/close",
       "POST /api/teams/t1/sessions/s1/reopen",
@@ -67,7 +79,20 @@ describe("TeamApiService", () => {
       "POST /api/invites/accept",
     ]);
     // The invite token travels in the body, never the URL
-    expect(call(12).body).toBe('{"token":"tok"}');
+    expect(call(18).body).toBe('{"token":"tok"}');
+  });
+
+  it("API-09: room writes send their bodies; a blank session name is left to the server", async () => {
+    await api.updateRoom("t1", "r1", { name: "Ledger" });
+    await api.startSession("t1", "r1", "  Checkout · 4 Dec ");
+    await api.startSession("t1", "r1", "   ");
+    await api.startSession("t1", "r1");
+    expect(fetchMock.mock.calls.map(([, init]) => init?.body)).toEqual([
+      '{"name":"Ledger"}',
+      '{"name":"Checkout · 4 Dec"}',
+      "{}",
+      "{}",
+    ]);
   });
 
   it("API-04: 204 resolves to undefined", async () => {

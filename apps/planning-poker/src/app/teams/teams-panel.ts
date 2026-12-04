@@ -38,8 +38,8 @@ import { LIMITS, type TeamSummaryDto } from "../shared/team-api";
                   <span class="name">{{ team.name }}</span>
                   <span class="meta">
                     {{ plural(team.memberCount, "member") }}
-                    @if (team.openSessionCount > 0) {
-                      · {{ plural(team.openSessionCount, "open session") }}
+                    @if (team.liveSessionCount > 0) {
+                      · {{ team.liveSessionCount }} live
                     }
                   </span>
                   @if (team.role === "owner") {

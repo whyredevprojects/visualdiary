@@ -34,7 +34,7 @@ describe("TeamsPanelComponent", () => {
       name: "Platform",
       role: "owner" as const,
       memberCount: 2,
-      openSessionCount: 1,
+      liveSessionCount: 1,
       createdAt: 1,
     };
     api.teams.mockResolvedValue([summary]);

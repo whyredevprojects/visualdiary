@@ -21,12 +21,12 @@ import {
   type JoinTeamResponse,
   LIMITS,
   type MemberDto,
+  sessionChannelName,
   type TeamDetailDto,
   type TeamRole,
   type TeamSessionDetailDto,
   type TeamSessionDto,
   type TeamSummaryDto,
-  teamRoomName,
 } from "../../src/app/shared/team-api";
 import type { AppEnv } from "./env";
 import { disconnectRooms, participantCounts } from "./rooms";
@@ -112,7 +112,7 @@ function sessionDto(
     id: row.id,
     teamId: row.team_id,
     name: row.name,
-    roomName: teamRoomName(row.id),
+    channel: sessionChannelName(row.id),
     createdBy: row.created_by,
     createdByName: names.get(row.created_by) ?? null,
     createdAt: row.created_at,
@@ -156,6 +156,9 @@ async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<
     createdAt: team.created_at,
     role,
     members,
+    // Step 0: no rooms table yet; Package A fills these (and drops the two session lists).
+    rooms: [],
+    archivedRooms: [],
     openSessions: open.map((s) => sessionDto(s, names, counts.get(s.id) ?? null)),
     closedSessions: closed.map((s) => sessionDto(s, names)),
     invite: invite ? inviteDto(invite.token, invite.created_at) : null,
@@ -224,7 +227,7 @@ export const teamRoutes = new Hono<AppEnv>()
         name: r.name,
         role: r.role,
         memberCount: r.member_count,
-        openSessionCount: r.open_session_count,
+        liveSessionCount: r.open_session_count,
         createdAt: r.created_at,
       })),
     );

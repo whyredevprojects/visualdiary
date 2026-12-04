@@ -372,3 +372,78 @@ export async function roomAccess(
   if (!row) return null;
   return { teamId: row.team_id, open: row.open === 1, member: row.member === 1 };
 }
+
+// --- Rooms (Step 0 stubs; Package A implements them against migration 0002) ---
+
+/** What a room's lobby (gate and `RoomLobby` Durable Object) needs to know, from `lobbyAccess`. */
+export interface LobbyAccess {
+  /** The room's team. */
+  teamId: string;
+  /** Whether the user passed to `lobbyAccess` is a member of that team right now. */
+  member: boolean;
+  /** Whether the room is archived (`archived_at IS NOT NULL`). The lobby refuses archived rooms. */
+  archived: boolean;
+  /** The room's current id and name. */
+  room: { id: string; name: string };
+  /**
+   * The room's live session (`closed_at IS NULL`; at most one per room, by the unique index
+   * `team_sessions_one_live`), or null. Always null for an archived room.
+   */
+  liveSession: SessionRow | null;
+  /**
+   * When no session is live: the room's most recently ended session (greatest `closed_at`, then
+   * greatest id), or null when the room has none. Null whenever `liveSession` is set. The lobby
+   * builds `LobbyState.lastEnded` from it (`closed_by` null = ended automatically).
+   */
+  lastEnded: SessionRow | null;
+}
+
+/**
+ * Everything the lobby gate (`party/gate.ts`) and the `RoomLobby` Durable Object need about a
+ * room, read in one round trip (a single statement or one `db.batch`, so the parts are
+ * consistent with each other). Null when there is no room `roomId` (never created, or deleted;
+ * also when its team was deleted). Never throws for a well-formed id; a D1 failure propagates.
+ *
+ * The caller decides: the gate refuses (404) when null, `!member` or `archived`; the lobby's
+ * `onConnect` closes the socket with `CLOSE_CODES.removed` when `!member` and
+ * `CLOSE_CODES.roomGone` when null or `archived`. `refresh()` calls it with the connection's
+ * user id or any id and ignores `member`.
+ *
+ * Sessions with `room_id` NULL (deploy window, section 8) are never returned.
+ *
+ * @param db The app's D1 database (`env.DB`).
+ * @param roomId A room id (lowercase UUID, `ID_PATTERN`); the caller has validated the format.
+ * @param userId The account whose membership `member` reports.
+ */
+export async function lobbyAccess(
+  _db: D1Database,
+  _roomId: string,
+  _userId: string,
+): Promise<LobbyAccess | null> {
+  throw new Error("not implemented");
+}
+
+/**
+ * Ends session `sessionId` if, and only if, it is still live, in one conditional statement
+ * (`UPDATE team_sessions SET closed_at = ?now, closed_by = ?userId WHERE id = ? AND closed_at
+ * IS NULL`), so a concurrent End, Resume or second alarm can't end a session twice or end a
+ * session that was resumed meanwhile under a stale check.
+ *
+ * Used by the End route (`userId` = the caller) and by the lobby's 30-minute alarm and room
+ * archive/delete (`userId` null: "ended automatically"). It only writes D1: the caller then
+ * disconnects the session channel and refreshes the lobby (see `rooms.ts`).
+ *
+ * @param db The app's D1 database (`env.DB`).
+ * @param sessionId The session to end. No team or room check: callers have done that.
+ * @param userId Who ended it, or null when it ended by itself.
+ * @param now The `closed_at` to write (epoch ms).
+ * @returns True when this call ended it; false when it was already ended or doesn't exist.
+ */
+export async function endSessionIfLive(
+  _db: D1Database,
+  _sessionId: string,
+  _userId: string | null,
+  _now: number,
+): Promise<boolean> {
+  throw new Error("not implemented");
+}

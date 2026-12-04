@@ -19,7 +19,13 @@ import { formatDateTime } from "../shared/format";
 import type { TeamSessionDetailDto } from "../shared/team-api";
 
 /** What the page shows instead of (or before) the room. */
-export type TeamRoomState = "loading" | "open" | "closed" | "removed" | "not-found" | "error";
+export type TeamSessionViewState =
+  | "loading"
+  | "open"
+  | "closed"
+  | "removed"
+  | "not-found"
+  | "error";
 
 /** Failed connection attempts after which the page asks the API why (closed? no access?). */
 export const RECHECK_AFTER_FAILURES = 2;
@@ -30,7 +36,7 @@ export const RECHECK_AFTER_FAILURES = 2;
  * or is removed from the team; the server closes the socket and this page says why.
  */
 @Component({
-  selector: "app-team-room",
+  selector: "app-team-session-view",
   imports: [RoomViewComponent, RouterLink],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -152,7 +158,7 @@ export const RECHECK_AFTER_FAILURES = 2;
     }
   `,
 })
-export class TeamRoomComponent implements OnInit, OnDestroy {
+export class TeamSessionViewComponent implements OnInit, OnDestroy {
   readonly room = inject(RoomService);
   private readonly api = inject(TeamApiService);
   private readonly auth = inject(AuthService);
@@ -163,7 +169,7 @@ export class TeamRoomComponent implements OnInit, OnDestroy {
   readonly sessionId = this.route.snapshot.paramMap.get("sessionId") ?? "";
 
   readonly detail = signal<TeamSessionDetailDto | null>(null);
-  readonly state = signal<TeamRoomState>("loading");
+  readonly state = signal<TeamSessionViewState>("loading");
   readonly loadError = signal<string | null>(null);
   readonly actionError = signal<string | null>(null);
   readonly busy = signal(false);
@@ -291,10 +297,10 @@ export class TeamRoomComponent implements OnInit, OnDestroy {
   private enterRoom(detail: TeamSessionDetailDto): void {
     const name = this.auth.user()?.name ?? "Teammate";
     this.state.set("open");
-    this.room.connectTo(detail.session.roomName, name);
+    this.room.connectTo(detail.session.channel, name);
   }
 
-  private leaveRoom(state: Exclude<TeamRoomState, "open" | "loading">): void {
+  private leaveRoom(state: Exclude<TeamSessionViewState, "open" | "loading">): void {
     this.room.disconnect();
     this.state.set(state);
   }

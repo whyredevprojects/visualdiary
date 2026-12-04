@@ -16,7 +16,7 @@ import {
   type RoomMode,
   type ServerMessage,
 } from "../src/app/shared/confidence-protocol";
-import { CLOSE_CODES, teamSessionIdOf } from "../src/app/shared/team-api";
+import { CLOSE_CODES, sessionIdOfChannel } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
 import { roomAccess } from "./api/store";
 import { CLIENT_ID_KEY, connectedPlayers } from "./connected-players";
@@ -89,7 +89,7 @@ export class PlanningPoker extends YServer<Env> {
 
   override async onConnect(conn: Connection, ctx: ConnectionContext): Promise<void> {
     this.sockets.add(conn);
-    const sessionId = teamSessionIdOf(this.name);
+    const sessionId = sessionIdOfChannel(this.name);
     if (sessionId !== null) {
       const userId = ctx.request.headers.get(USER_ID_HEADER);
       if (!userId) {

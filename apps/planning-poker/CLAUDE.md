@@ -84,14 +84,15 @@ running during a deploy).
 | File                                   | Purpose                                                                                    |
 | -------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)                |
-| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, room-name patterns, close codes, limits (client + Worker)           |
+| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, channel-name patterns, close codes, limits (client + Worker)        |
+| `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)      |
 | `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                   |
 | `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                 |
 | `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms    |
 | `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`       |
 | `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)  |
 | `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                |
-| `src/app/teams/`                       | Teams panel (landing), team page, join page, team session room                             |
+| `src/app/teams/`                       | Teams panel (landing), team page, join page, session view (`team-session-view.ts`)         |
 | `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)    |
 | `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                    |
 | `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                |
@@ -108,7 +109,8 @@ running during a deploy).
 6-character alphanumeric (A-Z, 0-9), uppercase. Room name: `planning-poker-{code}` (party `planning-poker`).
 Codes from links and the join box go through `normaliseRoomCode` (trim, uppercase, validate): the
 Worker refuses any other room name, so an invalid code shows an error instead of connecting.
-Team session rooms are `t-{sessionId}` (lowercase UUID); see `team-api.ts`.
+Team session channels are `t-{sessionId}` (lowercase UUID, `sessionChannelName`); room lobbies are
+`r-{roomId}` in party `room-lobby` (`lobbyChannelName`); see `team-api.ts`.
 
 ## Team API
 

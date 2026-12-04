@@ -1,13 +1,15 @@
 /**
- * The Worker's side of the room Durable Objects: closing sockets and counting people, by RPC
- * (`PlanningPoker.disconnect` / `participantCount`). RPC isn't reachable over /parties.
+ * The Worker's side of the Durable Objects: closing sockets and counting people, by RPC. Session
+ * channels (`PlanningPoker.disconnect` / `participantCount`) and room lobbies (`RoomLobby`,
+ * `refresh` / `disconnect` / `presentCount`). RPC isn't reachable over /parties.
  */
 
 import { describeError } from "@workspace/accounts/app";
-import { CLOSE_CODES, teamRoomName } from "../../src/app/shared/team-api";
+import { CLOSE_CODES, sessionChannelName } from "../../src/app/shared/team-api";
 import type { Env } from "./env";
 
-const room = (env: Env, sessionId: string) => env.PlanningPoker.getByName(teamRoomName(sessionId));
+const room = (env: Env, sessionId: string) =>
+  env.PlanningPoker.getByName(sessionChannelName(sessionId));
 
 /** Attempts per room for `disconnectRooms` (an RPC can fail if the room's instance resets). */
 const DISCONNECT_ATTEMPTS = 3;
@@ -61,4 +63,68 @@ export async function participantCounts(
     }),
   );
   return new Map(entries);
+}
+
+// --- Room lobbies (Step 0 stubs; Package B implements them with the RoomLobby binding) ---
+
+/** The close codes the Worker asks a lobby to close sockets with. */
+export type LobbyCloseCode = typeof CLOSE_CODES.removed | typeof CLOSE_CODES.roomGone;
+
+/**
+ * Tells room `roomId`'s lobby (`RoomLobby` instance `lobbyChannelName(roomId)`) to re-read the
+ * room and its live session from D1 (`store.lobbyAccess`) and broadcast the new `LobbyState` to
+ * everyone connected, if it differs from what it last sent. Carries no payload, so a late or
+ * reordered call can only make the lobby late, never wrong.
+ *
+ * Call it after the D1 write, for: a session started or resumed, a session ended (after
+ * `disconnectRooms` on its channel), a room renamed.
+ *
+ * Retried like `disconnectRooms` (a fresh stub per attempt, up to 3 attempts). Never throws: a
+ * lobby that still fails is logged (`describeError`), because the D1 change already happened
+ * and the room page's 30-second poll covers it. Resolves once the lobby has answered or the
+ * attempts are used up. Waking an idle lobby with no connections is fine (it just has nobody to
+ * tell).
+ */
+export async function refreshLobby(_env: Env, _roomId: string): Promise<void> {
+  throw new Error("not implemented");
+}
+
+/**
+ * Closes sockets in the given rooms' lobbies: everyone's (`userId` null) or only `userId`'s (all
+ * of that user's tabs). Runs after the D1 change that took the access away, so a reconnect is
+ * refused by the gate and a connect already past the gate is refused by the lobby's own D1
+ * re-check in `onConnect`.
+ *
+ * Pairings used by the API (section 9 of docs/planning-poker/rooms-ux.md):
+ * - member left or was removed: `(teamRoomIds, userId, CLOSE_CODES.removed)`, alongside
+ *   `disconnectRooms` for the team's live session channels;
+ * - room archived or deleted: `([roomId], null, CLOSE_CODES.roomGone)`, after ending its live
+ *   session (`store.endSessionIfLive` + `disconnectRooms`);
+ * - team deleted: `(teamRoomIds, null, CLOSE_CODES.roomGone)`.
+ *
+ * The reason text is chosen here ("No longer in this team" / "Room is gone"). Rooms are handled
+ * concurrently, each retried up to 3 times; never throws (failures are logged), like
+ * `disconnectRooms`. An empty `roomIds` resolves immediately.
+ */
+export async function disconnectLobbies(
+  _env: Env,
+  _roomIds: readonly string[],
+  _userId: string | null,
+  _code: LobbyCloseCode,
+): Promise<void> {
+  throw new Error("not implemented");
+}
+
+/**
+ * Distinct people connected to each room right now (lobby sockets, i.e. everyone on the room
+ * page, in the lobby or in a session), by RPC `RoomLobby.presentCount()`. The result has exactly
+ * one entry per given room id; the value is null where a lobby didn't answer (one attempt, the
+ * error is logged, never thrown), like `participantCounts`. Feeds `TeamRoomDto.present`; call
+ * it for non-archived rooms only. Asking does not create presence or keep a lobby awake.
+ */
+export async function lobbyPresentCounts(
+  _env: Env,
+  _roomIds: readonly string[],
+): Promise<Map<string, number | null>> {
+  throw new Error("not implemented");
 }

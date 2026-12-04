@@ -15,7 +15,7 @@ import {
   ANONYMOUS_ROOM_PATTERN,
   type ApiErrorBody,
   PARTY,
-  teamSessionIdOf,
+  sessionIdOfChannel,
 } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
 import { roomAccess } from "./api/store";
@@ -42,7 +42,7 @@ export async function gatePartyRequest(request: Request, env: Env): Promise<Requ
 
   if (ANONYMOUS_ROOM_PATTERN.test(name)) return new Request(request, { headers });
 
-  const sessionId = teamSessionIdOf(name);
+  const sessionId = sessionIdOfChannel(name);
   if (sessionId === null) return refuse(404, "not_found", "No such room");
 
   // Cross-site WebSocket hijacking: browsers send Origin on upgrades; it must be ours. Every

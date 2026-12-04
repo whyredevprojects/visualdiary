@@ -208,7 +208,7 @@ describe("teams", () => {
 
     const list = await owner.json<TeamSummaryDto[]>("GET", "/api/teams");
     expect(list).toEqual([
-      expect.objectContaining({ id: team.id, role: "owner", memberCount: 1, openSessionCount: 0 }),
+      expect.objectContaining({ id: team.id, role: "owner", memberCount: 1, liveSessionCount: 0 }),
     ]);
   });
 
@@ -560,7 +560,7 @@ describe("team sessions", () => {
     expect(session).toMatchObject({
       teamId: team.id,
       name: "Sprint 42 refinement",
-      roomName: `t-${session.id}`,
+      channel: `t-${session.id}`,
       createdBy: owner.id,
       createdByName: "Olive Owner",
       closedAt: null,
@@ -595,7 +595,7 @@ describe("team sessions", () => {
     expect(detail.closedSessions.map((s) => s.id)).toEqual([session.id]);
     expect(detail.closedSessions[0]?.participants).toBeNull();
     const list = await owner.json<TeamSummaryDto[]>("GET", "/api/teams");
-    expect(list[0]?.openSessionCount).toBe(1);
+    expect(list[0]?.liveSessionCount).toBe(1);
 
     const reopened = await owner.json<TeamSessionDetailDto>(
       "POST",
@@ -616,7 +616,7 @@ describe("team sessions", () => {
     expect(got).toEqual({
       team: { id: team.id, name: "Platform" },
       role: "member",
-      session: expect.objectContaining({ id: session.id, roomName: `t-${session.id}` }),
+      session: expect.objectContaining({ id: session.id, channel: `t-${session.id}` }),
     });
   });
 

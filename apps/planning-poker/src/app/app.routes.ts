@@ -61,8 +61,8 @@ export const routes: Routes = [
     path: "team/:teamId/session/:sessionId",
     canActivate: [signedInGuard],
     loadComponent: () =>
-      Promise.all([import("./teams/team-room"), roomElements(), teamElements()]).then(
-        ([m]) => m.TeamRoomComponent,
+      Promise.all([import("./teams/team-session-view"), roomElements(), teamElements()]).then(
+        ([m]) => m.TeamSessionViewComponent,
       ),
   },
   { path: "**", redirectTo: "" },

@@ -35,7 +35,7 @@ async function setup() {
     { name: "Refinement" },
     201,
   );
-  return { owner, member, teamId: team.id, session, room: session.roomName };
+  return { owner, member, teamId: team.id, session, room: session.channel };
 }
 
 const close = (c: TestClient, teamId: string, sessionId: string) =>
@@ -225,7 +225,7 @@ describe("team session rooms", () => {
       { name: "Other" },
       201,
     );
-    const inOther = accept(await owner.connect(other.roomName));
+    const inOther = accept(await owner.connect(other.channel));
     const inFirst = accept(await owner.connect(room));
     await close(owner, teamId, session.id);
     expect(await closedWithin(inFirst)).not.toBe("open");
@@ -269,15 +269,15 @@ describe("team session rooms", () => {
       { name: "Alone" },
       201,
     );
-    const a = accept(await owner.connect(session.roomName));
-    const b = accept(await owner.connect(session.roomName)); // a second tab
+    const a = accept(await owner.connect(session.channel));
+    const b = accept(await owner.connect(session.channel)); // a second tab
     await owner.json("POST", `/api/teams/${team.id}/leave`, {}, 204);
     for (const s of [a, b]) {
       const event = await closedWithin(s);
       expect(event).not.toBe("open");
       if (event !== "open") expect(event.code).toBe(CLOSE_CODES.sessionClosed);
     }
-    expect((await owner.connect(session.roomName)).status).toBe(404);
+    expect((await owner.connect(session.channel)).status).toBe(404);
   });
 
   // partyserver keys connections by the client's `_pk`; a reused id must not hide a socket.

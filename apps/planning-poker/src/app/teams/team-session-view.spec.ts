@@ -20,15 +20,15 @@ import {
 import { AuthService } from "../auth/auth.service";
 import { RoomService } from "../services/room.service";
 import { ApiError, TeamApiService } from "../services/team-api.service";
-import { TeamRoomComponent } from "./team-room";
+import { TeamSessionViewComponent } from "./team-session-view";
 
 let api: TeamApiStub;
 let room: RoomServiceStub;
 let router: Router;
 let accounts: FakeAccounts;
 
-async function setup(): Promise<TeamRoomComponent> {
-  const c = TestBed.runInInjectionContext(() => new TeamRoomComponent());
+async function setup(): Promise<TeamSessionViewComponent> {
+  const c = TestBed.runInInjectionContext(() => new TeamSessionViewComponent());
   TestBed.tick();
   await c.load();
   return c;
@@ -61,7 +61,7 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("TeamRoomComponent", () => {
+describe("TeamSessionViewComponent", () => {
   it("TROOM-01: an open session connects to its room with the account's name", async () => {
     api.session.mockResolvedValue(sessionDetail());
     const c = await setup();

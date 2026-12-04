@@ -49,9 +49,7 @@ import { RoomService } from "../../services/room.service";
             <wa-button
               variant="brand"
               appearance="filled"
-              [attr.disabled]="
-                (room.kind().closeWhen && !room.canAskServer()) || room.ballotLocked() ? '' : null
-              "
+              [attr.disabled]="canReveal() ? null : ''"
               (click)="revealAndCopy()"
             >
               <wa-icon slot="start" name="eye"></wa-icon>
@@ -105,6 +103,17 @@ import { RoomService } from "../../services/room.service";
 export class ActionBarComponent {
   readonly room = inject(RoomService);
 
+  /**
+   * Reveal can be asked for: the server is there, the round's form is filled in (a round of a
+   * half-filled Poll would be recorded as it is) and, for a kind with a timer, it has started.
+   */
+  readonly canReveal = computed(
+    () =>
+      this.room.canAskServer() &&
+      !this.room.ballotLocked() &&
+      this.room.missingSettings().length === 0,
+  );
+
   readonly voteCount = computed(() => Object.keys(this.room.ballots()).length);
 
   readonly voters = computed(() => this.room.uniquePlayers().filter((p) => !p.observer));
@@ -133,13 +142,16 @@ export class ActionBarComponent {
   /** The round's result in one line, as the kind sums it up. */
   readonly averageText = computed(() => this.room.summary().line);
 
-  /** Reveals votes and, for a kind whose result is a mean, copies the average to the clipboard. */
-  revealAndCopy(): void {
-    this.room.revealVotes();
-    // Read after the reveal, which may have counted the kind's default for some
+  /**
+   * Asks the server to reveal the round and, once it has, for a kind whose result is a mean,
+   * copies the average to the clipboard (as the server froze it: it may have counted the kind's
+   * default for some).
+   */
+  async revealAndCopy(): Promise<void> {
+    if (!(await this.room.revealVotes())) return;
     const value = this.averageValue();
     if (value === null) return;
-    navigator.clipboard
+    await navigator.clipboard
       .writeText(value)
       .catch((err: unknown) => console.error("Failed to copy the result", err));
   }

@@ -163,6 +163,7 @@ describe("what a kind adds to the room", () => {
     stub.kind.set({ ...SIZE, results: { ...SIZE.results, celebrate: "unanimous" } });
     stub.votes.set({ p1: "s", p2: "s", p3: "unsure" });
     stub.phase.set("revealed");
+    stub.revealedLive.set("");
     render();
     expect(fixture.componentInstance.hasConsensus()).toBe(true);
     stub.kind.set(SIZE);
@@ -299,5 +300,24 @@ describe("quick rooms", () => {
     render({ kindList: { off: [], kinds: [] } });
     await loaded();
     expect(buttons().map(text)).not.toContain("Old poll Removed");
+  });
+
+  it("PICK-33: someone else's saved type the room plays shows as the picked one", async () => {
+    const theirs = saved(9, "Stage A chain");
+    stub.kind.set(theirs.kind);
+    render({ kindList: null });
+    await loaded();
+    expect(buttons().map(text)).toEqual([
+      "Point voting",
+      ...plugins.map((kind) => kind.title),
+      "Stage A chain Custom",
+    ]);
+    const checked = buttons().filter((b) => b.getAttribute("aria-checked") === "true");
+    expect(checked.map(text)).toEqual(["Stage A chain Custom"]);
+    expect(checked[0]?.hasAttribute("disabled")).toBe(true);
+    // Once the room picks one this picker offers, it goes
+    stub.kind.set(POINTS);
+    fixture.detectChanges();
+    expect(buttons().map(text)).not.toContain("Stage A chain Custom");
   });
 });

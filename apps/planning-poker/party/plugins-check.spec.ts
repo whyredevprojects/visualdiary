@@ -148,3 +148,63 @@ describe("check-plugins.ts and saved voting types", () => {
     expect(ok).toBe(false);
   });
 });
+
+describe("check-plugins.ts limits", () => {
+  const gate = (id: string, ...next: string[]) => ({
+    ...KIND,
+    id,
+    closeWhen: "all-answered",
+    next: next.map((kind) => ({ kind })),
+  });
+
+  it("PLUG-12: a manifest of exactly 4096 bytes passes; 4097 is refused", () => {
+    const text = (size: number): string => {
+      const base = JSON.stringify({ ...KIND, prompt: "" });
+      // Spaces after the opening brace are still JSON; they pad the file to the exact size
+      return `{${" ".repeat(size - base.length)}${base.slice(1)}`;
+    };
+    put("mood/kind.json", text(4096));
+    expect(run(dir).ok).toBe(true);
+    put("mood/kind.json", text(4097));
+    const { ok, out } = run(dir);
+    expect(out).toContain("plugins/mood/kind.json: 4097 bytes; the limit is 4096");
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-13: exactly 24 kinds pass", () => {
+    for (let i = 0; i < 24; i++) put(`kind-${i}/kind.json`, { ...KIND, id: `kind-${i}` });
+    const { ok, out } = run(dir);
+    expect(out).toMatch(/^Plugin kinds: 24 OK/);
+    expect(ok).toBe(true);
+  });
+
+  it("PLUG-14: a chain of exactly 3 kinds passes; one more is refused", () => {
+    put("aa/kind.json", gate("aa", "bb"));
+    put("bb/kind.json", gate("bb", "cc"));
+    put("cc/kind.json", { ...KIND, id: "cc" });
+    expect(run(dir)).toEqual({ ok: true, out: "Plugin kinds: 3 OK (aa, bb, cc)\n" });
+    put("cc/kind.json", gate("cc", "dd"));
+    put("dd/kind.json", { ...KIND, id: "dd" });
+    const { ok, out } = run(dir);
+    expect(out).toContain('plugins/aa/kind.json: its "next" rules chain more than 3 kinds');
+    expect(out).not.toContain("plugins/bb/kind.json");
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-15: a `next` naming a kind refused for its id is missing too", () => {
+    put("mood/kind.json", gate("mood", "custom-x"));
+    put("custom-x/kind.json", { ...KIND, id: "custom-x" });
+    const { ok, out } = run(dir);
+    expect(out).toContain('plugins/custom-x: ids starting with "custom-"');
+    expect(out).toContain('plugins/mood/kind.json: "next" names "custom-x", which is not a plugin');
+    expect(ok).toBe(false);
+  });
+
+  it("PLUG-16: a kind refused for its id doesn't count toward the 24", () => {
+    for (let i = 0; i < 24; i++) put(`kind-${i}/kind.json`, { ...KIND, id: `kind-${i}` });
+    put("points/kind.json", { ...KIND, id: "points" });
+    const { out } = run(dir);
+    expect(out).toContain('"points" is the id of a built-in voting type');
+    expect(out).not.toContain("the limit is 24");
+  });
+});

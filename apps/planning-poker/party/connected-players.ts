@@ -23,6 +23,17 @@ export function connectedPlayers(
   connections: Iterable<ConnectionLike>,
   awarenessStates: ReadonlyMap<number, unknown>,
 ): Map<string, string> {
+  return connectedPeople(connections, awarenessStates).players;
+}
+
+/**
+ * Who is connected, as `connectedPlayers` reads it: `players` (non-observers, peerId → name) and
+ * `observers` (peerIds observing in any tab).
+ */
+export function connectedPeople(
+  connections: Iterable<ConnectionLike>,
+  awarenessStates: ReadonlyMap<number, unknown>,
+): { players: Map<string, string>; observers: Set<string> } {
   const liveIds = new Set<number>();
   for (const conn of connections) {
     if (conn.readyState !== 1 /* OPEN */) continue;
@@ -47,5 +58,5 @@ export function connectedPlayers(
   });
   // A peer observing in any tab doesn't count
   for (const id of observers) players.delete(id);
-  return players;
+  return { players, observers };
 }

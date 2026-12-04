@@ -75,4 +75,27 @@ describe("checkKindSet", () => {
       [2, "chain"],
     ]);
   });
+
+  it("SET-07: two rules naming the same kind, and kinds named by several others, are fine", () => {
+    const set = [kind("aa", ["cc", "cc"]), kind("bb", ["cc"]), kind("cc")];
+    expect(checkKindSet(set, RESERVED)).toEqual([]);
+  });
+
+  it("SET-08: of two kinds with one id, the first is the set's: rules resolve against it", () => {
+    // The second "bb" would make the chain too long; the first doesn't
+    const set = [
+      kind("aa", ["bb"]),
+      kind("bb"),
+      kind("bb", ["cc"]),
+      kind("cc", ["dd"]),
+      kind("dd"),
+    ];
+    expect(checkKindSet(set, RESERVED)).toEqual([{ index: 2, problem: "taken" }]);
+  });
+
+  it("SET-09: with nothing reserved, only the prefix and repeats are refused", () => {
+    expect(checkKindSet([kind("points"), kind(`${CUSTOM_KIND_PREFIX}a`)], [])).toEqual([
+      { index: 1, problem: "prefix" },
+    ]);
+  });
 });

@@ -26,6 +26,8 @@ afterEach(() => vi.restoreAllMocks());
 describe("hasConsensus", () => {
   const consensus = (votes: Record<string, string>, phase: "voting" | "revealed" = "revealed") => {
     stub.phase.set(phase);
+    // This client saw the round revealed
+    stub.revealedLive.set("");
     stub.votes.set(votes);
     return create().hasConsensus();
   };
@@ -65,6 +67,7 @@ describe("hasConsensus", () => {
 describe("confetti effects", () => {
   it("ROOM-EFF-04: consensus fires once per reveal", () => {
     stub.phase.set("revealed");
+    stub.revealedLive.set("");
     stub.votes.set({ p1: "5", p2: "8" });
     create();
     TestBed.tick();
@@ -83,11 +86,18 @@ describe("confetti effects", () => {
     expect(fire).toHaveBeenCalledTimes(2);
   });
 
-  // PIN: consensus confetti also fires on load/join
-  it("ROOM-EFF-05: consensus confetti fires on load", () => {
+  it("ROOM-EFF-05: a round already revealed when the room loads isn't celebrated", () => {
     stub.phase.set("revealed");
     stub.votes.set({ p1: "5", p2: "5" });
     create();
+    TestBed.tick();
+    expect(fire).toHaveBeenCalledTimes(0);
+    // The next round, revealed while this client is there, is
+    stub.phase.set("voting");
+    stub.roundId.set("r2");
+    TestBed.tick();
+    stub.phase.set("revealed");
+    stub.revealedLive.set("r2");
     TestBed.tick();
     expect(fire).toHaveBeenCalledTimes(1);
   });

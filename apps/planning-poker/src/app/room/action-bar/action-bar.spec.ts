@@ -73,16 +73,16 @@ describe("ActionBarComponent", () => {
       });
     });
 
-    it("AB-08: reveals and copies the average", () => {
+    it("AB-08: reveals and copies the average", async () => {
       stub.votes.set({ a: "3", b: "5" });
-      create().revealAndCopy();
+      await create().revealAndCopy();
       expect(stub.revealVotes).toHaveBeenCalled();
       expect(writeText).toHaveBeenCalledWith("4");
     });
 
-    it("AB-09: nothing to copy without numeric votes", () => {
+    it("AB-09: nothing to copy without numeric votes", async () => {
       stub.votes.set({ a: "?" });
-      create().revealAndCopy();
+      await create().revealAndCopy();
       expect(stub.revealVotes).toHaveBeenCalled();
       expect(writeText).not.toHaveBeenCalled();
     });
@@ -92,10 +92,16 @@ describe("ActionBarComponent", () => {
       writeText.mockRejectedValue(err);
       const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
       stub.votes.set({ a: "3" });
-      create().revealAndCopy();
-      await Promise.resolve();
-      await Promise.resolve();
+      await create().revealAndCopy();
       expect(log).toHaveBeenCalledWith("Failed to copy the result", err);
+    });
+
+    it("AB-11: nothing is copied when the server didn't reveal the round", async () => {
+      // Someone pressed Reset first, the connection dropped, or the round had moved on
+      stub.revealVotes.mockResolvedValue(false);
+      stub.votes.set({ a: "3", b: "5" });
+      await create().revealAndCopy();
+      expect(writeText).not.toHaveBeenCalled();
     });
   });
 });

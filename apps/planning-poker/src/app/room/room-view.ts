@@ -86,6 +86,21 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
               <wa-badge variant="neutral" pill>Removed</wa-badge>
             </wa-button>
           }
+          @if (othersKind(); as other) {
+            <wa-button
+              size="s"
+              variant="brand"
+              appearance="filled"
+              role="radio"
+              aria-checked="true"
+              data-testid="others-kind"
+              title="Someone else's saved voting type. It stays until the room picks another type."
+              [attr.disabled]="''"
+            >
+              {{ other.title }}
+              <wa-badge variant="brand" appearance="outlined" pill>Custom</wa-badge>
+            </wa-button>
+          }
         </div>
         @if (room.serverOutdated()) {
           <span class="hint" data-testid="server-outdated">
@@ -257,11 +272,28 @@ export class RoomViewComponent {
     return offered.some((k) => k.id === picked.id) ? null : picked;
   });
 
+  /**
+   * Quick rooms: the picked kind when this picker doesn't offer it (someone else's saved type),
+   * so the room still shows what it plays. Shown as picked, and can't be picked again.
+   */
+  readonly othersKind = computed(() => {
+    const picked = this.room.pickedKind();
+    if (this.team() || this.loadedPlugins() === null) return null;
+    const offered = [...this.builtinKinds(), ...this.savedKinds().map((k) => k.kind)];
+    return offered.some((k) => k.id === picked.id) ? null : picked;
+  });
+
   private confettiFired = false;
 
-  /** The revealed round is one to celebrate (the kind says when: see `summarize`). */
+  /**
+   * The revealed round is one to celebrate (the kind says when: see `summarize`), and this client
+   * saw it revealed: loading a room whose round was already revealed celebrates nothing.
+   */
   readonly hasConsensus = computed(
-    () => this.room.phase() === "revealed" && this.room.summary().celebrate,
+    () =>
+      this.room.phase() === "revealed" &&
+      this.room.revealedLive() === this.room.roundId() &&
+      this.room.summary().celebrate,
   );
 
   constructor() {

@@ -112,6 +112,16 @@ describe("shared timer", () => {
     expect(tick).toHaveBeenCalled();
   });
 
+  it("TIMER-09b: counts down on the server's clock (this client's clock is 2 minutes fast)", () => {
+    stub.serverOffset.set(-120_000);
+    stub.timerState.set("running");
+    // Started on the server's clock with 60 s to go
+    stub.timerEndTime.set(T0 - 120_000 + 60_000);
+    const c = create().componentInstance;
+    expect(c.displayTime()).toBe("1:00");
+    expect(c.isFinished()).toBe(false);
+  });
+
   function finish(): TimerComponent {
     stub.timerState.set("running");
     stub.timerEndTime.set(T0 + 1000);

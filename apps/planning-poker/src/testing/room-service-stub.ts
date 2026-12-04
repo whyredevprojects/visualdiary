@@ -1,7 +1,7 @@
 import { computed, signal } from "@angular/core";
 import { vi } from "vitest";
 import { POINTS } from "../app/kinds/core";
-import type { HistoryEntry, Player, RoomEnd } from "../app/services/room.service";
+import type { HistoryRow, Player, RoomEnd } from "../app/services/room.service";
 import { roundBallots } from "../app/services/room-logic";
 import {
   isAnonymous,
@@ -29,6 +29,7 @@ export function createRoomServiceStub() {
   const phase = signal<"voting" | "revealed">("voting");
   const timerState = signal<"idle" | "running" | "paused">("idle");
   const timerEndTime = signal<number | null>(null);
+  const serverOffset = signal(0);
   const deadline = computed(() => kindDeadline(kind(), timerState(), timerEndTime()));
   return {
     phase,
@@ -56,12 +57,17 @@ export function createRoomServiceStub() {
     timerEndTime,
     kindDeadline: deadline,
     ballotLocked: computed(() => !!kind().timer && phase() === "voting" && deadline() === null),
+    settingsLocked: computed(() => phase() === "revealed" || deadline() !== null),
     timerRemainingOnPause: signal(0),
     timerDuration: signal(60),
     timerVisible: signal(false),
-    serverOffset: signal(0),
+    serverOffset,
+    serverNow: () => Date.now() + serverOffset(),
+    /** The round this client saw revealed live; tests set it with `phase`. */
+    revealedLive: signal<string | null>(null),
+    roundId: signal(""),
     myPeerId: signal("me"),
-    resolvedHistory: signal<HistoryEntry[]>([]),
+    resolvedHistory: signal<HistoryRow[]>([]),
     onlineCount: signal(0),
     ended: signal<RoomEnd | null>(null),
     failedAttempts: signal(0),
@@ -74,7 +80,8 @@ export function createRoomServiceStub() {
     setKindList: vi.fn<(list: readonly TeamKindDto[]) => void>(),
     setSetting: vi.fn<(key: string, value: SettingValue) => void>(),
     toggleTimerVisible: vi.fn<() => void>(),
-    revealVotes: vi.fn<() => void>(),
+    /** Resolves true (revealed) unless a test says otherwise; it doesn't change `phase`. */
+    revealVotes: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
     resetRound: vi.fn<() => void>(),
     newRound: vi.fn<() => void>(),
     resetTimer: vi.fn<() => void>(),
@@ -82,8 +89,8 @@ export function createRoomServiceStub() {
     startTimer: vi.fn<() => void>(),
     startKindTimer: vi.fn<() => void>(),
     adjustDuration: vi.fn<(delta: number) => void>(),
-    updateHistoryStory: vi.fn<(timestamp: number, story: string) => void>(),
-    deleteHistoryEntry: vi.fn<(timestamp: number) => void>(),
+    updateHistoryStory: vi.fn<(key: string, story: string) => void>(),
+    deleteHistoryEntry: vi.fn<(key: string) => void>(),
     toggleObserver: vi.fn<() => void>(),
     updateStoryName: vi.fn<(name: string) => void>(),
   };

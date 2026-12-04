@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { POINTS } from "../kinds/core";
 import type { HistoryEntry } from "../shared/room-protocol";
-import { type Player, resolveHistory, roomPlayers, roundBallots } from "./room-logic";
+import { historyKeys, type Player, resolveHistory, roomPlayers, roundBallots } from "./room-logic";
 
 const T0 = 1_700_000_000_000;
 const P = (name: string, peerId: string, extra: Partial<Player> = {}): Player => ({
@@ -31,29 +31,33 @@ describe("roomPlayers", () => {
     ]);
   });
 
-  // PIN: after a rejoin under a new peerId, the old voted entry wins, so the online Ann
-  // shows as offline (and drops out of onlineCount)
-  it("CLI-PTS-04: a rejoin shows the old voted entry", () => {
+  // After a rejoin under a new peerId (another browser), the old ballot still counts on the
+  // server, so it keeps its own row
+  it("CLI-PTS-04: a rejoin under a new peerId keeps the old voted entry as its own row", () => {
     expect(roomPlayers([P("Ann", "p2")], { p1: "5" }, { p1: "Ann" })).toEqual([
+      P("Ann", "p2"),
       { name: "Ann", peerId: "p1", offline: true },
     ]);
   });
 
-  it("CLI-PTS-05: the online entry wins when both voted", () => {
-    expect(roomPlayers([P("Ann", "p2")], { p1: "5", p2: "8" }, { p1: "Ann" })).toEqual([
+  it("CLI-PTS-05: an online voter isn't listed again as departed", () => {
+    expect(roomPlayers([P("Ann", "p2")], { p2: "8" }, { p2: "Ann" })).toEqual([P("Ann", "p2")]);
+  });
+
+  it("CLI-PTS-06: two people with the same name are two players", () => {
+    expect(roomPlayers([P("Ann", "p1"), P("Ann", "p2")], {}, {})).toEqual([
+      P("Ann", "p1"),
       P("Ann", "p2"),
     ]);
   });
 
-  // PIN: two different people with the same name collapse into one entry
-  it("CLI-PTS-06: same-named people collapse to the first", () => {
-    expect(roomPlayers([P("Ann", "p1"), P("Ann", "p2")], {}, {})).toEqual([P("Ann", "p1")]);
-  });
-
-  it("CLI-PTS-07: same-named people collapse to the one who voted", () => {
-    expect(roomPlayers([P("Ann", "p1"), P("Ann", "p2")], { p2: "3" }, {})).toEqual([
-      P("Ann", "p2"),
+  it("CLI-PTS-07: one person in two tabs (same peerId) is one player, observing if either tab is", () => {
+    expect(roomPlayers([P("Ann", "p1"), P("Ann", "p1")], { p1: "3" }, {})).toEqual([
+      P("Ann", "p1"),
     ]);
+    expect(
+      roomPlayers([P("Ann", "p1"), P("Ann", "p1", { observer: true }), P("Bo", "p2")], {}, {}),
+    ).toEqual([P("Ann", "p1", { observer: true }), P("Bo", "p2")]);
   });
 
   it("CLI-PTS-08: keeps the observer flag", () => {
@@ -62,10 +66,10 @@ describe("roomPlayers", () => {
     ]);
   });
 
-  // PIN: several unnamed departed voters collapse into one Unknown entry
-  it("CLI-PTS-09: unnamed departed voters collapse into one Unknown", () => {
+  it("CLI-PTS-09: unnamed departed voters each keep their row", () => {
     expect(roomPlayers([], { p8: "1", p9: "2" }, {})).toEqual([
       { name: "Unknown", peerId: "p8", offline: true },
+      { name: "Unknown", peerId: "p9", offline: true },
     ]);
   });
 });
@@ -160,6 +164,25 @@ describe("resolveHistory", () => {
     const e1: HistoryEntry = { ...E({}, {}), kindId: "triage", line: "x" };
     const e2: HistoryEntry = { ...E({}, {}), timestamp: T0 - 1, url: "https://x.io" };
     const result = resolveHistory([e1, e2], [], {});
-    expect(result).toEqual([e1, e2]);
+    expect(result).toEqual([
+      { ...e1, key: `t${T0}` },
+      { ...e2, key: `t${T0 - 1}` },
+    ]);
+  });
+
+  it("CLI-HIST-11: keys: the id, else the timestamp, unique even when timestamps repeat", () => {
+    const entries: HistoryEntry[] = [
+      { ...E({}, {}), id: "e1" },
+      E({}, {}),
+      E({}, {}),
+      { ...E({}, {}), timestamp: T0 + 1 },
+    ];
+    expect(historyKeys(entries)).toEqual(["e1", `t${T0}`, `t${T0}#2`, `t${T0 + 1}`]);
+  });
+
+  it("CLI-HIST-12: a rename (by key) replaces the story", () => {
+    const entries: HistoryEntry[] = [{ ...E({}, {}), id: "e1", story: "Old" }, E({}, {})];
+    const result = resolveHistory(entries, [], {}, { e1: "New", other: "x" });
+    expect(result.map((e) => e.story)).toEqual(["New", entries[1]?.story]);
   });
 });

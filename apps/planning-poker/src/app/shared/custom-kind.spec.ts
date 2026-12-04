@@ -1,6 +1,6 @@
 // The check path of saved voting types (custom-kind.ts): what the Worker runs on save and read,
 // and the editor as you type, so a problem reads the same in all three.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   brokenBySave,
   canonicalText,
@@ -10,6 +10,8 @@ import {
   typesNaming,
 } from "./custom-kind";
 import { checkManifest, KIND_LIMITS, type KindDef } from "./kind";
+import { DISABLED_KINDS } from "./kind-room";
+import { LIMITS } from "./team-api";
 
 const ID = `custom-${"1".repeat(20)}`;
 const manifest = (id: string, over: Record<string, unknown> = {}) => ({
@@ -168,5 +170,103 @@ describe("helpers", () => {
     expect(manifestTitle({ title: "Risk poll" }, "risk")).toBe("Risk poll");
     expect(manifestTitle({ title: " " }, "risk")).toBe("risk");
     expect(manifestTitle(null, "risk")).toBe("risk");
+  });
+});
+
+describe("checkCustomKind, limits and stages", () => {
+  const switchedOff = DISABLED_KINDS as string[];
+  afterEach(() => {
+    switchedOff.length = 0;
+  });
+  const bytes = (m: unknown) => new TextEncoder().encode(canonicalText(asKind(m))).length;
+  /** A manifest whose canonical text is exactly `size` bytes. */
+  const sized = (size: number) => {
+    const options = Array.from({ length: 24 }, (_, i) => ({
+      value: `v${i}`.padEnd(40, "x"),
+      label: `l${i}`.padEnd(40, "y"),
+      icon: "i".repeat(8),
+    }));
+    const base = manifest("big", { title: "B", options });
+    const gap = size - bytes(base);
+    const prompt = "P".repeat(Math.min(gap, 120));
+    const m = { ...base, prompt, title: "B".padEnd(1 + gap - prompt.length, "T") };
+    expect(bytes(m)).toBe(size);
+    return m;
+  };
+
+  it("CK-07b: a manifest of exactly the byte limit is saved; one byte more is refused", () => {
+    expect(checkCustomKind(sized(KIND_LIMITS.bytes), ID, 1, []).problems).toBeNull();
+    expect(checkCustomKind(sized(KIND_LIMITS.bytes + 1), ID, 1, []).problems).toEqual([
+      `the JSON is ${KIND_LIMITS.bytes + 1} bytes; the limit is ${KIND_LIMITS.bytes}`,
+    ]);
+  });
+
+  it("CK-08: a type whose stages inline to more than a room may store is refused", () => {
+    const big = sized(KIND_LIMITS.bytes);
+    const four = (to: string) => Array.from({ length: 4 }, () => to);
+    const others = [saved(1, big), saved(2, gate("middle", ...four("big")))];
+    const check = checkCustomKind(gate("top", ...four("middle")), ID, 1, others);
+    expect(check.problems).toHaveLength(1);
+    expect(check.problems?.[0]).toMatch(
+      new RegExp(`^with its stages it is \\d+ bytes; the limit is ${LIMITS.kindResolvedBytes}$`),
+    );
+    // One stage of it fits
+    expect(checkCustomKind(gate("top", "big"), ID, 1, others).problems).toBeNull();
+  });
+
+  it("CK-09: a type a room can't play (a stage switched off) is refused", () => {
+    const stage = saved(2, manifest("stage"));
+    switchedOff.push(stage.id);
+    expect(checkCustomKind(gate("combo", "stage"), ID, 1, [stage]).problems).toEqual([
+      "a room can't play it (it may be switched off)",
+    ]);
+    switchedOff.push(ID);
+    expect(checkCustomKind(manifest("plain"), ID, 1, []).problems).toEqual([
+      "a room can't play it (it may be switched off)",
+    ]);
+  });
+
+  it("CK-05b: stages of stages get their kind ids too; the rev is the newest of all", () => {
+    const others = [
+      saved(1, gate("middle", "last"), 20),
+      saved(2, manifest("last"), 300),
+      saved(3, manifest("unused"), 999),
+    ];
+    const check = checkCustomKind(gate("top", "middle"), ID, 10, others);
+    if (check.problems) throw new Error(check.problems.join());
+    const middle = check.resolved.next?.[0].kind;
+    expect(middle?.id).toBe(others[0].id);
+    expect(middle?.next?.[0].kind.id).toBe(others[1].id);
+    expect(check.rev).toBe(300);
+    expect([...check.stages].sort()).toEqual([others[0].id, others[1].id].sort());
+    // The manifest itself is left with its own ids
+    expect(check.kind.next?.[0].kind).toBe("middle");
+  });
+
+  it("CK-05c: a chain of exactly the depth is saved", () => {
+    const others = [saved(1, gate("bb", "cc")), saved(2, manifest("cc"))];
+    expect(checkCustomKind(gate("aa", "bb"), ID, 1, others).problems).toBeNull();
+  });
+
+  it("CK-03b: an id taken by a type that no longer passes the check is free", () => {
+    const broken = saved(1, { ...manifest("triage"), ballot: "dial" });
+    expect(checkCustomKind(manifest("triage"), ID, 1, [broken]).problems).toBeNull();
+  });
+});
+
+describe("brokenBySave, more", () => {
+  it("CK-13: a previous version that no longer passed the check is no version", () => {
+    const others = [saved(1, gate("combo", "stage"))];
+    // Nothing was "stage" before (the old version was broken), so nothing new breaks
+    expect(brokenBySave(asKind(manifest("renamed")), { id: "stage" }, others)).toEqual([]);
+    expect(brokenBySave(asKind(manifest("renamed")), undefined, others)).toEqual([]);
+  });
+
+  it("CK-14: each type that would break is reported once", () => {
+    const others = [saved(1, gate("combo", "stage", "stage")), saved(2, gate("other", "stage"))];
+    expect(brokenBySave(asKind(manifest("renamed")), manifest("stage"), others)).toEqual([
+      'Saving this would break "Kind combo": its "next" names "stage", which would no longer be one of your voting types.',
+      'Saving this would break "Kind other": its "next" names "stage", which would no longer be one of your voting types.',
+    ]);
   });
 });

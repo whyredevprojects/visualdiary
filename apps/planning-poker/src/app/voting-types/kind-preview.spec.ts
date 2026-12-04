@@ -49,6 +49,7 @@ describe("KindPreviewComponent", () => {
     fixture.detectChanges();
     expect(room.phase()).toBe("revealed");
     const stage = c.next();
+    expect(stage).not.toBeNull();
     if (stage) {
       c.follow(stage);
       expect(c.stages()).toHaveLength(2);
@@ -56,6 +57,14 @@ describe("KindPreviewComponent", () => {
       c.back();
       expect(room.kind()).toBe(GATE);
     }
+  });
+
+  it("PREV-03b: Reveal shows the stage as it is: next doesn't lead on", () => {
+    const fixture = render(GATE);
+    room.reveal();
+    fixture.detectChanges();
+    expect(room.phase()).toBe("revealed");
+    expect(fixture.componentInstance.next()).toBeNull();
   });
 
   it("PREV-04: a timer locks the ballot until Start; Time's up counts the default", () => {

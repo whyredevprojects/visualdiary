@@ -5,10 +5,11 @@
 /** Client → server requests (sent as y-partyserver custom messages). */
 export type ClientMessage =
   /**
-   * Reveal now, for a kind whose rounds the server closes (`closeWhen`). `kind` is the id of the
-   * kind the client saw being played; the server ignores the request for any other.
+   * Reveal now: close the round as it is (every round is closed by the server). `kind` is the id
+   * of the kind the client saw being played and `round` the round's id (`ROUND_KEY`); the server
+   * ignores the request when either has moved on, or the round is already closed.
    */
-  | { type: "close"; kind: string }
+  | { type: "close"; kind: string; round: string }
   /** Sent on every (re)connect: this client's awareness clientID, so the server knows it's live. */
   | { type: "hello"; clientId: number };
 
@@ -17,6 +18,12 @@ export type ServerMessage = { type: "time"; now: number };
 
 /** One entry of the shared `history` Y.Array: a closed round. */
 export interface HistoryEntry {
+  /**
+   * The entry's own id (written by the server since entries had one), so renaming and deleting
+   * it target this entry and nothing else. Older entries have none: they are keyed by `timestamp`.
+   */
+  id?: string;
+  /** The story as recorded; a rename is stored apart, in the `historyStories` map (by key). */
   story: string;
   timestamp: number;
   votes: Record<string, string>;
@@ -57,7 +64,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     return isFiniteNumber(data["clientId"]) ? { type: "hello", clientId: data["clientId"] } : null;
   }
   if (data["type"] === "close") {
-    return typeof data["kind"] === "string" ? { type: "close", kind: data["kind"] } : null;
+    const { kind, round } = data;
+    return typeof kind === "string" && typeof round === "string"
+      ? { type: "close", kind, round }
+      : null;
   }
   return null;
 }

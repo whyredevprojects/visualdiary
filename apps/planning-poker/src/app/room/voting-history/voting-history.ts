@@ -17,23 +17,23 @@ import { parseTicketUrl } from "./ticket-url";
     @if (room.resolvedHistory().length > 0) {
       <div class="wa-stack wa-gap-s">
         <h2>Voting History</h2>
-        @for (entry of room.resolvedHistory(); track entry.timestamp) {
+        @for (entry of room.resolvedHistory(); track entry.key) {
           <wa-card class="history-card">
             <div class="history-header">
-              @if (editingTimestamp() === entry.timestamp) {
+              @if (editingKey() === entry.key) {
                 <div class="wa-cluster wa-gap-xs" style="align-items: center">
                   <wa-input
                     class="story-name-input"
                     size="s"
                     [value]="editingValue()"
                     (input)="editingValue.set($any($event.target).value)"
-                    (keydown.enter)="saveEdit(entry.timestamp)"
+                    (keydown.enter)="saveEdit(entry.key)"
                     (keydown.escape)="cancelEdit()"
                   ></wa-input>
                   <wa-icon
                     name="check"
                     class="action-icon save"
-                    (click)="saveEdit(entry.timestamp)"
+                    (click)="saveEdit(entry.key)"
                   ></wa-icon>
                   <wa-icon name="xmark" class="action-icon cancel" (click)="cancelEdit()"></wa-icon>
                 </div>
@@ -54,12 +54,12 @@ import { parseTicketUrl } from "./ticket-url";
                   <wa-icon
                     name="pencil"
                     class="action-icon edit"
-                    (click)="startEdit(entry.timestamp, entry.story || '')"
+                    (click)="startEdit(entry.key, entry.story || '')"
                   ></wa-icon>
                   <wa-icon
                     name="trash"
                     class="action-icon delete"
-                    (click)="deleteEntry(entry.timestamp)"
+                    (click)="deleteEntry(entry.key)"
                   ></wa-icon>
                 </div>
               }
@@ -226,11 +226,12 @@ import { parseTicketUrl } from "./ticket-url";
 })
 export class VotingHistoryComponent {
   readonly room = inject(RoomService);
-  readonly editingTimestamp = signal<number | null>(null);
+  /** The key (`HistoryRow.key`) of the entry being renamed. */
+  readonly editingKey = signal<string | null>(null);
   readonly editingValue = signal("");
 
-  startEdit(timestamp: number, story: string): void {
-    this.editingTimestamp.set(timestamp);
+  startEdit(key: string, story: string): void {
+    this.editingKey.set(key);
     this.editingValue.set(story);
     setTimeout(() => {
       const waInput = document.querySelector<HTMLElement & { focus(): void }>(".story-name-input");
@@ -238,17 +239,17 @@ export class VotingHistoryComponent {
     });
   }
 
-  saveEdit(timestamp: number): void {
-    this.room.updateHistoryStory(timestamp, this.editingValue().trim());
-    this.editingTimestamp.set(null);
+  saveEdit(key: string): void {
+    this.room.updateHistoryStory(key, this.editingValue().trim());
+    this.editingKey.set(null);
   }
 
   cancelEdit(): void {
-    this.editingTimestamp.set(null);
+    this.editingKey.set(null);
   }
 
-  deleteEntry(timestamp: number): void {
-    this.room.deleteHistoryEntry(timestamp);
+  deleteEntry(key: string): void {
+    this.room.deleteHistoryEntry(key);
   }
 
   readonly ticket = parseTicketUrl;

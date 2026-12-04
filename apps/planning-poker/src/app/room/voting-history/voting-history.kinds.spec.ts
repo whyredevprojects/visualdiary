@@ -40,7 +40,9 @@ let stub: RoomServiceStub;
 
 beforeEach(() => {
   stub = createRoomServiceStub();
-  stub.resolvedHistory.set([MOOD_ROUND, SECRET_ROUND, POINTS_ROUND]);
+  stub.resolvedHistory.set(
+    [MOOD_ROUND, SECRET_ROUND, POINTS_ROUND].map((entry, i) => ({ ...entry, key: `k${i}` })),
+  );
   TestBed.configureTestingModule({ providers: [{ provide: RoomService, useValue: stub }] });
 });
 

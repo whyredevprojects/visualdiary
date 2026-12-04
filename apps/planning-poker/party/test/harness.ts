@@ -15,7 +15,7 @@ export interface ServerInternals {
   evaluateQueued: boolean;
   armedDeadline: number | null;
   evaluate(): Promise<void>;
-  closeRound(requested?: string): void;
+  closeRound(cause: unknown): void;
 }
 
 export const internals = (server: PlanningPoker): ServerInternals =>

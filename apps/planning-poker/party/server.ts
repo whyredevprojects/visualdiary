@@ -1,8 +1,10 @@
 import type { Connection, ConnectionContext } from "partyserver";
 import { YServer } from "y-partyserver";
 import * as Y from "yjs";
+import { DEFAULT_KIND } from "../src/app/kinds/core";
 import {
   closesNow,
+  missingSettings,
   nextKind,
   parseSettings,
   parseVote,
@@ -11,8 +13,14 @@ import {
 import {
   KIND_KEY,
   kindDeadline,
+  newRoundId,
   playedKind,
+  RESULT_KEY,
+  ROUND_KEY,
+  type RoundResult,
+  revealedResult,
   roundEntry,
+  roundId,
   SETTINGS_KEY,
   STAGE_KEY,
   TIMER_END_KEY,
@@ -28,7 +36,7 @@ import {
 import { CLOSE_CODES, sessionIdOfChannel } from "../src/app/shared/team-api";
 import type { Env } from "./api/env";
 import { roomAccess } from "./api/store";
-import { CLIENT_ID_KEY, connectedPlayers } from "./connected-players";
+import { CLIENT_ID_KEY, connectedPeople } from "./connected-players";
 
 /**
  * Request header carrying the signed-in user's id into a team room. Only the Worker sets it
@@ -45,22 +53,42 @@ const OPEN = 1;
 const CLOSED = 3;
 /** Transaction origin for the server's own writes (so they don't re-trigger evaluation). */
 const SERVER_ORIGIN = "planning-poker-server";
+/**
+ * How long a player who dropped out without answering still counts as a voter who hasn't
+ * answered (a reload, a brief network drop), in ms.
+ */
+export const PRESENCE_GRACE_MS = 30_000;
+
+/** Why a round is being closed: on its own (`closeWhen`), its countdown ran out, or Reveal. */
+type CloseCause = "auto" | "timer" | { kind: string; round: string };
 
 // One Durable Object per room. The Yjs doc lives in memory while clients are
 // connected; a full-state snapshot is written to the DO's own storage so the
 // room survives everyone leaving (equivalent to y-partykit's `snapshot` mode).
 //
-// The DO closes the rounds of a voting kind with `closeWhen` (shared/kind.ts): once everyone
-// connected (non-observers, by peerId, from server-side awareness) has answered as the kind
-// says, when a client asks, or, for a kind with a `timer`, when the countdown a client started
-// runs out (a DO alarm). It records them and moves the room on to the next kind. Every other
-// round, including the default kind's, is revealed by a client.
+// The DO closes every round (`closeRound`), of every kind: when a client asks (Reveal, a `close`
+// message tagged with the round's id), for a kind with `closeWhen` (shared/kind.ts) once the
+// round's voters have answered as the kind says, and for a kind with a `timer` when the countdown
+// a client started runs out (a DO alarm). It records the round, freezes its result and reveals
+// it, or moves the room on to the kind its `next` rules lead to (never on Reveal).
+//
+// A round's voters: everyone connected (non-observers, by peerId, from server-side awareness),
+// everyone with a ballot in the round (one who left still counts with it), and anyone who
+// dropped out without answering in the last PRESENCE_GRACE_MS (a reload). Whether a round closes
+// on its own is checked only when a ballot changes or someone switches to observing, never
+// because someone left or joined.
 export class PlanningPoker extends YServer<Env> {
   // NOTE: this class relies on `hibernate` being false (the partyserver default): the Yjs doc,
   // server-side awareness, the evaluation state below and getConnections() all live in memory
   // for as long as any socket is open.
 
   private evaluateQueued = false;
+  /** A ballot changed (or someone started observing) since the last evaluation. */
+  private closeTrigger = false;
+  /** Connected players at the last look (see `trackPresence`). */
+  private present = new Map<string, string>();
+  /** When players who dropped out without observing were last seen (peerId → ms). */
+  private readonly leftAt = new Map<string, number>();
   /** Deadline the DO alarm was last armed for (null = none armed by this instance). */
   private armedDeadline: number | null = null;
 
@@ -79,6 +107,9 @@ export class PlanningPoker extends YServer<Env> {
     await super.onStart();
     this.document.on("update", (_update: Uint8Array, origin: unknown) => {
       if (origin !== SERVER_ORIGIN) this.queueEvaluate();
+    });
+    this.document.getMap("votes").observe((event) => {
+      if (event.transaction.origin !== SERVER_ORIGIN) this.closeTrigger = true;
     });
     // Fires when players join, leave (connection closed) or toggle observer
     this.document.awareness.on("change", () => this.queueEvaluate());
@@ -154,7 +185,7 @@ export class PlanningPoker extends YServer<Env> {
         this.queueEvaluate();
         return;
       }
-      if (msg?.type === "close") this.closeRound(msg.kind);
+      if (msg?.type === "close") this.closeRound({ kind: msg.kind, round: msg.round });
       // Reply with the server clock so the client can refresh its offset estimate
       this.sendTime(conn);
     } catch (err) {
@@ -251,14 +282,18 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   private async evaluate(): Promise<void> {
-    this.closeRound();
+    this.trackPresence();
+    if (this.closeTrigger) {
+      this.closeTrigger = false;
+      this.closeRound("auto");
+    }
     // A kind's countdown: close the round at its deadline (the alarm brings us back then)
     const kind = this.playedKind();
-    if (!kind || this.session.get("phase") === "revealed") return;
+    if (!kind || this.result() !== null) return;
     const deadline = this.deadline(kind);
     if (deadline === null) return;
     if (Date.now() >= deadline) {
-      this.expire(kind);
+      this.expire();
       await this.onSave();
     } else if (this.armedDeadline !== deadline) {
       await this.armAlarm(deadline);
@@ -274,9 +309,9 @@ export class PlanningPoker extends YServer<Env> {
    * A kind's countdown ran out: close the round, counting the kind's default for whoever hasn't
    * chosen. Nobody there: nothing is recorded, and the round goes back to waiting for a start.
    */
-  private expire(kind: ResolvedKind): void {
-    if (this.connectedPlayers().size > 0) {
-      this.closeRound(kind.id);
+  private expire(): void {
+    if (this.connected().players.size > 0) {
+      this.closeRound("timer");
       return;
     }
     const votes = this.document.getMap<unknown>("votes");
@@ -287,51 +322,77 @@ export class PlanningPoker extends YServer<Env> {
   }
 
   /**
-   * Closes the round of a kind with `closeWhen`: once everyone connected has answered as the
-   * kind says (`closesNow`) or, when a client asks or the kind's countdown ran out (`requested`
-   * is the kind), with the answers so far. Records the round, then starts one of the kind its
-   * `next` rules lead to, or else reveals it. No-op for any other kind and for a round that is
-   * already revealed.
+   * Closes the current round, once (no-op when it is already closed):
+   * - `"auto"`: only for a kind with `closeWhen`, once the round's voters (see the class comment)
+   *   have answered as it says; a kind with a `timer` only once its countdown runs;
+   * - `"timer"`: its countdown ran out;
+   * - a request (Reveal): only for the kind and round the client saw, once its form is filled in.
+   * Whoever of the voters hasn't answered counts as the kind's `defaultValue`. The round is
+   * recorded, then (on its own or at its deadline only) the room moves on to the kind its `next`
+   * rules lead to; otherwise its result is frozen (`RESULT_KEY`) and it is revealed. Reveal shows
+   * the stage being played as it is: it never follows `next`.
    */
-  private closeRound(requested?: string): void {
-    if (this.session.get("phase") === "revealed") return;
-    const kind = this.playedKind();
-    if (!kind?.closeWhen || (requested !== undefined && requested !== kind.id)) return;
-
-    const settings = parseSettings(kind, this.session.get(SETTINGS_KEY));
-    const votes = this.document.getMap<unknown>("votes");
-    const names = this.document.getMap<unknown>("names");
-    const present = this.connectedPlayers();
-    const ballots: Record<string, string> = {};
-    const players: Record<string, string> = {};
-    votes.forEach((raw, peerId) => {
-      const vote = parseVote(kind, settings, raw);
-      if (vote === null) return;
-      ballots[peerId] = vote;
-      const name = names.get(peerId);
-      if (typeof name === "string") players[peerId] = name;
-    });
-    const waiting = [...present.keys()].filter((peerId) => !Object.hasOwn(ballots, peerId));
-    if (requested === undefined) {
+  private closeRound(cause: CloseCause): void {
+    if (this.result() !== null) return;
+    const kind = this.playedKind() ?? DEFAULT_KIND;
+    const round = roundId(this.session.get(ROUND_KEY));
+    if (typeof cause === "object" && (cause.kind !== kind.id || cause.round !== round)) return;
+    if (cause === "auto") {
+      if (!kind.closeWhen) return;
       // A countdown kind's round can't close before it starts (its ballot is locked till then)
       if (kind.timer && this.deadline(kind) === null) return;
+    }
+
+    const settings = parseSettings(kind, this.session.get(SETTINGS_KEY));
+    // A round whose form isn't filled in can't be voted on, so nobody can reveal it (an older
+    // or stale client could still ask)
+    if (typeof cause === "object" && missingSettings(kind, settings).length > 0) return;
+    this.trackPresence();
+    const votes = this.document.getMap<unknown>("votes");
+    const names = this.document.getMap<unknown>("names");
+    const { players: present, observers } = this.connected();
+    const ballots: Record<string, string> = {};
+    votes.forEach((raw, peerId) => {
+      if (observers.has(peerId)) return;
+      const vote = parseVote(kind, settings, raw);
+      if (vote !== null) ballots[peerId] = vote;
+    });
+    // One set of voters decides both whether the round closes and where `next` leads
+    const now = Date.now();
+    const voters = new Set([...present.keys(), ...Object.keys(ballots)]);
+    for (const [peerId, at] of this.leftAt) {
+      if (now - at < PRESENCE_GRACE_MS && !observers.has(peerId)) voters.add(peerId);
+    }
+    if (cause === "auto") {
+      // Nobody connected: nothing closes on its own
+      if (present.size === 0) return;
       if (
         !closesNow(
           kind,
-          [...present.keys()].map((peerId) => ballots[peerId]),
+          [...voters].map((peerId) => ballots[peerId]),
         )
       )
         return;
     }
     const { defaultValue } = kind;
-    if (defaultValue !== undefined) for (const peerId of waiting) ballots[peerId] = defaultValue;
+    if (defaultValue !== undefined) {
+      for (const peerId of voters) ballots[peerId] ??= defaultValue;
+    }
+    const players: Record<string, string> = {};
+    for (const peerId of Object.keys(ballots)) {
+      const name = present.get(peerId) ?? names.get(peerId);
+      if (typeof name === "string") players[peerId] = name;
+    }
     Object.assign(players, Object.fromEntries(present));
 
-    const next = nextKind(kind, Object.values(ballots));
+    const next = typeof cause === "object" ? null : nextKind(kind, Object.values(ballots));
     this.transact(() => {
       if (kind.record !== false) {
         const story = this.sessionString("storyName");
-        const entry = roundEntry(kind, settings, ballots, players, story, Date.now());
+        const entry = {
+          id: newRoundId(),
+          ...roundEntry(kind, settings, ballots, players, story, now),
+        };
         this.document.getArray<HistoryEntry>("history").insert(0, [entry]);
       }
       if (next) {
@@ -339,10 +400,10 @@ export class PlanningPoker extends YServer<Env> {
         // Settings both kinds have (same key) carry over
         this.session.set(SETTINGS_KEY, parseSettings(next, settings));
         for (const peerId of Array.from(votes.keys())) votes.delete(peerId);
+        this.session.set(ROUND_KEY, newRoundId());
       } else {
-        if (defaultValue !== undefined)
-          for (const peerId of waiting) votes.set(peerId, defaultValue);
-        this.session.set("phase", "revealed");
+        const result: RoundResult = { round, votes: ballots };
+        this.session.set(RESULT_KEY, result);
       }
       this.clearTimer();
     });
@@ -382,9 +443,34 @@ export class PlanningPoker extends YServer<Env> {
     await this.ctx.storage.setAlarm(deadline);
   }
 
-  /** Connected, non-observer players by peerId (see `connectedPlayers`). */
-  private connectedPlayers(): Map<string, string> {
-    return connectedPlayers(this.getConnections(), this.document.awareness.getStates());
+  /** The current round's result, once it is closed (see `revealedResult`). */
+  private result(): RoundResult | null {
+    return revealedResult(this.session.get(ROUND_KEY), this.session.get(RESULT_KEY));
+  }
+
+  /** Connected players (non-observers, by peerId) and observers (see `connectedPeople`). */
+  private connected(): { players: Map<string, string>; observers: Set<string> } {
+    return connectedPeople(this.getConnections(), this.document.awareness.getStates());
+  }
+
+  /**
+   * Notes who dropped out since the last look (for the grace period) and asks for a close check
+   * when a player switched to observing: the round's voters shrank without anyone leaving.
+   */
+  private trackPresence(): void {
+    const { players, observers } = this.connected();
+    const now = Date.now();
+    for (const peerId of this.present.keys()) {
+      if (players.has(peerId)) continue;
+      if (observers.has(peerId)) this.closeTrigger = true;
+      else this.leftAt.set(peerId, now);
+    }
+    for (const [peerId, at] of this.leftAt) {
+      if (players.has(peerId) || observers.has(peerId) || now - at >= PRESENCE_GRACE_MS) {
+        this.leftAt.delete(peerId);
+      }
+    }
+    this.present = players;
   }
 
   private sendTime(conn: Connection): void {

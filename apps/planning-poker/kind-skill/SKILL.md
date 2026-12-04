@@ -80,12 +80,12 @@ start or end; how long it may be is under [Limits](#limits).
 | `results` | required | An object: see [results](#results). |
 | `settings` | optional | A list of [settings](#a-setting): what the room fills in for a round. Default: none. |
 | `reclickClears` | optional | `true`: choosing your chosen card again takes the answer back. Cards only. Default: `false`. |
-| `defaultValue` | optional | The `value` of one of the listed options. When the round is revealed (or its `timer` runs out), everyone present who hasn't answered counts as this. Not with `fromSetting`. Default: they don't count. |
+| `defaultValue` | optional | The `value` of one of the listed options. When the round closes, every voter (see [How a round goes](#how-a-round-goes)) who hasn't answered counts as this. Not with `fromSetting`. Default: they don't count. |
 | `anonymous` | optional | `{ "whenSetting": "<key>" }`, naming a `checkbox` setting. While it is ticked nobody is shown who chose what: not in the results and not in the history, which keep only the counts. Needs `"visibility": "hidden"`. Default: never. |
-| `closeWhen` | optional | `"all-answered"`: the round closes by itself once everyone present has answered. `{ "all": "<value>" }`: it closes by itself once everyone present has answered that, the `value` of one of the listed options (otherwise someone presses Reveal, or the `timer` runs out). Default: someone presses Reveal. |
+| `closeWhen` | optional | `"all-answered"`: the round closes by itself once every voter has answered. `{ "all": "<value>" }`: it closes by itself once every voter has answered that, the `value` of one of the listed options (otherwise someone presses Reveal, or the `timer` runs out). Who the voters are, and when this is checked: see [How a round goes](#how-a-round-goes). Default: someone presses Reveal. |
 | `timer` | optional | `{ "seconds": N }`, a whole number of seconds from `timerMin` to `timerMax` (see [Limits](#limits)). The ballot stays locked until someone in the room presses Start; then everyone sees the countdown, and when it runs out the round closes by itself, with `defaultValue` for whoever hasn't answered. Reveal still closes it early. Needs `closeWhen`. Default: no countdown. |
 | `record` | optional | `false`: the round isn't saved to the history. Default: it is. |
-| `next` | optional | A list of [rules](#a-next-rule) for what to play after the round closed by itself. Needs `closeWhen`. Default: none. |
+| `next` | optional | A list of [rules](#a-next-rule) for what to play after the round closed by itself or its `timer` ran out (not after Reveal). Needs `closeWhen`. Default: none. |
 
 ### An option
 
@@ -104,12 +104,13 @@ A listed kind has at least 2 options.
 | --- | --- | --- |
 | `layout` | required | `"per-person"`: each answer next to its voter. `"per-option"`: that, plus a row per option with its count and its voters. |
 | `stat` | required | The result line. `"mean"`: the average of the chosen options' `weight`, as `Avg: 5.3`; options without a weight are skipped, and at least one listed option must have one. With `"mean"`, whoever presses Reveal gets the average copied to their clipboard, and the result has a copy button. `"mode"`: the most chosen option, as `🟢 Fits (3 of 5)` or `Tie: A, B (2 each)`. `"none"`: only `5 votes`. |
-| `celebrate` | optional | `"unanimous"`: confetti when at least two people answered and all agree. In a kind with weights, answers without a weight are ignored for this. Default: no confetti. |
+| `celebrate` | optional | `"unanimous"`: confetti when at least two people answered and all agree (for those in the room as it is revealed, not for someone who opens it later). In a kind with weights, answers without a weight are ignored for this. Default: no confetti. |
 
 ### A setting
 
 Settings are a small form above the ballot. Anyone in the room can fill it in until the round is
-revealed; New Round empties it.
+revealed, except while a `timer`'s countdown runs (it is locked then); New Round empties it.
+Until every required setting is filled in, nobody can answer and nobody can press Reveal.
 
 | Key |  | Value |
 | --- | --- | --- |
@@ -135,7 +136,9 @@ revealed; New Round empties it.
 | `kind` | required | The `id` of another kind in the same place: your own voting types in the app, the plugins folder in the repository. Not `points`. |
 | `when` | optional | `{ "all": "<value>" }`: everyone answered that. `{ "any": "<value>" }`: at least one person did. `<value>` is the `value` of one of this kind's listed options. Default: the rule always matches. |
 
-The rules are tried in order when the round closes by itself, and the first that matches decides.
+The rules are tried in order when the round closes by itself or its `timer` runs out, on the
+answers of the round's voters (the same voters `closeWhen` waited for), and the first that
+matches decides. Reveal never follows them: it shows the stage being played, as it is.
 The room then plays that kind as the next stage: the answers are cleared, and its prompt, options
 and results take over. The voting type that was picked stays picked, and New Round starts again
 at the first stage. If no rule matches, the round is revealed as usual. A chain may not loop.
@@ -166,10 +169,17 @@ In the app a person can save 20 voting types and a team can have 12 of them on.
 - Everyone picks one option, and can change it until the round closes. Observers don't answer
   and aren't waited for.
 - With a `timer`, nobody can answer until someone presses Start (after the settings are filled
-  in). Reset, New Round and picking another voting type stop the countdown.
+  in), and the settings can't change while the countdown runs. Reset, New Round and picking
+  another voting type stop the countdown.
+- A round's voters: everyone in the room who isn't observing, everyone who answered and then left
+  (their answer still counts), and, for 30 seconds, anyone who dropped out without answering (a
+  reload, a lost connection).
 - The round closes when someone presses Reveal, by itself with `closeWhen`, or when its `timer`
   runs out. Then the answers and the result line show, and the round is saved to the history
-  unless `record` is `false`. A countdown that runs out with nobody in the room saves nothing.
+  unless `record` is `false`. Its result is fixed then: an answer that arrives after the close
+  changes nothing. A countdown that runs out with nobody in the room saves nothing.
+- With `closeWhen`, whether the round closes by itself is checked when someone answers or changes
+  an answer (or starts observing), never because someone leaves, reloads or joins.
 - New Round clears the answers and the settings.
 - The room around the ballot is the same for every kind: header, story name, participants, the
   room's timer (replaced by the kind's own countdown when it has a `timer`), Reveal and New

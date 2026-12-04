@@ -255,7 +255,7 @@ One component, `KindPreviewComponent`, used by the editor and by the team page's
 - The settings form works; the ballot waits for required settings exactly as in a room.
 - `Reveal` shows the per-person answers, the per-option rows for `per-option` layouts, and the result line from the real `summarize`. `New round` resets. With `"visibility": "live"`, answers show as they are given. Ticking an `anonymous` checkbox hides the names.
 - With `closeWhen`, the round also closes by itself once all three have answered, as the server would close it; `Answer for Ben` makes that reachable.
-- With `next` rules, the result names the stage that follows ("Next: Smaller than 5") as a link that previews that stage, with `← Stage 1`.
+- With `next` rules, a round that closed by itself (or whose `Time’s up` was pressed) names the stage that follows ("Next: Smaller than 5") as a link that previews that stage, with `← Stage 1`. After `Reveal` it doesn't: as in a room, Reveal shows the stage as it is.
 - No confetti in the preview; a line says "🎉 Everyone agrees" instead.
 
 ### 4.5 Turn on in teams
@@ -321,7 +321,7 @@ Order, left to right:
 2. **Plugin types** that are on, in `plugins/` order. No badge.
 3. **Saved types** that are on, by title. Badge **Custom** (`wa-badge variant="brand" appearance="outlined" pill`). The button's `title` says "By Dana K. · only in this team".
 
-**Quick rooms** offer every built-in type (core and every plugin type, with no badge and no toggle), plus, for a signed-in person, their own usable saved types and those on in any team they are in, each once (`GET /kinds/available`), badge **Custom**, always shown. `room/quick-kinds.ts` is imported dynamically by the room, so `AuthService` and the API client stay out of the initial bundle. It asks `AuthService.ready()` and never sends anyone to log in; signed out, or if the request fails, it offers nothing extra. The websocket gate doesn't change.
+**Quick rooms** offer every built-in type (core and every plugin type, with no badge and no toggle), plus, for a signed-in person, their own usable saved types and those on in any team they are in, each once (`GET /kinds/available`), badge **Custom**, always shown. When the room plays a saved type this person's picker doesn't offer (someone else's), the picker adds it as the picked button, **Custom** and disabled, until the room picks another type. `room/quick-kinds.ts` is imported dynamically by the room, so `AuthService` and the API client stay out of the initial bundle. It asks `AuthService.ready()` and never sends anyone to log in; signed out, or if the request fails, it offers nothing extra. The websocket gate doesn't change.
 
 All buttons stay `role="radio"` in the existing group, and the badge text is part of the accessible name. Saved types behave like plugin types.
 

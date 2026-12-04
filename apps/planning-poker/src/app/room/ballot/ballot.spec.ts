@@ -127,6 +127,12 @@ describe("a kind with a form", () => {
     expect(radios()).toEqual([]);
   });
 
+  it("BALLOT-09b: a revealed round doesn't say voting starts later", () => {
+    stub.phase.set("revealed");
+    render();
+    expect(el.querySelector('[data-testid="ballot-waiting"]')).toBeNull();
+  });
+
   it("BALLOT-10: the room's options, under the room's question", () => {
     stub.settings.set(POLL_SETTINGS);
     render();

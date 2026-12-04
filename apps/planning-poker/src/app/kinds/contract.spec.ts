@@ -101,8 +101,9 @@ describe("the registry", () => {
     }
   });
 
-  it("CONTRACT-01c: the default kind gives the server nothing to do", () => {
-    // party/server.ts reads a room with no stored kind as nothing to close, time or move on
+  it("CONTRACT-01c: the default kind only closes on Reveal", () => {
+    // party/server.ts plays a room with no stored kind as this: nothing to close on its own,
+    // time or move on
     expect(DEFAULT_KIND).toBe(POINTS);
     expect(DEFAULT_KIND.closeWhen).toBeUndefined();
     expect(DEFAULT_KIND.timer).toBeUndefined();

@@ -207,7 +207,8 @@ export class TimerComponent implements OnInit {
     const endTime = this.room.timerEndTime();
 
     if (state === "running" && endTime) {
-      const remaining = Math.max(0, (endTime - Date.now()) / 1000);
+      // The end is on the server's clock (see RoomService.startTimer)
+      const remaining = Math.max(0, (endTime - this.room.serverNow()) / 1000);
       this.formatTime(remaining);
       // Derived each tick, so a restart or extension by another client clears it
       this.isFinished.set(remaining <= 0);

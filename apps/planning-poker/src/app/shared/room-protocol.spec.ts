@@ -46,11 +46,15 @@ describe("parseClientMessage", () => {
   });
 
   it("PROTO-PARSE-09: close", () => {
-    expect(parseClientMessage(json({ type: "close", kind: "triage" }))).toEqual({
+    expect(parseClientMessage(json({ type: "close", kind: "triage", round: "r1" }))).toEqual({
       type: "close",
       kind: "triage",
+      round: "r1",
     });
-    expect(parseClientMessage(json({ type: "close", kind: 3 }))).toBeNull();
+    expect(parseClientMessage(json({ type: "close", kind: 3, round: "r1" }))).toBeNull();
+    // A close for no particular round (an older client) is refused: it could close a later one
+    expect(parseClientMessage(json({ type: "close", kind: "triage" }))).toBeNull();
+    expect(parseClientMessage(json({ type: "close", kind: "triage", round: 1 }))).toBeNull();
   });
 
   it("PROTO-PARSE-10: the removed check and mode requests are refused", () => {
@@ -64,9 +68,11 @@ describe("parseClientMessage", () => {
   });
 
   it("PROTO-PARSE-15: extra keys are dropped", () => {
-    const msg = parseClientMessage('{"type":"close","kind":"x","evil":true,"__proto__":{}}');
-    expect(msg).toEqual({ type: "close", kind: "x" });
-    expect(Object.keys(msg ?? {})).toEqual(["type", "kind"]);
+    const msg = parseClientMessage(
+      '{"type":"close","kind":"x","round":"","evil":true,"__proto__":{}}',
+    );
+    expect(msg).toEqual({ type: "close", kind: "x", round: "" });
+    expect(Object.keys(msg ?? {})).toEqual(["type", "kind", "round"]);
   });
 });
 

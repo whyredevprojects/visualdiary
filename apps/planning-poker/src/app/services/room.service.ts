@@ -18,9 +18,14 @@ import {
   KIND_KEY,
   KIND_REV_KEY,
   kindDeadline,
+  newRoundId,
   playedKind,
+  RESULT_KEY,
+  ROUND_KEY,
+  type RoundResult,
+  revealedResult,
   roomKind,
-  roundEntry,
+  roundId,
   SETTINGS_KEY,
   STAGE_KEY,
   TIMER_END_KEY,
@@ -29,9 +34,16 @@ import {
 } from "../shared/kind-room";
 import { type ClientMessage, type HistoryEntry, parseServerMessage } from "../shared/room-protocol";
 import { anonymousRoomName, CLOSE_CODES, PARTY, type TeamKindDto } from "../shared/team-api";
-import { type Player, resolveHistory, roomPlayers, roundBallots } from "./room-logic";
+import {
+  type HistoryRow,
+  historyKeys,
+  type Player,
+  resolveHistory,
+  roomPlayers,
+  roundBallots,
+} from "./room-logic";
 
-export type { Player } from "./room-logic";
+export type { HistoryRow, Player } from "./room-logic";
 
 /** The parts of y-partyserver's `YProvider` that RoomService uses. */
 export interface ProviderLike {
@@ -82,8 +94,24 @@ export class RoomService {
   private createProvider = inject(Y_PROVIDER_FACTORY);
 
   readonly storyName = signal("");
-  readonly phase = signal<"voting" | "revealed">("voting");
-  readonly votes = signal<Record<string, string>>({});
+  /** The current round's id (`ROUND_KEY`). */
+  readonly roundId = signal("");
+  private readonly resultRaw = signal<unknown>(undefined);
+  /** The current round's result as the server froze it when it closed; null while voting. */
+  readonly result = computed<RoundResult | null>(() =>
+    revealedResult(this.roundId(), this.resultRaw()),
+  );
+  /** The round is closed (the server froze its result) or still being voted on. */
+  readonly phase = computed<"voting" | "revealed">(() => (this.result() ? "revealed" : "voting"));
+  /** The votes in the doc right now. */
+  private readonly liveVotes = signal<Record<string, string>>({});
+  /**
+   * peerId → vote: the votes being cast or, once the round is closed, its frozen result (a vote
+   * that lands after the close changes nothing).
+   */
+  readonly votes = computed(() => this.result()?.votes ?? this.liveVotes());
+  /** Reveal requests waiting for their round to close (see `revealVotes`). */
+  private revealWaiters: { round: string; settle: (revealed: boolean) => void }[] = [];
   private readonly players = signal<Player[]>([]);
   /** peerId → last known display name, persisted in Yjs so departed voters stay labeled. */
   private readonly peerNames = signal<Record<string, string>>({});
@@ -119,9 +147,11 @@ export class RoomService {
   readonly missingSettings = computed(() => missingSettings(this.kind(), this.settings()));
   /** The round never says who voted what. */
   readonly anonymous = computed(() => isAnonymous(this.kind(), this.settings()));
-  /** peerId → vote, for the votes that count (see `roundBallots`). */
-  readonly ballots = computed(() =>
-    roundBallots(this.kind(), this.settings(), this.votes(), this.uniquePlayers()),
+  /** peerId → vote, for the votes that count (see `roundBallots`); frozen once revealed. */
+  readonly ballots = computed(
+    () =>
+      this.result()?.votes ??
+      roundBallots(this.kind(), this.settings(), this.votes(), this.uniquePlayers()),
   );
   readonly summary = computed(() =>
     summarize(this.kind(), this.settings(), Object.values(this.ballots())),
@@ -138,16 +168,30 @@ export class RoomService {
   readonly ballotLocked = computed(
     () => !!this.kind().timer && this.phase() === "voting" && this.kindDeadline() === null,
   );
+  /**
+   * The round's form (its settings) can't change: the round is revealed, or its kind's countdown
+   * is running (a required field cleared then would hide the ballot while the clock runs).
+   */
+  readonly settingsLocked = computed(
+    () => this.phase() === "revealed" || this.kindDeadline() !== null,
+  );
   /** Estimated server clock minus local clock, in ms (from the server's `time` messages). */
   readonly serverOffset = signal(0);
 
-  /** Deduped by name, keeping departed voters until the round is cleared. */
+  /** One per peerId (tabs of one browser count once), keeping departed voters for the round. */
   readonly uniquePlayers = computed(() =>
     roomPlayers(this.players(), this.votes(), this.peerNames()),
   );
   readonly onlineCount = computed(() => this.uniquePlayers().filter((p) => !p.offline).length);
 
   private readonly history = signal<HistoryEntry[]>([]);
+  /** History entry key → its story as renamed (`historyStories` map). */
+  private readonly historyStories = signal<Record<string, string>>({});
+  /**
+   * The id of the round this client saw being revealed while it was in the room (not one that
+   * was already revealed when it joined); null until then.
+   */
+  readonly revealedLive = signal<string | null>(null);
   readonly myPeerId = signal("");
   readonly connected = signal(false);
   /**
@@ -169,11 +213,12 @@ export class RoomService {
    */
   readonly failedAttempts = signal(0);
 
-  readonly resolvedHistory = computed(() =>
+  readonly resolvedHistory = computed<HistoryRow[]>(() =>
     resolveHistory(
       this.history(),
       this.uniquePlayers().filter((p) => !p.offline),
       this.peerNames(),
+      this.historyStories(),
     ),
   );
 
@@ -237,6 +282,7 @@ export class RoomService {
     const votesMap = this.doc.getMap("votes");
     const namesMap = this.doc.getMap<string>("names");
     const historyArray = this.doc.getArray<HistoryEntry>("history");
+    const storiesMap = this.doc.getMap<string>("historyStories");
 
     // Initialize session if empty. Only after the first sync: writing defaults into the empty
     // local doc would race with (and could overwrite) the room's existing values.
@@ -245,9 +291,6 @@ export class RoomService {
       this.doc.transact(() => {
         if (namesMap.get(peerId) !== playerName) {
           namesMap.set(peerId, playerName);
-        }
-        if (!sessionMap.has("phase")) {
-          sessionMap.set("phase", "voting");
         }
         if (!sessionMap.has("storyName")) {
           sessionMap.set("storyName", "");
@@ -266,8 +309,10 @@ export class RoomService {
 
     // Observe session map
     const syncSession = () => {
+      const wasRevealed = this.result() !== null;
       this.storyName.set((sessionMap.get("storyName") as string) ?? "");
-      this.phase.set((sessionMap.get("phase") as "voting" | "revealed") ?? "voting");
+      this.roundId.set(roundId(sessionMap.get(ROUND_KEY)));
+      this.resultRaw.set(sessionMap.get(RESULT_KEY));
       this.timerDuration.set((sessionMap.get("timerDuration") as number) ?? 60);
       this.timerEndTime.set((sessionMap.get("timerEndTime") as number) ?? null);
       this.timerState.set(
@@ -280,6 +325,11 @@ export class RoomService {
       this.settingsRaw.set(sessionMap.get(SETTINGS_KEY));
       const rev = sessionMap.get(KIND_REV_KEY);
       this.kindRev.set(typeof rev === "number" ? rev : 0);
+      // Seen live: revealed by a change after this client's first sync (the sync itself brings
+      // in a round that was already revealed)
+      const result = this.result();
+      if (synced && !wasRevealed && result) this.revealedLive.set(result.round);
+      this.settleReveals();
     };
     sessionMap.observe(syncSession);
     syncSession();
@@ -290,7 +340,7 @@ export class RoomService {
       votesMap.forEach((val, key) => {
         v[key] = val as string;
       });
-      this.votes.set(v);
+      this.liveVotes.set(v);
     };
     votesMap.observe(syncVotes);
     syncVotes();
@@ -308,6 +358,11 @@ export class RoomService {
     };
     historyArray.observe(syncHistory);
     syncHistory();
+    const syncStories = () => {
+      this.historyStories.set(storiesMap.toJSON() as Record<string, string>);
+    };
+    storiesMap.observe(syncStories);
+    syncStories();
 
     // Observe awareness for players
     const awareness = provider.awareness;
@@ -348,9 +403,13 @@ export class RoomService {
     this.isObserver.set(false);
     this.players.set([]);
     this.peerNames.set({});
-    this.votes.set({});
+    this.liveVotes.set({});
     this.history.set([]);
-    this.phase.set("voting");
+    this.historyStories.set({});
+    this.revealedLive.set(null);
+    this.roundId.set("");
+    this.resultRaw.set(undefined);
+    this.settleReveals(true);
     this.storyName.set("");
     this.timerDuration.set(60);
     this.timerEndTime.set(null);
@@ -383,77 +442,81 @@ export class RoomService {
   }
 
   vote(value: string): void {
-    if (this.ballotLocked()) return;
+    // A closed round's result is frozen: a vote now would only linger until the next round
+    if (this.ballotLocked() || this.phase() === "revealed") return;
     this.doc?.getMap("votes").set(this.myPeerId(), value);
   }
 
   clearVote(): void {
+    if (this.phase() === "revealed") return;
     this.doc?.getMap("votes").delete(this.myPeerId());
   }
 
-  revealVotes(): void {
-    if (!this.doc) return;
-    const kind = this.kind();
-    if (kind.closeWhen) {
-      // The server closes this kind's rounds (it may have just done so): ask it to
-      this.send({ type: "close", kind: kind.id });
+  /**
+   * Reveal: asks the server to close the current round as it is (it closes every round, once, and
+   * ignores a request for a round that has moved on). Needs the server, like any request.
+   * Resolves true once this round is revealed; false when the request couldn't be sent, the room
+   * moved on to another round, the connection was dropped, or nothing happened for 10 s. A round
+   * whose form isn't filled in (`missingSettings`) can't be revealed.
+   */
+  revealVotes(): Promise<boolean> {
+    if (
+      !this.doc ||
+      !this.canAskServer() ||
+      this.phase() === "revealed" ||
+      this.missingSettings().length > 0
+    ) {
+      return Promise.resolve(false);
+    }
+    const round = this.roundId();
+    if (!this.send({ type: "close", kind: this.kind().id, round })) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const waiter = {
+        round,
+        settle: (revealed: boolean) => {
+          clearTimeout(timeout);
+          this.revealWaiters = this.revealWaiters.filter((w) => w !== waiter);
+          resolve(revealed);
+        },
+      };
+      const timeout = setTimeout(() => waiter.settle(false), 10_000);
+      this.revealWaiters.push(waiter);
+    });
+  }
+
+  /** Settles the reveal requests whose round closed or moved on (all of them with `drop`). */
+  private settleReveals(drop = false): void {
+    for (const waiter of [...this.revealWaiters]) {
+      if (this.result()?.round === waiter.round) waiter.settle(true);
+      else if (drop || this.roundId() !== waiter.round) waiter.settle(false);
+    }
+  }
+
+  /**
+   * Renames a history entry (by its `HistoryRow.key`). Stored apart from the entry, under its
+   * key, so two people renaming it at once leave one entry (the last name wins).
+   */
+  updateHistoryStory(key: string, newStory: string): void {
+    if (
+      !this.doc ||
+      !historyKeys(this.doc.getArray<HistoryEntry>("history").toArray()).includes(key)
+    ) {
       return;
     }
-    const sessionMap = this.doc.getMap("session");
-    const votesMap = this.doc.getMap("votes");
-    const historyArray = this.doc.getArray<HistoryEntry>("history");
-
-    const playerNames: Record<string, string> = {};
-    votesMap.forEach((_, peerId) => {
-      const name = this.peerNames()[peerId];
-      if (name) playerNames[peerId] = name;
-    });
-    this.uniquePlayers().forEach((p) => {
-      if (!p.offline) playerNames[p.peerId] = p.name;
-    });
-
-    const story = (sessionMap.get("storyName") as string) || "";
-
-    this.doc.transact(() => {
-      const ballots = { ...this.ballots() };
-      const { defaultValue } = kind;
-      if (defaultValue !== undefined) {
-        // Everyone present who hasn't chosen gets the kind's default, as a vote like any other
-        for (const p of this.uniquePlayers()) {
-          if (p.offline || p.observer || ballots[p.peerId] !== undefined) continue;
-          ballots[p.peerId] = defaultValue;
-          votesMap.set(p.peerId, defaultValue);
-        }
-      }
-      if (kind.record !== false) {
-        historyArray.insert(0, [
-          roundEntry(kind, this.settings(), ballots, playerNames, story, Date.now()),
-        ]);
-      }
-      sessionMap.set("phase", "revealed");
-      this.resetTimer();
-    });
+    this.doc.getMap<string>("historyStories").set(key, newStory);
   }
 
-  updateHistoryStory(timestamp: number, newStory: string): void {
-    if (!this.doc) return;
-    const historyArray = this.doc.getArray<HistoryEntry>("history");
-    const entries = historyArray.toArray();
-    const index = entries.findIndex((e) => e.timestamp === timestamp);
+  /** Deletes a history entry (by its `HistoryRow.key`), and its rename. */
+  deleteHistoryEntry(key: string): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const historyArray = doc.getArray<HistoryEntry>("history");
+    const index = historyKeys(historyArray.toArray()).indexOf(key);
     if (index === -1) return;
-    const updated = { ...entries[index], story: newStory };
-    this.doc.transact(() => {
+    doc.transact(() => {
       historyArray.delete(index, 1);
-      historyArray.insert(index, [updated]);
+      doc.getMap<string>("historyStories").delete(key);
     });
-  }
-
-  deleteHistoryEntry(timestamp: number): void {
-    if (!this.doc) return;
-    const historyArray = this.doc.getArray<HistoryEntry>("history");
-    const index = historyArray.toArray().findIndex((e) => e.timestamp === timestamp);
-    if (index === -1) return;
-    this.doc.transact(() => historyArray.delete(index, 1));
   }
 
   resetRound(): void {
@@ -462,7 +525,7 @@ export class RoomService {
     doc.transact(() => {
       const votesMap = doc.getMap("votes");
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
-      doc.getMap("session").set("phase", "voting");
+      doc.getMap("session").set(ROUND_KEY, newRoundId());
       // Same transaction as the round change: the server must never see one without the other
       this.resetTimer();
     });
@@ -477,8 +540,8 @@ export class RoomService {
       // Clear votes
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
 
-      // Reset
-      sessionMap.set("phase", "voting");
+      // A new round
+      sessionMap.set(ROUND_KEY, newRoundId());
       sessionMap.set("storyName", "");
       // Back to the kind the room picked, with a blank form, in its newest version if the
       // picker has a newer one (a stale list never has, so it can't downgrade the room)
@@ -515,6 +578,7 @@ export class RoomService {
   }
 
   setSetting(key: string, value: SettingValue): void {
+    if (this.settingsLocked()) return;
     this.doc?.getMap("session").set(SETTINGS_KEY, { ...this.settings(), [key]: value });
   }
 
@@ -530,7 +594,7 @@ export class RoomService {
       sessionMap.delete(STAGE_KEY);
       sessionMap.delete(SETTINGS_KEY);
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
-      sessionMap.set("phase", "voting");
+      sessionMap.set(ROUND_KEY, newRoundId());
       // In this transaction, or the server sees the new kind with a stale timer deadline
       this.resetTimer();
     });
@@ -551,7 +615,8 @@ export class RoomService {
     const remaining =
       this.timerState() === "paused" ? this.timerRemainingOnPause() : this.timerDuration();
     this.doc.transact(() => {
-      sessionMap.set("timerEndTime", Date.now() + remaining * 1000);
+      // On the server's clock, so a client whose own clock is off shows everyone the same time
+      sessionMap.set("timerEndTime", this.serverNow() + remaining * 1000);
       sessionMap.set("timerState", "running");
       sessionMap.set("timerRemainingOnPause", 0);
     });
@@ -561,7 +626,7 @@ export class RoomService {
     if (!this.doc) return;
     const endTime = this.timerEndTime();
     if (!endTime) return;
-    const remaining = Math.max(0, (endTime - Date.now()) / 1000);
+    const remaining = Math.max(0, (endTime - this.serverNow()) / 1000);
     const sessionMap = this.doc.getMap("session");
     this.doc.transact(() => {
       sessionMap.set("timerState", "paused");

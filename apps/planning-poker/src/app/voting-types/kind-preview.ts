@@ -41,6 +41,11 @@ export class PreviewRoom {
   readonly kind = signal<ResolvedKind | null>(null);
   readonly myPeerId = signal(YOU);
   readonly phase = signal<"voting" | "revealed">("voting");
+  /**
+   * The round closed on its own (`closeWhen`) or its countdown ran out, so its `next` rules
+   * apply; false after Reveal, which shows the stage as it is (as in a room).
+   */
+  readonly closedOnItsOwn = signal(false);
   /** A kind with a `timer`: someone pressed Start (the preview doesn't count down). */
   readonly timerStarted = signal(false);
   readonly ballotLocked = computed(
@@ -92,8 +97,11 @@ export class PreviewRoom {
       this.ownVotes.update((v) => ({ ...v, [BEN]: last }));
   }
 
-  /** Reveals, counting the kind's default for whoever hasn't chosen (as the room does). */
-  reveal(): void {
+  /**
+   * Reveals, counting the kind's default for whoever hasn't chosen (as the room does). `onItsOwn`:
+   * the round closed by itself or its countdown ran out, rather than someone pressing Reveal.
+   */
+  reveal(onItsOwn = false): void {
     const fallback = this.playing().defaultValue;
     if (fallback !== undefined) {
       for (const id of [YOU, BEN]) {
@@ -102,6 +110,7 @@ export class PreviewRoom {
         }
       }
     }
+    this.closedOnItsOwn.set(onItsOwn);
     this.phase.set("revealed");
   }
 
@@ -111,6 +120,7 @@ export class PreviewRoom {
     this.settingsRaw.set(undefined);
     this.ownVotes.set({});
     this.phase.set("voting");
+    this.closedOnItsOwn.set(false);
     this.timerStarted.set(false);
   }
 }
@@ -172,7 +182,7 @@ export class PreviewRoom {
               Start timer ({{ kind.timer?.seconds }} s)
             </wa-button>
           } @else {
-            <wa-button size="s" variant="brand" (click)="room.reveal()">
+            <wa-button size="s" variant="brand" (click)="room.reveal(!!kind.timer)">
               {{ kind.timer ? 'Time’s up' : 'Reveal' }}
             </wa-button>
             @if (benWaiting()) {
@@ -217,10 +227,12 @@ export class KindPreviewComponent {
         ballots[p.peerId] !== undefined ? (labels[ballots[p.peerId] as string] ?? "") : "no answer",
     }));
   });
-  /** The stage the kind's `next` rules lead to after this round, if any. */
+  /** The stage the kind's `next` rules lead to after this round, if any (not after Reveal). */
   readonly next = computed(() => {
     const kind = this.room.kind();
-    return kind?.closeWhen ? nextKind(kind, Object.values(this.room.ballots())) : null;
+    return kind?.closeWhen && this.room.closedOnItsOwn()
+      ? nextKind(kind, Object.values(this.room.ballots()))
+      : null;
   });
 
   constructor() {
@@ -238,7 +250,7 @@ export class KindPreviewComponent {
       const ballots = this.room.ballots();
       const votes = this.room.uniquePlayers().map((p) => ballots[p.peerId]);
       if (kind && closesNow(kind, votes) && this.room.phase() === "voting") {
-        untracked(() => this.room.reveal());
+        untracked(() => this.room.reveal(true));
       }
     });
   }

@@ -4,9 +4,8 @@ import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { FakeProvider, fakeProviderFactory } from "../../testing/fake-provider";
-import { GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../testing/kinds";
+import { CHECK, CHECK_SETTINGS, GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../testing/kinds";
 import { DEFAULT_KIND, POINTS } from "../kinds/core";
-import { optionLabels } from "../shared/kind";
 import type { HistoryEntry } from "../shared/room-protocol";
 import { RoomService, Y_PROVIDER_FACTORY } from "./room.service";
 
@@ -99,7 +98,7 @@ describe("the room's kind", () => {
 
   it("SVC-KIND-04: selectKind stores the kind and starts a fresh round", () => {
     p.remote((d) => {
-      session(d).set("phase", "revealed");
+      session(d).set("result", { round: "", votes: {} });
       session(d).set("settings", { x: 1 });
       session(d).set("stage", SIZE);
       votes(d).set("p2", "5");
@@ -228,100 +227,102 @@ describe("ballots and results", () => {
   });
 });
 
+// The server closes and records every round (party/kinds.spec.ts): a client only asks
 describe("revealVotes", () => {
-  it("SVC-KIND-17b: revealing point voting records a kind entry, invalid votes left out", () => {
-    svc.updateStoryName("S");
-    svc.vote("5");
-    p.remote((d) => {
-      votes(d).set("p9", "8");
-      votes(d).set("p8", "4");
-      d.getMap("names").set("p9", "Cy");
-    });
-    svc.revealVotes();
-    expect(history()).toEqual([
-      {
-        story: "S",
-        timestamp: T0,
-        votes: { me: "5", p9: "8" },
-        players: { me: "Ann", p9: "Cy" },
-        kindId: "points",
-        kindTitle: "Point voting",
-        outcome: "6.5",
-        line: "Avg: 6.5",
-        labels: optionLabels(POINTS, {}),
-      },
-    ]);
-    expect(svc.phase()).toBe("revealed");
-  });
-
-  it("SVC-KIND-17: records the round as its kind sums it up", () => {
-    svc.selectKind(MOOD);
-    svc.updateStoryName("Sprint 12");
-    svc.vote("up");
-    p.remote((d) => {
-      votes(d).set("p9", "up");
-      d.getMap("names").set("p9", "Cy");
-    });
-    svc.revealVotes();
-    expect(history()).toEqual([
-      {
-        story: "Sprint 12",
-        timestamp: T0,
-        votes: { me: "up", p9: "up" },
-        players: { me: "Ann", p9: "Cy" },
-        kindId: "mood",
-        kindTitle: "Mood",
-        outcome: "🟢 Up",
-        line: "🟢 Up (2 of 2)",
-        labels: { up: "🟢 Up", down: "🔴 Down" },
-      },
-    ]);
-    expect(svc.phase()).toBe("revealed");
-  });
-
-  it("SVC-KIND-18: everyone present who hasn't chosen gets the kind's default", () => {
-    svc.selectKind(SIZE);
-    p.addRemote({ name: "Bob", peerId: "p2" });
-    p.addRemote({ name: "Cy", peerId: "p3", observer: true });
-    p.remote((d) => votes(d).set("p2", "l"));
-    svc.revealVotes();
-    expect(svc.votes()).toEqual({ me: "unsure", p2: "l" });
-    expect(history()[0].votes).toEqual({ me: "unsure", p2: "l" });
-    expect(history()[0].line).toBe("Avg: 4");
-  });
-
-  it("SVC-KIND-19: an anonymous round is recorded without names", () => {
-    svc.selectKind(POLL);
-    svc.setSetting("question", "Lunch?");
-    svc.setSetting("choices", ["Pizza", "Sushi"]);
-    svc.setSetting("secret", true);
-    svc.vote("Sushi");
-    svc.revealVotes();
-    expect(history()[0]).toMatchObject({
-      story: "Lunch?",
-      votes: { a1: "Sushi" },
-      players: {},
-      anonymous: true,
-      line: "Sushi (1 of 1)",
-    });
-  });
-
-  it("SVC-KIND-20: a round the server closes is only asked for", () => {
-    svc.selectKind(GATE);
-    svc.vote("yes");
-    svc.revealVotes();
-    expect(requests()).toEqual([{ type: "close", kind: "gate" }]);
+  it.each([
+    ["point voting", POINTS, "5"],
+    ["a kind a person reveals", MOOD, "up"],
+    ["a kind the server also closes on its own", GATE, "yes"],
+  ])("SVC-KIND-20: %s is only asked for, for this kind and round", (_, kind, value) => {
+    svc.selectKind(kind);
+    svc.vote(value);
+    void svc.revealVotes();
+    expect(requests()).toEqual([{ type: "close", kind: kind.id, round: svc.roundId() }]);
     expect(history()).toEqual([]);
     expect(svc.phase()).toBe("voting");
   });
 
-  it("SVC-KIND-21: a kind that isn't recorded leaves no history", () => {
-    const unrecorded = { ...MOOD, record: false as const };
-    svc.selectKind(unrecorded);
-    svc.vote("up");
-    svc.revealVotes();
-    expect(history()).toEqual([]);
+  it("SVC-KIND-21: the result shows the server's frozen ballots, the kind's default included", () => {
+    svc.selectKind(SIZE);
+    p.remote((d) => votes(d).set("p2", "l"));
+    const round = svc.roundId();
+    p.remote((d) => session(d).set("result", { round, votes: { me: "unsure", p2: "l" } }));
     expect(svc.phase()).toBe("revealed");
+    expect(svc.ballots()).toEqual({ me: "unsure", p2: "l" });
+    expect(svc.summary().line).toBe("Avg: 4");
+  });
+});
+
+describe("revealVotes and stages", () => {
+  const close = (votes: Record<string, string> = {}) =>
+    p.remote((d) => session(d).set("result", { round: svc.roundId(), votes }));
+
+  it("SVC-KIND-22: on a stage, Reveal asks to close the stage being played", () => {
+    p.remote((d) => {
+      session(d).set("kind", GATE);
+      session(d).set("stage", SIZE);
+      session(d).set("round", "r2");
+    });
+    void svc.revealVotes();
+    expect(requests()).toEqual([{ type: "close", kind: "size", round: "r2" }]);
+  });
+
+  it("SVC-KIND-23: a round that is already revealed isn't asked for again", async () => {
+    svc.selectKind(MOOD);
+    close({ p2: "up" });
+    await expect(svc.revealVotes()).resolves.toBe(false);
+    expect(requests()).toEqual([]);
+  });
+
+  it.each([
+    ["this client picks another kind", () => svc.selectKind(MOOD)],
+    [
+      "the server moves the room on to a stage",
+      () =>
+        p.remote((d) => {
+          session(d).set("stage", SIZE);
+          session(d).set("round", "stage-round");
+        }),
+    ],
+  ])("SVC-KIND-24: a pending Reveal settles as not revealed when %s", async (_, act) => {
+    svc.selectKind(GATE);
+    const revealed = svc.revealVotes();
+    act();
+    await expect(revealed).resolves.toBe(false);
+    // A result for the old round that arrives late doesn't reveal the new one
+    p.remote((d) => session(d).set("result", { round: "old", votes: {} }));
+    expect(svc.phase()).toBe("voting");
+  });
+
+  it("SVC-KIND-25: a request that can't be sent settles as not revealed", async () => {
+    p.sendMessage.mockImplementation(() => {
+      throw new Error("socket closed");
+    });
+    await expect(svc.revealVotes()).resolves.toBe(false);
+  });
+
+  it("SVC-KIND-26: a countdown kind, once revealed: not locked, yet nobody votes into it", () => {
+    p.remote((d) => {
+      session(d).set("kind", CHECK);
+      session(d).set("settings", CHECK_SETTINGS);
+    });
+    expect(svc.ballotLocked()).toBe(true);
+    close({ p2: "no" });
+    expect(svc.ballotLocked()).toBe(false);
+    svc.vote("yes");
+    expect(votes().size).toBe(0);
+    expect(svc.ballots()).toEqual({ p2: "no" });
+    expect(svc.summary().line).toBe("Not confident (1 of 1)");
+  });
+
+  it("SVC-KIND-27: picking a kind starts a new round: the old result no longer shows", () => {
+    svc.selectKind(MOOD);
+    close({ me: "up" });
+    expect(svc.phase()).toBe("revealed");
+    svc.selectKind(SIZE);
+    expect(svc.phase()).toBe("voting");
+    expect(svc.ballots()).toEqual({});
+    expect(svc.revealedLive()).not.toBe(svc.roundId());
   });
 });
 

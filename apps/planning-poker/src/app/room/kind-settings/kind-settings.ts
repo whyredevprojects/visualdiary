@@ -6,7 +6,7 @@ type ListField = Extract<SettingField, { type: "list" }>;
 
 /**
  * The form of the kind being played: what the room fills in for a round. Like the story name,
- * anyone can edit it, until the round is revealed.
+ * anyone can edit it, until the round is revealed or its kind's countdown starts.
  */
 @Component({
   selector: "app-kind-settings",
@@ -58,9 +58,9 @@ type ListField = Extract<SettingField, { type: "list" }>;
 export class KindSettingsComponent {
   readonly room = inject(RoomService);
 
-  /** The `disabled` attribute: the form is fixed once the round is revealed. */
+  /** The `disabled` attribute: the form is fixed once revealed or while the countdown runs. */
   locked(): "" | null {
-    return this.room.phase() === "revealed" ? "" : null;
+    return this.room.settingsLocked() ? "" : null;
   }
 
   text(key: string): string {

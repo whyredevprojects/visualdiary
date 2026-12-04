@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 import { FakeProvider, fakeProviderFactory } from "../../testing/fake-provider";
 import { CHECK, CHECK_SETTINGS } from "../../testing/kinds";
 import { POINTS } from "../kinds/core";
@@ -105,7 +105,6 @@ describe("connect / disconnect / observer", () => {
     expect(p.doc.getMap("names").size).toBe(0);
     p.synced(true);
     expect(session().toJSON()).toEqual({
-      phase: "voting",
       storyName: "",
       timerDuration: 60,
       timerState: "idle",
@@ -117,7 +116,7 @@ describe("connect / disconnect / observer", () => {
   it("SVC-CONN-06: doesn't overwrite the room's existing values", () => {
     join("ABC123", "Ann", { synced: false });
     p.remote((d) => {
-      session(d).set("phase", "revealed");
+      session(d).set("result", { round: "", votes: {} });
       session(d).set("timerDuration", 90);
     });
     p.synced(true);
@@ -130,7 +129,7 @@ describe("connect / disconnect / observer", () => {
     p.synced(false);
     expect(session().size).toBe(0);
     p.synced(true);
-    expect(session().get("phase")).toBe("voting");
+    expect(session().get("storyName")).toBe("");
     p.remote((d) => d.getMap("names").set("me", "Other"));
     p.synced(true);
     expect(p.doc.getMap("names").get("me")).toBe("Other");
@@ -140,7 +139,7 @@ describe("connect / disconnect / observer", () => {
     join();
     p.remote((d) => {
       const s = session(d);
-      s.set("phase", "revealed");
+      s.set("result", { round: "", votes: { me: "5" } });
       s.set("storyName", "S");
       s.set("timerState", "running");
       s.set("timerEndTime", T0 + 1000);
@@ -296,6 +295,16 @@ describe("timer", () => {
     expect(svc.timerRemainingOnPause()).toBe(5);
   });
 
+  it("SVC-TMR-14: the free timer runs on the server's clock, not this client's", () => {
+    // This client's clock is 2 minutes fast: the server is 120 s behind it
+    p.custom(JSON.stringify({ type: "time", now: T0 - 120_000 }));
+    svc.startTimer();
+    expect(svc.timerEndTime()).toBe(T0 - 120_000 + 60_000);
+    vi.setSystemTime(T0 + 15_000);
+    svc.pauseTimer();
+    expect(svc.timerRemainingOnPause()).toBe(45);
+  });
+
   it("SVC-TMR-12: toggles timer visibility", () => {
     svc.toggleTimerVisible();
     expect(svc.timerVisible()).toBe(true);
@@ -325,89 +334,183 @@ describe("voting and history", () => {
     expect(svc.votes()).toEqual({});
   });
 
-  it("SVC-VOTE-02: reveal records names and votes", () => {
-    p.remote((d) => {
-      session(d).set("storyName", "S");
-      d.getMap("votes").set("p9", "8");
-      d.getMap("names").set("p9", "Cy");
-    });
+  const serverTime = () => p.custom(JSON.stringify({ type: "time", now: T0 }));
+  const sent = () => p.sendMessage.mock.calls.map(([m]) => JSON.parse(m) as unknown);
+  /** The server closes round `round` with these votes (as party/server.ts does). */
+  const close = (round: string, votes: Record<string, string>) =>
+    p.remote((d) => session(d).set("result", { round, votes }));
+
+  it("SVC-VOTE-02: Reveal asks the server to close this round, and settles once it has", async () => {
+    serverTime();
+    svc.newRound();
     svc.vote("5");
-    p.addRemote({ name: "Bob", peerId: "p2" });
-    svc.startTimer();
-    svc.revealVotes();
-    expect(history()[0]).toEqual({
-      story: "S",
-      timestamp: T0,
-      votes: { me: "5", p9: "8" },
-      players: { me: "Ann", p9: "Cy", p2: "Bob" },
-      kindId: "points",
-      kindTitle: "Point voting",
-      outcome: "6.5",
-      line: "Avg: 6.5",
-      labels: optionLabels(POINTS, {}),
-    });
+    const revealed = svc.revealVotes();
+    expect(sent()).toContainEqual({ type: "close", kind: "points", round: "uuid-1" });
+    // Nothing changes here until the server answers
+    expect(svc.phase()).toBe("voting");
+    expect(history()).toEqual([]);
+    close("uuid-1", { me: "5", p2: "8" });
+    await expect(revealed).resolves.toBe(true);
     expect(svc.phase()).toBe("revealed");
-    expect(svc.timerState()).toBe("idle");
+    expect(svc.ballots()).toEqual({ me: "5", p2: "8" });
+    expect(svc.summary().line).toBe("Avg: 6.5");
   });
 
-  it("SVC-VOTE-03: online names override stored names", () => {
-    p.remote((d) => d.getMap("names").set("me", "Old"));
-    svc.vote("5");
-    svc.revealVotes();
-    expect(history()[0].players["me"]).toBe("Ann");
+  it("SVC-VOTE-03: a closed round's result is frozen: later votes change nothing", () => {
+    svc.newRound();
+    close("uuid-1", { me: "1", p2: "2" });
+    // A vote that reached the doc after the close (cast just as it closed)
+    p.remote((d) => d.getMap("votes").set("p3", "21"));
+    expect(svc.votes()).toEqual({ me: "1", p2: "2" });
+    expect(svc.summary().line).toBe("Avg: 1.5");
+    // And this client doesn't vote into a closed round
+    svc.vote("8");
+    svc.clearVote();
+    expect(p.doc.getMap("votes").toJSON()).toEqual({ p3: "21" });
   });
 
-  it("SVC-VOTE-04: reset round keeps the story", () => {
+  it("SVC-VOTE-03b: Reveal needs the server; a round that moves on settles it as not revealed", async () => {
+    // Not ready: the server hasn't sent its clock
+    await expect(svc.revealVotes()).resolves.toBe(false);
+    expect(sent()).toEqual([{ type: "hello", clientId: p.doc.clientID }]);
+    serverTime();
+    const revealed = svc.revealVotes();
+    // Someone pressed Reset first: the server refuses the request, and the round moved on
+    p.remote((d) => session(d).set("round", "other"));
+    await expect(revealed).resolves.toBe(false);
+    const dropped = svc.revealVotes();
+    svc.disconnect();
+    await expect(dropped).resolves.toBe(false);
+  });
+
+  it("SVC-VOTE-03c: no answer at all settles it as not revealed after 10 s", async () => {
+    serverTime();
+    const revealed = svc.revealVotes();
+    vi.advanceTimersByTime(10_000);
+    await expect(revealed).resolves.toBe(false);
+  });
+
+  it("SVC-VOTE-03d: a round whose form isn't filled in can't be revealed", async () => {
+    serverTime();
+    p.remote((d) => session(d).set("kind", CHECK));
+    expect(svc.missingSettings().length).toBeGreaterThan(0);
+    await expect(svc.revealVotes()).resolves.toBe(false);
+    expect(sent()).not.toContainEqual(expect.objectContaining({ type: "close" }));
+  });
+
+  it("SVC-VOTE-03e: only a reveal seen live counts as one (not a round already revealed on join)", () => {
+    expect(svc.revealedLive()).toBeNull();
+    svc.newRound();
+    close("uuid-1", { me: "5" });
+    expect(svc.revealedLive()).toBe("uuid-1");
+  });
+
+  it("SVC-VOTE-04: reset round keeps the story and starts a new round", () => {
     p.remote((d) => {
-      session(d).set("phase", "revealed");
       session(d).set("storyName", "S");
       d.getMap("votes").set("p2", "3");
     });
+    close("", { p2: "3" });
+    expect(svc.phase()).toBe("revealed");
     svc.startTimer();
     svc.resetRound();
     expect(svc.votes()).toEqual({});
     expect(svc.phase()).toBe("voting");
+    expect(session().get("round")).toBe("uuid-1");
     expect(svc.storyName()).toBe("S");
     expect(svc.timerState()).toBe("idle");
   });
 
-  it("SVC-VOTE-05: new round clears the story", () => {
-    p.remote((d) => {
-      session(d).set("phase", "revealed");
-      session(d).set("storyName", "S");
-    });
+  it("SVC-VOTE-04b: a Reset racing the server's close ends in the new round, voting", () => {
+    p.remote((d) => d.getMap("votes").set("p2", "3"));
     svc.vote("5");
+    // Both start from this state: the server closes round "", and another client resets
+    const base = Y.encodeStateAsUpdate(p.doc);
+    const fork = (fn: (d: Y.Doc) => void): Uint8Array => {
+      const d = new Y.Doc();
+      Y.applyUpdate(d, base);
+      const before = Y.encodeStateVector(d);
+      d.transact(() => fn(d));
+      return Y.encodeStateAsUpdate(d, before);
+    };
+    const closed = fork((d) =>
+      session(d).set("result", { round: "", votes: { me: "5", p2: "3" } }),
+    );
+    const reset = fork((d) => {
+      const votes = d.getMap("votes");
+      for (const k of Array.from(votes.keys())) votes.delete(k);
+      session(d).set("round", "next");
+    });
+    Y.applyUpdate(p.doc, reset, "remote");
+    Y.applyUpdate(p.doc, closed, "remote");
+    expect(svc.phase()).toBe("voting");
+    expect(svc.votes()).toEqual({});
+  });
+
+  it("SVC-VOTE-05: new round clears the story", () => {
+    p.remote((d) => session(d).set("storyName", "S"));
+    close("", {});
     svc.newRound();
     expect(svc.votes()).toEqual({});
     expect(svc.phase()).toBe("voting");
     expect(svc.storyName()).toBe("");
   });
 
-  it("SVC-VOTE-06: edits a history story by timestamp", () => {
-    const [a, b, c] = [entry("A", 1), entry("B", 2), entry("C", 3)];
+  it("SVC-VOTE-06: renames a history entry by its key, without touching the array", () => {
+    const [a, b, c] = [entry("A", 1), { ...entry("B", 2), id: "e2" }, entry("C", 3)];
     seedHistory([a, b, c]);
-    svc.updateHistoryStory(2, "New");
-    expect(history()).toEqual([a, { ...b, story: "New" }, c]);
+    svc.updateHistoryStory("e2", "New");
+    svc.updateHistoryStory("t3", "Renamed C");
+    expect(history()).toEqual([a, b, c]);
+    expect(svc.resolvedHistory().map((e) => [e.key, e.story])).toEqual([
+      ["t1", "A"],
+      ["e2", "New"],
+      ["t3", "Renamed C"],
+    ]);
+    // A key no entry has is ignored
+    svc.updateHistoryStory("nope", "X");
+    expect(p.doc.getMap("historyStories").has("nope")).toBe(false);
   });
 
-  it("SVC-VOTE-07: deletes a history entry by timestamp", () => {
-    const [a, b, c] = [entry("A", 1), entry("B", 2), entry("C", 3)];
+  it("SVC-VOTE-07: deletes a history entry by its key, with its rename", () => {
+    const [a, b, c] = [entry("A", 1), { ...entry("B", 2), id: "e2" }, entry("C", 3)];
     seedHistory([a, b, c]);
-    svc.deleteHistoryEntry(2);
+    svc.updateHistoryStory("e2", "New");
+    svc.deleteHistoryEntry("e2");
     expect(history()).toEqual([a, c]);
-    svc.deleteHistoryEntry(999);
+    expect(p.doc.getMap("historyStories").size).toBe(0);
+    svc.deleteHistoryEntry("nope");
     expect(history()).toEqual([a, c]);
   });
 
-  // PIN: edit and delete are keyed by timestamp, so of two entries with the same timestamp
-  // only the first can be targeted
-  it("SVC-VOTE-08: entries with the same timestamp collide", () => {
+  it("SVC-VOTE-08: entries with the same timestamp get their own keys", () => {
     const [a, b] = [entry("A", T0), entry("B", T0)];
     seedHistory([a, b]);
-    svc.updateHistoryStory(T0, "X");
-    expect(history()).toEqual([{ ...a, story: "X" }, b]);
-    svc.deleteHistoryEntry(T0);
-    expect(history()).toEqual([b]);
+    expect(svc.resolvedHistory().map((e) => e.key)).toEqual([`t${T0}`, `t${T0}#2`]);
+    svc.deleteHistoryEntry(`t${T0}#2`);
+    expect(history()).toEqual([a]);
+  });
+
+  it("SVC-VOTE-08b: two people renaming one entry at once leave one entry", () => {
+    const [a, b] = [
+      { ...entry("A", T0), id: "e1" },
+      { ...entry("B", T0), id: "e2" },
+    ];
+    seedHistory([a, b]);
+    // Bob's rename, made on a copy of the doc before Ann's lands, then merged
+    const bob = new Y.Doc();
+    Y.applyUpdate(bob, Y.encodeStateAsUpdate(p.doc));
+    const before = Y.encodeStateVector(p.doc);
+    svc.updateHistoryStory("e1", "Renamed by Ann");
+    bob.getMap<string>("historyStories").set("e1", "Renamed by Bob");
+    Y.applyUpdate(p.doc, Y.encodeStateAsUpdate(bob, before), "remote");
+    expect(history()).toEqual([a, b]);
+    const rows = svc.resolvedHistory();
+    expect(rows.map((e) => e.key)).toEqual(["e1", "e2"]);
+    expect(["Renamed by Ann", "Renamed by Bob"]).toContain(rows[0]?.story);
+    // Deleting the second entry deletes that one
+    svc.deleteHistoryEntry("e2");
+    expect(history()).toEqual([a]);
   });
 
   it("SVC-VOTE-09: write methods are safe while not connected", () => {
@@ -420,8 +523,8 @@ describe("voting and history", () => {
       svc.newRound();
       svc.updateStoryName("x");
       svc.startKindTimer();
-      svc.updateHistoryStory(1, "x");
-      svc.deleteHistoryEntry(1);
+      svc.updateHistoryStory("t1", "x");
+      svc.deleteHistoryEntry("t1");
       svc.startTimer();
       svc.pauseTimer();
       svc.resetTimer();
@@ -506,10 +609,28 @@ describe("a kind with a timer", () => {
     expect(updates).toBe(1);
   });
 
+  it("SVC-KT-03b: the form is locked while the countdown runs, and once revealed", () => {
+    svc.setSetting("item", "Changed");
+    expect(svc.settings()["item"]).toBe("Changed");
+    svc.startKindTimer();
+    expect(svc.settingsLocked()).toBe(true);
+    svc.setSetting("item", "");
+    expect(svc.settings()["item"]).toBe("Changed");
+    expect(svc.missingSettings()).toEqual([]);
+    p.remote((d) => session(d).set("result", { round: "", votes: {} }));
+    p.remote((d) => {
+      session(d).set("timerState", "idle");
+      session(d).set("timerEndTime", null);
+    });
+    expect(svc.settingsLocked()).toBe(true);
+    svc.resetRound();
+    expect(svc.settingsLocked()).toBe(false);
+  });
+
   it("SVC-KT-05: Reveal asks the server to close the round", () => {
     svc.startKindTimer();
-    svc.revealVotes();
-    expect(p.sendMessage.mock.calls.at(-1)).toEqual(['{"type":"close","kind":"check"}']);
+    void svc.revealVotes();
+    expect(p.sendMessage.mock.calls.at(-1)).toEqual(['{"type":"close","kind":"check","round":""}']);
   });
 
   it("SVC-KT-06: a kind without a timer is never locked, and has no countdown to start", () => {
@@ -583,6 +704,25 @@ describe("server messages", () => {
 
 describe("derived signals", () => {
   beforeEach(() => join());
+
+  it("SVC-DER-05: joining a room whose round is already revealed isn't a live reveal", () => {
+    svc.disconnect();
+    join("ABC123", "Ann", { synced: false });
+    p.remote((d) => session(d).set("result", { round: "", votes: { p2: "5" } }));
+    p.synced(true);
+    expect(svc.phase()).toBe("revealed");
+    expect(svc.revealedLive()).toBeNull();
+  });
+
+  it("SVC-DER-06: two people with the same name are two players; my two tabs are one", () => {
+    p.addRemote({ name: "Ann", peerId: "p2" });
+    p.addRemote({ name: "Ann", peerId: "me", observer: true });
+    expect(svc.uniquePlayers()).toEqual([
+      { name: "Ann", peerId: "me", observer: true },
+      { name: "Ann", peerId: "p2", observer: false },
+    ]);
+    expect(svc.onlineCount()).toBe(2);
+  });
 
   it("SVC-DER-04: players follow the roomPlayers rules", () => {
     p.remote((d) => {

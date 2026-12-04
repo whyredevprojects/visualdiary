@@ -9,10 +9,11 @@ import {
   type Settings,
   summarize,
 } from "./kind";
-import { type HistoryEntry, isFiniteNumber } from "./room-protocol";
+import { type HistoryEntry, isFiniteNumber, isRecord } from "./room-protocol";
 
 // Yjs `session` keys. Clients write them, except that the server writes `stage` (and the
-// settings it carries over) when it closes a round of a kind with `next` rules.
+// settings it carries over, and a new `round`) when it closes a round of a kind with `next`
+// rules, and `result` whenever it closes a round.
 /** The kind the room picked, resolved. Missing = the room plays the default kind. */
 export const KIND_KEY = "kind";
 /** The kind being played instead, once a `next` rule moved the room on. Cleared by New Round. */
@@ -25,6 +26,49 @@ export const SETTINGS_KEY = "settings";
  */
 export const KIND_REV_KEY = "kindRev";
 // Rooms written by older clients may also hold `labs` (a toggle that's gone); nothing reads it.
+
+// A round and its result (`session` keys). Every round has an id: a client writes a fresh one
+// whenever it starts a round (Reset, New Round, picking a kind), and the server does when a `next`
+// rule moves the room on. Only the server closes a round: it writes the round's frozen result,
+// tagged with that id. The round is revealed while the result's id is the round's id, so a Reset
+// racing a close always ends in one state (the new round, voting) and a close request for a round
+// that has moved on is refused. Rooms written by older clients may also hold `phase`; nothing
+// reads it.
+/** The current round's id (text; a room that never wrote one is round ""). */
+export const ROUND_KEY = "round";
+/** The last closed round's result (`RoundResult`), written by the server only. */
+export const RESULT_KEY = "result";
+
+/** A closed round as the server froze it: the ballots that counted (peerId → vote). */
+export interface RoundResult {
+  round: string;
+  votes: Record<string, string>;
+}
+
+/** The round id stored in a room ("" when none was written yet). */
+export function roundId(raw: unknown): string {
+  return typeof raw === "string" ? raw : "";
+}
+
+/** A fresh round id. */
+export function newRoundId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * The result of the current round, when it is closed (the stored result belongs to it); null
+ * while it is being voted on. Arguments are the stored `round` and `result`, as they are.
+ */
+export function revealedResult(roundRaw: unknown, resultRaw: unknown): RoundResult | null {
+  if (!isRecord(resultRaw) || resultRaw["round"] !== roundId(roundRaw)) return null;
+  const raw = resultRaw["votes"];
+  const votes: Record<string, string> = {};
+  if (isRecord(raw)) {
+    for (const [peerId, vote] of Object.entries(raw))
+      if (typeof vote === "string") votes[peerId] = vote;
+  }
+  return { round: roundId(roundRaw), votes };
+}
 
 // The room's countdown (`session` keys). The room's free timer and a kind's `timer` share
 // them: `timerState` is `idle` | `running` | `paused`, `timerEndTime` is when a running one ends

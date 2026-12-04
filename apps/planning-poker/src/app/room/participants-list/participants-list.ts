@@ -66,8 +66,10 @@ import { RoomService } from "../../services/room.service";
       margin: 0 0 var(--wa-space-s);
     }
 
+    /* The status wraps under the name when both don't fit (a long answer, a narrow card) */
     .participant {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: var(--wa-space-s);
       padding: var(--wa-space-s) var(--wa-space-m);
@@ -98,7 +100,9 @@ import { RoomService } from "../../services/room.service";
     }
 
     .name {
-      flex: 1;
+      /* Its own width: a status that doesn't fit beside it goes to the next line */
+      flex: 1 1 auto;
+      min-width: 3rem;
       font-weight: 500;
       color: var(--wa-color-neutral-on-default);
       overflow: hidden;
@@ -108,7 +112,8 @@ import { RoomService } from "../../services/room.service";
 
     /* A long answer wraps inside its tag and leaves the name its room */
     .status-badge {
-      max-width: 65%;
+      max-width: 100%;
+      margin-inline-start: auto;
     }
 
     .vote {

@@ -13,7 +13,7 @@ import { optionText, promptOf } from "../../shared/kind";
   selector: "app-ballot",
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
-    @if (room.missingSettings().length > 0) {
+    @if (room.missingSettings().length > 0 && room.phase() === 'voting') {
       <p class="hint" data-testid="ballot-waiting">
         Voting starts once this is filled in: {{ room.missingSettings().join(', ') }}
       </p>
@@ -61,6 +61,17 @@ import { optionText, promptOf } from "../../shared/kind";
     .prompt {
       margin: 0 0 var(--wa-space-s);
       font-weight: 600;
+    }
+
+    /* A long word (a pasted URL) wraps instead of widening the page */
+    .prompt,
+    wa-radio-group,
+    wa-radio,
+    wa-radio-group::part(label),
+    wa-radio::part(label) {
+      overflow-wrap: anywhere;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .hint {

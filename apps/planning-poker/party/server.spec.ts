@@ -71,7 +71,7 @@ describe("onCustomMessage", () => {
       throw err;
     });
     await expect(
-      h.request(h.addConnection(), { type: "close", kind: "quick" }),
+      h.request(h.addConnection(), { type: "close", kind: "quick", round: "" }),
     ).resolves.toBeUndefined();
     expect(console.error).toHaveBeenCalledWith("custom message failed", err);
   });
@@ -96,12 +96,15 @@ describe("evaluate / queueEvaluate", () => {
     const closeRound = vi.spyOn(internals(h.server), "closeRound").mockImplementationOnce(() => {
       throw err;
     });
-    await h.clientWrite(() => h.session.set("storyName", "x"));
+    // Only a ballot change asks whether the round closes on its own
+    await h.clientWrite(() => h.doc.getMap("votes").set("p1", "x"));
     expect(console.error).toHaveBeenCalledWith("evaluate failed", err);
     expect(internals(h.server).evaluateQueued).toBe(false);
     closeRound.mockClear();
     await h.clientWrite(() => h.session.set("storyName", "y"));
-    expect(closeRound).toHaveBeenCalled();
+    expect(closeRound).not.toHaveBeenCalled();
+    await h.clientWrite(() => h.doc.getMap("votes").set("p1", "y"));
+    expect(closeRound).toHaveBeenCalledWith("auto");
   });
 
   it("SRV-ALARM-04: alarm errors are caught and logged", async () => {
@@ -361,9 +364,9 @@ describe("click path over the wire", () => {
       h.session.set("kind", QUICK);
       h.doc.getMap("votes").set("p1", "a");
     });
-    expect(h.session.get("phase")).toBeUndefined();
-    await send({ type: "close", kind: "quick" });
-    expect(h.session.get("phase")).toBe("revealed");
+    expect(h.session.get("result")).toBeUndefined();
+    await send({ type: "close", kind: "quick", round: "" });
+    expect(h.session.get("result")).toEqual({ round: "", votes: { p1: "a" } });
     expect(h.history()).toMatchObject([{ kindId: "quick", votes: { p1: "a" } }]);
   });
 });

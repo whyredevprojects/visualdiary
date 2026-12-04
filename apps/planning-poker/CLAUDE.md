@@ -166,7 +166,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `src/app/teams/team-kinds.ts`          | Team page's Voting types: on/off switches, View dialog with preview                               |
 | `src/app/room/quick-kinds.ts`          | Quick rooms: a signed-in person's saved types (dynamically imported by `room.ts`)                 |
 | `party/api/kinds.ts`, `kind-store.ts`  | `/api/kinds` routes and a team's voting types; their D1 statements                                |
-| `e2e/`                                 | Playwright smoke test (`playwright.config.ts` starts `e2e:server`)                                |
+| `e2e/`                                 | Playwright smoke test and multi-person rounds (`playwright.config.ts` starts `e2e:server`)        |
 | `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars                     |
 | `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                                  |
 | `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                                 |
@@ -241,7 +241,10 @@ only. Types are in `src/app/shared/team-api.ts`. "Manager" below means owner or 
 
 All room state lives in `RoomService` via Yjs maps:
 
-- `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`, timer keys
+- `session` map: `round` (the round's id, a fresh one written by every Reset, New Round, kind
+  pick and server-side `next` move; missing = round `""`), `result` (`{ round, votes }`, the
+  frozen ballots of the last round the server closed; the round is revealed while
+  `result.round === round`, see `revealedResult`), `storyName`, `hostId`, timer keys
   (`timerState`, `timerEndTime`, `timerRemainingOnPause`, `timerDuration`, `timerVisible`; a
   kind's `timer` reuses the first three, see below) and the kind keys of
   `shared/kind-room.ts`: `kind`
@@ -249,25 +252,62 @@ All room state lives in `RoomService` via Yjs maps:
   point voting; picking point voting stores it like any kind), `stage` (the `next` stage being played,
   server-written), `settings` (the round's settings),
   `kindRev` (the picked saved type's `rev`; New Round takes a newer version, never an older one)
-  Rooms written by older clients may also hold `labs`, `mode`, `check` and `itemUrl` (removed
-  features); nothing reads them
-- `votes` map: `peerId → vote value`
+  Rooms written by older clients may also hold `phase`, `labs`, `mode`, `check` and `itemUrl`
+  (removed features); nothing reads them
+- `names` map: `peerId → display name` (so departed voters stay labeled)
+- `votes` map: `peerId → vote value` (the round being voted on; once it is closed, clients show
+  `result.votes` instead, so a vote that lands after the close changes nothing)
 - `history` array: past rounds, each written by `roundEntry` with `kindId`, `kindTitle`,
-  `outcome`, `line` and `labels` (entries from before every round recorded these aren't migrated)
+  `outcome`, `line` and `labels` (entries from before every round recorded these aren't migrated),
+  plus an `id` the server gives it. Entries are never rewritten: a rename goes into the
+  `historyStories` map (`key → story`, last writer wins) and a delete removes the entry by key, so
+  two people editing one entry can't duplicate it. An entry's key (`historyKeys` in
+  `services/room-logic.ts`) is its `id`, or for older entries `t<timestamp>` (`#2`… for repeats)
 
-Yjs awareness tracks connected players with name + peerId.
+Yjs awareness tracks connected players with name + peerId. Players are one per peerId
+(`roomPlayers`): two people who chose the same name are two rows, while one browser's tabs share
+`pp-peer-id` and count once (observing if any tab observes), as the server counts them.
 
-## Rounds the server closes, and a kind's timer
+- The room's free timer (`startTimer` / `pauseTimer`, `TimerComponent`) writes and reads
+  `timerEndTime` on the server's clock (`serverNow()`), like a kind's countdown.
+- A kind's settings are locked (`settingsLocked`) once the round is revealed and while its
+  countdown runs; Reveal is disabled (and the server ignores a close request) while required
+  settings are missing.
+- Confetti fires only for a reveal this client saw happen (`revealedLive`), not for a room that
+  was already revealed when it loaded.
 
-A kind with `closeWhen` (`"all-answered"` or `{ "all": "<value>" }`) is closed by the Durable
-Object (`closeRound` in `party/server.ts`): when everyone connected has answered as it says
-(`closesNow` in `shared/kind.ts`), when a client asks (`close` message, Reveal), or, for a kind
-with a `timer`, when its countdown runs out. A client starts the countdown (`startKindTimer`):
-it writes `timerState: "running"` and `timerEndTime` on the server's clock as the client
-estimates it (from the server's `time` messages); until then the ballot is locked
-(`ballotLocked`). The server arms its DO alarm for that deadline and, when it fires, closes the
-round with the kind's `defaultValue` for whoever hasn't answered; if nobody is connected it
-records nothing and clears the countdown. Reset, New Round and picking another kind clear it.
+## The server closes every round, and a kind's timer
+
+There is one way a round ends: the Durable Object closes it (`closeRound` in `party/server.ts`),
+for every kind, point voting included. It records the round in `history`, writes the frozen
+`result` for the round's id and so reveals it, or, for a kind with `next` rules, moves the room
+on to the next stage (a new round id). It closes a round once, whichever way it is asked:
+
+- Reveal: a `close` message carrying the kind and round id the client sees. The server ignores
+  it for any other kind or round (a stale Reveal from a client that was offline, one racing a
+  Reset), or a round already closed (two people pressing Reveal). Reveal shows the stage being
+  played as it is: it never follows `next`. It needs the server, so the button is disabled until
+  `canAskServer`; `revealVotes()` resolves once the round is revealed, and the revealer's
+  clipboard gets the frozen average then.
+- A kind with `closeWhen` (`"all-answered"` or `{ "all": "<value>" }`) closes on its own once the
+  round's voters have answered as it says (`closesNow` in `shared/kind.ts`), and its `next`
+  rules then pick the next stage from the same voters' ballots. The voters: everyone connected
+  (non-observers), everyone with a ballot in the round (one who left still counts with it), and
+  anyone who dropped out without answering less than `PRESENCE_GRACE_MS` (30 s) ago. This is
+  checked only when a ballot changes or someone switches to observing, never because someone
+  left, reloaded or joined, so a reload or a brief drop of someone who disagreed or hadn't
+  answered can't close the round.
+- A kind with a `timer` closes when its countdown runs out (its `next` rules apply too).
+
+Whoever of the voters hasn't answered counts as the kind's `defaultValue`, in the result and the
+history (the `votes` map isn't rewritten). A Reset (or New Round) that crosses a close writes a
+new round id, so the room ends in the new round, voting, whichever reaches the server first.
+
+A client starts a kind's countdown (`startKindTimer`): it writes `timerState: "running"` and
+`timerEndTime` on the server's clock as the client estimates it (from the server's `time`
+messages); until then the ballot is locked (`ballotLocked`). The server arms its DO alarm for
+that deadline and, when it fires, closes the round; if nobody is connected it records nothing
+and clears the countdown. Reset, New Round and picking another kind clear it.
 The countdown isn't tamper-proof (clients are trusted to start it), and answers are hidden only
 in the UI (`votes` syncs to every client); that's fine.
 

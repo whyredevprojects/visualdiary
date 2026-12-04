@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ApiErrorBody, MeDto } from "../../src/app/shared/team-api";
 import type { AppEnv } from "./env";
+import { kindRoutes } from "./kinds";
 import { inviteRoutes, teamRoutes } from "./teams";
 
 /*
@@ -32,7 +33,8 @@ export const app = new Hono<AppEnv>()
     return c.json<MeDto>({ user: { id, email, name } });
   })
   .route("/teams", teamRoutes)
-  .route("/invites", inviteRoutes);
+  .route("/invites", inviteRoutes)
+  .route("/kinds", kindRoutes);
 
 app.notFound((c) =>
   c.json<ApiErrorBody>({ error: { code: "not_found", message: "No such endpoint" } }, 404),

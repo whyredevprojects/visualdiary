@@ -32,6 +32,8 @@ import {
   type StartSessionResponse,
   sessionChannelName,
   type TeamDetailDto,
+  type TeamKindsDto,
+  type TeamKindViewDto,
   type TeamRole,
   type TeamRoomDetailDto,
   type TeamRoomDto,
@@ -40,6 +42,7 @@ import {
   type TeamSummaryDto,
 } from "../../src/app/shared/team-api";
 import type { AppEnv } from "./env";
+import { listTeamKinds, setTeamKind, teamKindSummaries, viewTeamKind } from "./kinds";
 import { disconnectLobbies, disconnectRooms, lobbyPresentCounts, refreshLobby } from "./rooms";
 import * as store from "./store";
 import { userNames } from "./users";
@@ -205,12 +208,13 @@ function roomDto(
 
 async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<TeamDetailDto> {
   const { DB, ACCOUNTS } = c.env;
-  const [memberRows, roomRows, live, closed, invite] = await Promise.all([
+  const [memberRows, roomRows, live, closed, invite, kinds] = await Promise.all([
     store.members(DB, team.id),
     store.roomsOf(DB, team.id),
     store.liveSessions(DB, team.id),
     store.closedSessions(DB, team.id, LIMITS.closedSessionsListed),
     store.inviteOf(DB, team.id),
+    teamKindSummaries(c, team.id, canManage(role)),
   ]);
   const active = roomRows.filter((r) => r.archived_at === null);
   const ids = [...memberRows.map((m) => m.user_id), ...[...live, ...closed].flatMap(sessionPeople)];
@@ -245,6 +249,7 @@ async function teamDetail(c: Ctx, team: store.TeamRow, role: TeamRole): Promise<
     openSessions: rooms.flatMap((r) => (r.liveSession ? [r.liveSession] : [])),
     closedSessions: closed.map((s) => sessionDto(s, names)),
     invite: invite ? inviteDto(invite.token, invite.created_at) : null,
+    kinds,
   };
 }
 
@@ -462,6 +467,26 @@ export const teamRoutes = new Hono<AppEnv>()
   })
   .post("/:teamId/members/:userId/make-admin", (c) => setAdmin(c, true))
   .post("/:teamId/members/:userId/remove-admin", (c) => setAdmin(c, false))
+  // Voting types: every member sees what is on; owners and admins turn them on (PUT) and off
+  // (DELETE); a saved type is first added by its creator (section 5 of custom-kinds-ux.md).
+  .get("/:teamId/kinds", async (c) => {
+    const { team } = await teamAccess(c);
+    return c.json<TeamKindsDto>(await listTeamKinds(c, team.id));
+  })
+  .get("/:teamId/kinds/:kindId", async (c) => {
+    const { team, role } = await teamAccess(c);
+    return c.json<TeamKindViewDto>(await viewTeamKind(c, team.id, canManage(role)));
+  })
+  .put("/:teamId/kinds/:kindId", async (c) => {
+    const { team, role } = await teamAccess(c);
+    await setTeamKind(c, team, canManage(role), true);
+    return c.body(null, 204);
+  })
+  .delete("/:teamId/kinds/:kindId", async (c) => {
+    const { team, role } = await teamAccess(c);
+    await setTeamKind(c, team, canManage(role), false);
+    return c.body(null, 204);
+  })
   // Rooms: any member creates and renames; the owner and admins archive, unarchive and delete.
   .post("/:teamId/rooms", async (c) => {
     const { team } = await teamAccess(c);

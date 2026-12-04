@@ -27,6 +27,7 @@ import { NameDialogComponent } from "./name-dialog";
 import { archiveConfirm, deleteConfirm, nameError } from "./room-actions";
 import { copyText, REFRESH_MS, roomStatus, roomUrl } from "./room-format";
 import { type RoomAction, RoomMenuComponent } from "./room-menu";
+import { TeamKindsComponent } from "./team-kinds";
 
 export type { PendingConfirm } from "./confirm-dialog";
 
@@ -65,6 +66,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
     ConfirmDialogComponent,
     NameDialogComponent,
     RoomMenuComponent,
+    TeamKindsComponent,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -313,6 +315,13 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
               <p class="meta">To leave the team, make someone else the owner first.</p>
             }
           </wa-details>
+
+          <app-team-kinds
+            [teamId]="teamId"
+            [kinds]="t.kinds"
+            [canManage]="canManage()"
+            (changed)="load(true)"
+          />
 
           @if (archivedRooms().length > 0) {
             <wa-details>

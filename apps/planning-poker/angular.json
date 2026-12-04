@@ -50,6 +50,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "SKILL.md",
+                "input": "kind-skill",
+                "output": "kind-skill"
               }
             ],
             "styles": [

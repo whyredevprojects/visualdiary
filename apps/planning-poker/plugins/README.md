@@ -5,6 +5,17 @@ Each folder here adds one voting type to Planning Poker. A voting type is a sing
 result is summed up. There is no code in a voting type: the app reads the file and draws the
 ballot, the results and the history itself.
 
+## Try it in your own team first
+
+You don't need a pull request to use a voting type in your own teams. In Planning Poker, open
+the account menu, then **My voting types**, then **New voting type**. Paste the JSON: the editor
+runs the same check as below and shows a preview. Save it and turn it on for the teams where
+you're the owner or an admin; their rooms offer it straight away, and your later edits reach
+them from the next round. Open a pull request here when the voting type should be available to
+every team (**Copy JSON** in My voting types gives the file).
+
+## What goes in a `kind.json`
+
 **Everything a `kind.json` may contain is described in
 [`../kind-skill/SKILL.md`](../kind-skill/SKILL.md)**: every field, the limits, worked examples,
 and what a voting type can't do. It is written so you can hand it to an AI assistant as it is
@@ -20,7 +31,8 @@ Anything else waits for the repository owner's review.
    one file, `kind.json`. No other files, no subfolders, no symlinks.
 3. The folder's name is the voting type's `id`: 2 to 32 characters, lowercase letters, digits
    and dashes, starting with a letter (`triage`, `smaller-than-5`). `points` and `confidence` are
-   the built-in voting types; their ids are taken.
+   the built-in voting types; their ids are taken. Names starting with `custom-` are taken too:
+   the app gives that prefix to voting types people save in My voting types.
 4. `kind.json` must pass the check below.
 
 Two things to keep stable once a voting type is in use, because rooms and their history refer to
@@ -55,7 +67,7 @@ This needs `pnpm install` at the repository root once.
 pnpm --filter planning-poker dev      # then open http://localhost:4200
 ```
 
-Open a room, press **Labs** above the story name, and pick your voting type. To see how it
+Open a quick room, press **Labs** above the story name, and pick your voting type. To see how it
 behaves with several people, open the same room in a second browser window.
 
 The tests that play a round of every voting type in this folder:
@@ -67,10 +79,12 @@ pnpm --filter planning-poker run e2e   # in a real browser (needs Playwright's C
 
 ## Where a voting type shows up
 
-Voting types from this folder are **Labs** voting types. A room sees them only after someone in
-it presses **Labs**, and each one carries a "Labs" tag. The owner can promote one to always be
-on offer, or switch one off, in the app's own code (`src/app/shared/kind-room.ts`); neither can
-be done from this folder.
+In a quick room, voting types from this folder are **Labs** voting types: the room sees them only
+after someone in it presses **Labs**, and each one carries a "Labs" tag. In a team room they are
+built-in voting types, on by default; the team's owner and admins can turn each one off for
+their team. The owner can promote one to always be on offer in quick rooms, or switch one off
+everywhere, in the app's own code (`src/app/shared/kind-room.ts`); neither can be done from this
+folder.
 
 ## When an idea doesn't fit
 

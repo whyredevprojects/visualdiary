@@ -261,7 +261,12 @@ Things only the test pull requests can confirm:
 5. **What a plugin can do.** These rules only control where changes land. How much damage a
    hostile `kind.json` can do depends on how Planning Poker loads it. Keep
    `check-plugins.ts` strict (schema, sizes, no URLs or code it would execute). That script is
-   owned by `@yringler`.
+   owned by `@yringler`. Voting types people save in the app (My voting types, see
+   `docs/planning-poker/custom-kinds-ux.md`) never pass through this repository, but they pass
+   the same check: `checkManifest` and `checkKindSet` from `kind.ts`, run by the Worker on every
+   save and every read. So the strictness of `kind.ts` guards both lanes, and a change to it
+   needs the owner's review whichever lane prompted it. `check-plugins.ts` also refuses folder
+   names starting with `custom-`, the prefix of saved types' ids, so the two lanes can't collide.
 6. **Other Write-role powers** that don't touch code or secrets: creating tags and releases (no
    workflow deploys on them), deleting unprotected branches (C3), dismissing reviews, re-running or
    cancelling CI, creating an empty environment by naming it in a branch workflow (it gets no

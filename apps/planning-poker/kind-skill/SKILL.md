@@ -18,21 +18,36 @@ don't need the repository to write a kind.
    a field. If the idea needs something listed under [What a kind can't do](#what-a-kind-cant-do),
    say so plainly: give the closest kind that does work, say what it leaves out, and name the
    missing part as a **core change request** for the app's owner.
-3. Answer with:
-   - the path: `apps/planning-poker/plugins/<id>/kind.json`;
-   - the complete file in one `json` block;
-   - how to check and try it (next section), in two or three lines.
+3. Answer with the complete JSON in one `json` block first, then how to use it, in this order:
+   - **In your own teams, now.** In Planning Poker open the account menu, then My voting types,
+     then New voting type. Paste the JSON, check the preview, Save, and choose the teams to turn
+     it on in. You need to be the owner or an admin of a team. You can change it any time.
+   - **For every team.** Open a pull request that adds it as
+     `apps/planning-poker/plugins/<id>/kind.json`.
 
-   An idea with stages needs one file per stage that doesn't exist yet. Every other idea is
-   exactly one file.
+   Lead with the first route. Give the second in full (the path, and how to check and try it:
+   [In the repository](#in-the-repository)) only when the person asks for the type to be in the
+   repository or available to everyone.
 
-### Check, try, merge
+   An idea with stages needs one JSON per stage that doesn't exist yet. In the app, save the
+   later stages first and turn on only the first one. Every other idea is exactly one JSON.
+
+### In the app
+
+My voting types checks the JSON as you type, with the same check the repository runs, and shows
+the same problems. Its preview plays a round with three voters, so there is nothing to run
+locally. Save, then turn it on in your teams; editing it later changes it there from the next
+round.
+
+### In the repository
+
+Check, try, merge:
 
 - **Check**, from the repository root (Node 22.18 or newer, nothing to install):
   `node apps/planning-poker/scripts/check-plugins.ts`. It prints `Plugin kinds: N OK (…)` or one
   line per problem. The same check runs on every pull request.
 - **Try**: `pnpm install` once, then `pnpm --filter planning-poker dev`. Open
-  http://localhost:4200, open a room, press **Labs** and pick the voting type. New voting types
+  http://localhost:4200, open a quick room, press **Labs** and pick the voting type. New voting types
   only show in rooms that turned Labs on.
 - **Merge**: a pull request that changes nothing but `kind.json` files under
   `apps/planning-poker/plugins/` (and that folder's `README.md`) can be merged by its author once
@@ -41,8 +56,11 @@ don't need the repository to write a kind.
 
 ## The file
 
-- One folder per kind, holding only `kind.json`. The folder's name is the kind's `id`.
-- `id` matches `^[a-z][a-z0-9-]{1,31}$`. `points` and `confidence` are taken.
+- A kind has two homes. In the app, the `id` only has to be unique among your own voting types.
+  In the repository, there is one folder per kind, holding only `kind.json`, and the folder's
+  name is the kind's `id`.
+- `id` matches `^[a-z][a-z0-9-]{1,31}$`. In both homes `points`, `confidence` and ids starting
+  with `custom-` are taken.
 - UTF-8 JSON. The file's size and the number of kinds are capped: see [Limits](#limits).
 - Once a kind is in use, never change its `id` and never give an option `value` a new meaning.
   Titles, labels, icons and prompts may change freely.
@@ -117,7 +135,7 @@ revealed; New Round empties it.
 
 | Key |  | Value |
 | --- | --- | --- |
-| `kind` | required | The `id` of another kind in the plugins folder. Not `points` or `confidence`. |
+| `kind` | required | The `id` of another kind in the same place: your own voting types in the app, the plugins folder in the repository. Not `points` or `confidence`. |
 | `when` | optional | `{ "all": "<value>" }`: everyone answered that. `{ "any": "<value>" }`: at least one person did. `<value>` is the `value` of one of this kind's listed options. Default: the rule always matches. |
 
 The rules are tried in order when the round closes by itself, and the first that matches decides.
@@ -141,6 +159,8 @@ at the first stage. If no rule matches, the round is revealed as usual. A chain 
 | `depth` | 3 | Kinds in a chain of `next` rules, the first stage included. |
 | `bytes` | 4096 | Size of a `kind.json`. |
 | `kinds` | 24 | Kinds in the plugins folder. |
+
+In the app a person can save 20 voting types and a team can have 12 of them on.
 
 ## How a round goes
 

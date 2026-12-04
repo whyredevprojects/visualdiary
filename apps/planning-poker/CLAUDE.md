@@ -39,6 +39,11 @@ pnpm run typecheck   # tsc for the app, its specs, party/, its specs and the wor
 pnpm run preview     # Production build served by `wrangler dev` on :8787 (app + Worker)
 pnpm run deploy      # Build + `wrangler deploy` (normally done by CI, see below)
 pnpm run db:migrate:local  # Apply the D1 migrations locally
+pnpm run kinds       # Check plugins/*/kind.json and write src/app/kinds/labs.generated.ts
+                     # (git-ignored; build, start, dev, test and typecheck run it first)
+pnpm run e2e         # Playwright smoke test (e2e/) against `pnpm run e2e:server`: a production
+                     # build, local D1 migrations and `wrangler dev` with the fake accounts on :8797
+node scripts/check-plugins.ts --check   # Check plugins/ only, as CI does (no file written)
 ```
 
 ## Deployment
@@ -87,38 +92,80 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   room with a live session, an alarm ends it after 30 minutes (`endSessionIfLive`). The room
   page (`/team/:teamId/room/:roomId`) swaps lobby ↔ session on that state, with a 30 s REST poll
   as fallback. Spec and rationale: `docs/planning-poker/rooms-ux.md` (repo root)
-- **Concurrent writes**: role-sensitive deletes are conditional in one statement
-  (`removeMember` only deletes plain members, `deleteTeam` needs the caller to still be owner
-  and, for the last member leaving, the only member; invite accept inserts only while the
-  invite still exists), so a concurrent transfer/accept can't leave a team without an owner
+- **Concurrent writes**: every permission check sits inside the write's own SQL statement (or
+  batch), so a concurrent role change can't slip between a check and a write. `removeMember`
+  and `setAdmin` only touch `role <> 'owner'` and need the caller to still be owner or admin;
+  `deleteTeam` needs the caller to still be owner and, for the last member leaving, the only
+  member; `transferOwnership` promotes the target and makes the old owner an admin in one batch;
+  invite accept inserts only while the invite still exists. When a write changes nothing, the
+  route re-reads to choose 403, 404 or 409
+- **Roles**: `team_members.role` is `owner` | `admin` | `member` (`TeamRole`; `canManage(role)` is
+  owner or admin). One owner per team. Owners and admins rename the team, replace the invite,
+  remove members, make and remove admins (admins act on other admins too), archive and delete
+  rooms, and turn voting types on and off. Nobody acts on the owner (409). Only the owner deletes
+  the team and makes someone else owner; the old owner then becomes an admin
+- **Voting types ("kinds")**: a kind is one JSON manifest (`shared/kind.ts`, schema 1:
+  `checkManifest`, `resolveKind`, `parseKind`, `checkKindSet`). Three sources: core
+  (`kinds/core.ts`: Point voting; the confidence check is a room mode), the repository's
+  `plugins/<id>/kind.json` (collected into `kinds/labs.generated.ts` by `scripts/check-plugins.ts`,
+  loaded on first use by `kinds/registry.ts`), and voting types people save in the app
+  (`custom_kinds`, ids `custom-` + 20 hex; `shared/custom-kind.ts` is the check path, run by the
+  editor and by the Worker on every save and read). `kinds/builtin.ts` lists the built-in ones.
+  A room copies the resolved kind into its Yjs doc when it picks it, so a running round never
+  changes. Kill switch and promotion: `DISABLED_KINDS`, `PROMOTED_KINDS` in `shared/kind-room.ts`.
+  Spec: `docs/planning-poker/custom-kinds-ux.md` (repo root); plugin rules: `plugins/README.md`
+  and `kind-skill/SKILL.md` (also copied into the build as `/kind-skill/SKILL.md`)
+- **What a room offers**: each team stores overrides in `team_kind_settings`: built-in types
+  (core, confidence, plugins) are on unless turned off; saved types are off until turned on. A
+  saved type's first turn-on in a team is by its creator, as owner or admin there; after that any
+  owner or admin toggles it (the row and its `added_by` stay when it is off). Caps: 20 saved
+  types per person, 12 saved types on per team; at least one voting type stays on (the
+  confidence check doesn't count; 409 `last_kind`, guarded in SQL). A creator who leaves keeps
+  their types on and can still edit them; a deleted account's types stay on, frozen. Team rooms
+  offer exactly what is on, with no Labs toggle; quick rooms keep Labs and, for a signed-in
+  person, add their own saved types and those on in their teams (`room/quick-kinds.ts`, a
+  dynamic import, so `AuthService` stays out of `main`; signed out it offers nothing and never
+  sends anyone to log in)
 
 ## Key Files
 
-| File                                   | Purpose                                                                                    |
-| -------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)                |
-| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, channel-name patterns, close codes, limits (client + Worker)        |
-| `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)      |
-| `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                   |
-| `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                 |
-| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms    |
-| `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`       |
-| `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)  |
-| `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                |
-| `src/app/teams/`                       | Teams panel (landing), team page, join page, session view (`team-session-view.ts`)         |
-| `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)    |
-| `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                    |
-| `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                |
-| `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts` |
-| `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                              |
-| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end)  |
-| `src/app/services/lobby.service.ts`    | Client for a room lobby socket (partysocket); provided by the room page                    |
-| `src/app/teams/team-room-page.ts`      | Room page: lobby, joining transition, session view, history; old session links redirect    |
-| `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)    |
-| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions)                  |
-| `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars              |
-| `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                           |
-| `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                          |
+| File                                   | Purpose                                                                                       |
+| -------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)                   |
+| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, channel-name patterns, close codes, limits (client + Worker)           |
+| `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)         |
+| `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                      |
+| `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                    |
+| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms       |
+| `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`          |
+| `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)     |
+| `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                   |
+| `src/app/teams/`                       | Teams panel (landing), team page, join page, session view (`team-session-view.ts`)            |
+| `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)       |
+| `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                       |
+| `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                   |
+| `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts`    |
+| `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                                 |
+| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end)     |
+| `src/app/services/lobby.service.ts`    | Client for a room lobby socket (partysocket); provided by the room page                       |
+| `src/app/teams/team-room-page.ts`      | Room page: lobby, joining transition, session view, history; old session links redirect       |
+| `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)       |
+| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions, voting types)       |
+| `src/app/shared/kind.ts`               | The kind contract: manifest check, `resolveKind`, `parseKind`, `checkKindSet`, `KIND_LIMITS`  |
+| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `PROMOTED_KINDS`, `roomKind`, history entries   |
+| `src/app/shared/custom-kind.ts`        | Check path for saved voting types (client editor + Worker): `checkCustomKind`, `brokenBySave` |
+| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `labs.generated.ts`     |
+| `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `labs.generated.ts`; refuses `custom-` names    |
+| `plugins/`                             | Plugin voting types: only `<id>/kind.json` and `README.md` (author-mergeable PRs)             |
+| `kind-skill/SKILL.md`                  | The `voting-kind` skill: the kind contract in prose (`party/kind-skill.spec.ts` pins it)      |
+| `src/app/voting-types/`                | My voting types: list, editor (live check, preview), Teams dialog (`/voting-types…`)          |
+| `src/app/teams/team-kinds.ts`          | Team page's Voting types: on/off switches, View dialog with preview                           |
+| `src/app/room/quick-kinds.ts`          | Quick rooms: a signed-in person's saved types (dynamically imported by `room.ts`)             |
+| `party/api/kinds.ts`, `kind-store.ts`  | `/api/kinds` routes and a team's voting types; their D1 statements                            |
+| `e2e/`                                 | Playwright smoke test (`playwright.config.ts` starts `e2e:server`)                            |
+| `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars                 |
+| `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                              |
+| `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                             |
 
 ## Room Code Format
 
@@ -131,29 +178,45 @@ Team session channels are `t-{sessionId}` (lowercase UUID, `sessionChannelName`)
 ## Team API
 
 All under `/api`, JSON, errors as `{ error: { code, message, fields? } }`. Every team endpoint
-needs a signed-in user (401); a team or session the caller isn't in is 404 (never 403), owner-only
-actions are 403 for members; writes are same-origin only. Types are in
-`src/app/shared/team-api.ts`.
+needs a signed-in user (401); a team, session or voting type the caller isn't in (or doesn't
+own) is 404 (never 403); actions a member's role doesn't allow are 403; writes are same-origin
+only. Types are in `src/app/shared/team-api.ts`. "Manager" below means owner or admin.
 
 - `GET /me`, `/auth/*` (`appAuthRoutes()`: `session`, `sign-out`, `update-user`, `login`,
   `confirm`, `dev-login`)
 - `GET /teams`, `POST /teams {name}` → 201 `{team, invite}`
 - `GET /teams/:id` (includes the current invite link, `InviteDto | null`, for every member),
-  `PATCH /teams/:id {name}` (owner), `DELETE /teams/:id` (owner)
-- `POST /teams/:id/invite` (owner, regenerate) → 201 `InviteDto`; `DELETE /teams/:id/invite`
-- `POST /teams/:id/leave`; `DELETE /teams/:id/members/:userId` (owner);
-  `POST /teams/:id/members/:userId/make-owner` (owner)
+  `PATCH /teams/:id {name}` (manager), `DELETE /teams/:id` (owner)
+- `POST /teams/:id/invite` (manager, regenerate) → 201 `InviteDto`; `DELETE /teams/:id/invite`
+  (manager)
+- `POST /teams/:id/leave` (anyone; the owner only as the last member);
+  `DELETE /teams/:id/members/:userId` (manager; 409 for the owner);
+  `POST /teams/:id/members/:userId/make-owner` (owner; the old owner becomes an admin);
+  `POST …/members/:userId/make-admin`, `…/remove-admin` (manager; idempotent, return
+  `TeamDetailDto`; 409 for the owner)
 - `GET /teams/:id` also returns `rooms` and `archivedRooms` (`TeamRoomDto`, with live session
   and lobby `present` count)
 - `POST /teams/:id/rooms {name}` → 201 (any member; 409 `name_taken` | `room_limit`);
   `GET /teams/:id/rooms/:roomId` (room + first history page); `PATCH …/rooms/:roomId`
-  `{name}` (any member) / `{archived}` (owner); `DELETE …/rooms/:roomId` (owner)
+  `{name}` (any member) / `{archived}` (manager); `DELETE …/rooms/:roomId` (manager)
 - `GET …/rooms/:roomId/sessions?before=` (paged history); `POST …/rooms/:roomId/sessions
   {name?}` → 201 started, or 200 with the already-live session
 - `GET /teams/:id/sessions/:sid` (with `room`); `POST /teams/:id/sessions/:sid/close`,
   `…/reopen` (any member; reopen 409 `room_busy` | `room_archived`). The old
   `POST /teams/:id/sessions` answers 410 `gone`
 - `POST /invites/preview {token}`, `POST /invites/accept {token}` (joining is never a GET)
+- Voting types. `GET /teams/:id` includes `kinds` (`TeamKindSummaryDto[]`: built-in, then the
+  saved types the caller sees: members those on, managers also added-but-off and their own).
+  `GET /teams/:id/kinds` → `TeamKindsDto` (`off`: built-in ids turned off; `kinds`: saved types
+  on, resolved, for the picker; any member); `GET /teams/:id/kinds/:kindId` (the saved JSON for
+  View; a member only for a type on); `PUT` / `DELETE /teams/:id/kinds/:kindId` turn a type on /
+  off (manager, 403 for members; a saved type never added here only by its creator, else 404;
+  409 `kind_limit` | `invalid_kind` | `last_kind`)
+- My voting types: `GET /kinds` (`MyKindsDto`); `POST /kinds {manifest}` → 201 (manager of any
+  team; 400 `invalid_kind`, 403 `not_eligible`, 409 `kind_limit` | `id_taken`, 413);
+  `GET /kinds/available` (quick rooms: own usable types + those on in the caller's teams);
+  `GET` / `PUT` / `DELETE /kinds/:kindId` (creator only, else 404; delete 409 `kind_in_use` |
+  `last_kind`)
 
 ## Accounts in the client
 
@@ -174,7 +237,11 @@ actions are 403 for members; writes are same-origin only. Types are in
 
 All room state lives in `RoomService` via Yjs maps:
 
-- `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`
+- `session` map: `phase` (`voting` | `revealed`), `storyName`, `hostId`, timer keys, `mode`
+  (`points` | `confidence`, server-written) and the kind keys of `shared/kind-room.ts`: `kind`
+  (the picked kind, resolved; missing = point voting), `stage` (the `next` stage being played,
+  server-written), `settings` (the round's settings), `labs` (quick rooms: show plugin kinds),
+  `kindRev` (the picked saved type's `rev`; New Round takes a newer version, never an older one)
 - `votes` map: `peerId → vote value`
 - `history` array: past rounds
 
@@ -197,11 +264,14 @@ the server to hide them.
 - Web Awesome elements are registered by side-effect imports: ones the landing page uses in
   `src/main.ts`, room-only ones in `src/app/room/web-awesome.ts` (loaded by the room routes),
   account/team ones in `src/app/shared/web-awesome-teams.ts` (loaded by those routes), so
-  the initial bundle stays under the 550 kB budget. The initial bundle is close to it (about
-  539 kB): keep new code in lazy routes, and keep `AuthService` out of `main`. Angular core lives in
+  the initial bundle stays under its budget (550 kB warning, 560 kB error). The initial bundle is
+  close to it (about 540 kB): keep new code in lazy routes, and keep `AuthService` out of `main`. Angular core lives in
   `main`, so a lazy route that uses a core API nothing else uses grows `main` too
   (`afterNextRender` + `viewChild`/`ElementRef` cost ~10 kB; the room page avoids them) (the route
-  guards are dynamic imports for that reason). Most of the initial Web
+  guards are dynamic imports for that reason, and so is `room/quick-kinds.ts`). `@defer` pulls
+  ~8.5 kB of core runtime into `main`; don't use it. Don't import `room/web-awesome.ts` from a
+  component (its real elements break unit tests); load it from the route, as the team page and
+  the editor do. Most of the initial Web
   Awesome code is `<wa-icon>` (its built-in system icon set and animation styles), which `wa-button` and
   `wa-input` import too, so it can't be moved out of the initial bundle
 - Icons are self-hosted: `scripts/copy-icons.mjs` (run by `build`, `start`, `dev`) copies every

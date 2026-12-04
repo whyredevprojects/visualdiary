@@ -1,21 +1,18 @@
 import {
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
   computed,
   DestroyRef,
   effect,
-  Injector,
   inject,
   type OnInit,
   signal,
   untracked,
-  viewChild,
 } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { AuthService } from "../auth/auth.service";
-import { type LobbySession, LobbyService } from "../services/lobby.service";
+import { LobbyService, type LobbySession } from "../services/lobby.service";
 import { ApiError, errorMessage, isNotFound, TeamApiService } from "../services/team-api.service";
 import { formatDateTime, plural } from "../shared/format";
 import { inputValue } from "../shared/input-value";
@@ -39,7 +36,11 @@ import {
   sessionSummary,
 } from "./room-format";
 import { type RoomAction, RoomMenuComponent } from "./room-menu";
-import { type SessionTrouble, TeamSessionViewComponent } from "./team-session-view";
+import {
+  focusSessionHeading,
+  type SessionTrouble,
+  TeamSessionViewComponent,
+} from "./team-session-view";
 
 /** What the room page shows. */
 export type RoomPageView =
@@ -89,9 +90,7 @@ export function mergeHistory(
     return { sessions: first.sessions, nextBefore: first.nextBefore };
   }
   const ids = new Set(first.sessions.map((s) => s.id));
-  const older = shown.filter(
-    (s) => !ids.has(s.id) && (s.closedAt ?? 0) <= (last.closedAt ?? 0),
-  );
+  const older = shown.filter((s) => !ids.has(s.id) && (s.closedAt ?? 0) <= (last.closedAt ?? 0));
   return { sessions: [...first.sessions, ...older], nextBefore: shownNext };
 }
 
@@ -658,7 +657,6 @@ export class TeamRoomPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly injector = inject(Injector);
 
   readonly inputValue = inputValue;
   readonly initials = initials;
@@ -702,8 +700,6 @@ export class TeamRoomPageComponent implements OnInit {
   /** The session this page last saw end, for the "… ended" line. */
   private readonly seenEnded = signal<string | null>(null);
   private readonly dismissedEnded = signal<string | null>(null);
-
-  private readonly sessionView = viewChild(TeamSessionViewComponent);
 
   readonly isOwner = computed(() => this.detail()?.role === "owner");
   readonly teamName = computed(() => this.detail()?.team.name ?? "Back to the team");
@@ -753,16 +749,16 @@ export class TeamRoomPageComponent implements OnInit {
     const state = this.lobby.state();
     if (!state || this.lobby.status() !== "open") return null;
     const me = this.auth.user()?.id;
-    const others = state.present
-      .filter((p) => p.userId !== me)
-      .map((p) => ({ ...p, you: false }));
+    const others = state.present.filter((p) => p.userId !== me).map((p) => ({ ...p, you: false }));
     const mine = state.present.find((p) => p.userId === me);
     const count = Math.max(state.presentCount, state.present.length);
     const limit = count > PRESENCE_MAX ? PRESENCE_MAX - 1 : PRESENCE_MAX;
     const keep = mine ? limit - 1 : limit;
     const entries = [...others.slice(0, keep), ...(mine ? [{ ...mine, you: true }] : [])];
     const line =
-      count <= 1 && mine ? "You're the first one here." : `${plural(count, "person", "people")} here`;
+      count <= 1 && mine
+        ? "You're the first one here."
+        : `${plural(count, "person", "people")} here`;
     return { entries, more: Math.max(0, count - entries.length), count, line };
   });
 
@@ -1002,11 +998,13 @@ export class TeamRoomPageComponent implements OnInit {
         break;
       case "delete":
         this.ask(
-          deleteConfirm(room, () =>
-            this.act("delete", async () => {
-              await this.api.deleteRoom(this.teamId, this.roomId);
-              await this.router.navigate(["/team", this.teamId]);
-            }),
+          deleteConfirm(
+            room,
+            () =>
+              this.act("delete", async () => {
+                await this.api.deleteRoom(this.teamId, this.roomId);
+                await this.router.navigate(["/team", this.teamId]);
+              }),
             this.liveSession() !== null,
           ),
         );
@@ -1103,7 +1101,7 @@ export class TeamRoomPageComponent implements OnInit {
       this.joining.set(null);
       this.shownSession.set(target);
       this.announce(`Session started by ${session.startedByName ?? "a teammate"}`);
-      afterNextRender(() => this.sessionView()?.focusHeading(), { injector: this.injector });
+      nextFrame(() => focusSessionHeading());
     }, JOIN_MS);
   }
 
@@ -1122,10 +1120,15 @@ export class TeamRoomPageComponent implements OnInit {
       const d = this.detail();
       if (!d || (this.liveSession()?.id ?? null) === (live?.id ?? null)) return;
       this.detail.set({ ...d, room: { ...d.room, liveSession: live } });
-      this.restAt.set(Date.now());
+      this.overruleLobby();
     };
     if (this.lobby.status() !== "open") apply();
     else this.confirmTimer = setTimeout(apply, CONFIRM_MS);
+  }
+
+  /** A local change from the API's answer: newer than anything the lobby said so far. */
+  private overruleLobby(): void {
+    this.restAt.set(Math.max(Date.now(), this.lobbyAt() + 1));
   }
 
   private applyDetail(detail: TeamRoomDetailDto, at: number): void {
@@ -1145,7 +1148,7 @@ export class TeamRoomPageComponent implements OnInit {
     const d = this.detail();
     if (!d) return;
     this.detail.set({ ...d, room });
-    this.restAt.set(Date.now());
+    this.overruleLobby();
     if (room.archivedAt !== null) this.lobby.disconnect();
   }
 
@@ -1153,10 +1156,7 @@ export class TeamRoomPageComponent implements OnInit {
     const id = this.highlightId;
     if (!id || this.highlighted || !this.history().some((s) => s.id === id)) return;
     this.highlighted = true;
-    afterNextRender(
-      () => document.getElementById(`session-${id}`)?.scrollIntoView({ block: "center" }),
-      { injector: this.injector },
-    );
+    nextFrame(() => document.getElementById(`session-${id}`)?.scrollIntoView({ block: "center" }));
   }
 
   private fail(failure: Failure): void {
@@ -1212,4 +1212,9 @@ export class TeamRoomPageComponent implements OnInit {
       this.busy.set(null);
     }
   }
+}
+
+/** Runs after the next render (zoneless CD renders within a frame). Not `afterNextRender`: that pulls ~10 kB of Angular core into the initial bundle. */
+function nextFrame(fn: () => void): void {
+  requestAnimationFrame(() => requestAnimationFrame(fn));
 }

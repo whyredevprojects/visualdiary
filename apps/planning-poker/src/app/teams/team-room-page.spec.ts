@@ -27,16 +27,11 @@ import {
   teamSession,
 } from "../../testing/team-api-stub";
 import { AuthService } from "../auth/auth.service";
-import { type LobbySession, LobbyService, type LobbyState } from "../services/lobby.service";
+import { LobbyService, type LobbySession, type LobbyState } from "../services/lobby.service";
 import { RoomService } from "../services/room.service";
 import { ApiError, TeamApiService } from "../services/team-api.service";
 import { defaultSessionName } from "./room-format";
-import {
-  CONFIRM_MS,
-  JOIN_MS,
-  mergeHistory,
-  TeamRoomPageComponent,
-} from "./team-room-page";
+import { CONFIRM_MS, JOIN_MS, mergeHistory, TeamRoomPageComponent } from "./team-room-page";
 
 let api: TeamApiStub;
 let lobby: LobbyServiceStub;
@@ -106,6 +101,10 @@ beforeEach(() => {
         },
       },
     ],
+  });
+  // The page provides its own LobbyService; rendered tests get the stub instead
+  TestBed.overrideComponent(TeamRoomPageComponent, {
+    set: { providers: [{ provide: LobbyService, useValue: lobby }] },
   });
   signIn(TestBed.inject(AuthService));
   router = TestBed.inject(Router);
@@ -245,11 +244,7 @@ describe("start and the joining transition", () => {
     send(state());
     api.startSession.mockResolvedValue({ session: teamSession(), started: true });
     await c.start();
-    expect(api.startSession).toHaveBeenCalledWith(
-      TEAM_ID,
-      ROOM_ID,
-      defaultSessionName("Checkout"),
-    );
+    expect(api.startSession).toHaveBeenCalledWith(TEAM_ID, ROOM_ID, defaultSessionName("Checkout"));
     expect(c.view()).toBe("lobby");
     send(state({ session: live() }));
     expect(c.view()).toBe("joining");
@@ -318,7 +313,12 @@ describe("in a session", () => {
     api.room.mockResolvedValue(roomDetail({}, sessionPage([ended(SESSION_ID, 70)])));
     send(
       state({
-        lastEnded: { id: SESSION_ID, name: "Sprint 42 refinement", endedByName: "Dana", auto: false },
+        lastEnded: {
+          id: SESSION_ID,
+          name: "Sprint 42 refinement",
+          endedByName: "Dana",
+          auto: false,
+        },
       }),
     );
     expect(c.view()).toBe("lobby");
@@ -505,13 +505,12 @@ describe("room menu", () => {
 describe("rendering", () => {
   it("RPAGE-70: the lobby renders presence, the Start card and history", async () => {
     api.room.mockResolvedValue(roomDetail({}, sessionPage([ended("s1", 90)])));
-    TestBed.overrideComponent(TeamRoomPageComponent, {
-      set: { providers: [{ provide: LobbyService, useValue: lobby }] },
-    });
     const fixture = TestBed.createComponent(TeamRoomPageComponent);
     fixture.detectChanges();
     await flush();
-    lobby.state.set(state({ present: [DANA, { userId: ANN.id, name: ANN.name }], presentCount: 2 }));
+    lobby.state.set(
+      state({ present: [DANA, { userId: ANN.id, name: ANN.name }], presentCount: 2 }),
+    );
     fixture.detectChanges();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? "";
     expect(text).toContain("Checkout");

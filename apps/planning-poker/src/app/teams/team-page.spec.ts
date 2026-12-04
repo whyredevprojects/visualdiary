@@ -107,7 +107,12 @@ describe("invite link", () => {
 });
 
 describe("rooms", () => {
-  const LEDGER = teamRoom({ id: "room-ledger", name: "ledger", sessionCount: 14, lastSessionAt: 50 });
+  const LEDGER = teamRoom({
+    id: "room-ledger",
+    name: "ledger",
+    sessionCount: 14,
+    lastSessionAt: 50,
+  });
   const GENERAL = teamRoom({ id: "room-general", name: "General", present: 2 });
   const CHECKOUT = teamRoom({ liveSession: teamSession(), present: 5 });
 
@@ -292,5 +297,44 @@ describe("members", () => {
     await c.runPending();
     expect(api.deleteTeam).toHaveBeenCalledWith(TEAM_ID);
     expect(router.navigateByUrl).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("rendering", () => {
+  it("TEAM-40: rows, Live now, members and archived rooms render", async () => {
+    api.team.mockResolvedValue(
+      teamDetail({
+        rooms: [
+          teamRoom({ liveSession: teamSession(), present: 5 }),
+          teamRoom({ id: "r2", name: "General" }),
+        ],
+        archivedRooms: [teamRoom({ id: "r3", name: "Old", archivedAt: 9 })],
+      }),
+    );
+    const fixture = TestBed.createComponent(TeamPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const text = el.textContent ?? "";
+    expect(text).toContain("Live now");
+    expect(text).toContain("Sprint 42 refinement");
+    expect(text).toContain("Live · 5 people");
+    expect(text).toContain("No sessions yet");
+    expect(text).toContain("Members (1)");
+    expect(text).toContain("Archived rooms (1)");
+    const link = el.querySelector(".room-link");
+    expect(link?.getAttribute("aria-label")).toBe("Checkout, live, 5 people");
+    fixture.destroy();
+  });
+
+  it("TEAM-41: a team without rooms shows the empty state", async () => {
+    api.team.mockResolvedValue(teamDetail());
+    const fixture = TestBed.createComponent(TeamPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain("No rooms yet.");
+    fixture.destroy();
   });
 });

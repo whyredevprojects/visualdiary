@@ -124,7 +124,11 @@ export class TeamApiService {
    */
   startSession(teamId: string, roomId: string, name?: string): Promise<StartSessionResponse> {
     const trimmed = name?.trim();
-    return this.request("POST", `${room(teamId, roomId)}/sessions`, trimmed ? { name: trimmed } : {});
+    return this.request(
+      "POST",
+      `${room(teamId, roomId)}/sessions`,
+      trimmed ? { name: trimmed } : {},
+    );
   }
 
   session(teamId: string, sessionId: string): Promise<TeamSessionDetailDto> {

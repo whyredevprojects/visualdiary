@@ -79,7 +79,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
               {{ isOwner() ? "the owner" : "a member" }}
             </p>
           </div>
-          <div class="wa-cluster wa-gap-xs head-actions">
+          <div class="wa-cluster wa-gap-xs">
             <wa-button
               class="invite-button"
               size="s"
@@ -209,7 +209,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
               }
             </ul>
             @if (rooms().length === 1) {
-              <p class="meta hint">
+              <p class="meta">
                 Add a room for each project or product owner. Each one keeps its own link and
                 history.
               </p>
@@ -282,7 +282,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
               <span slot="summary" class="summary">
                 Archived rooms ({{ archivedRooms().length }})
               </span>
-              <ul class="rooms archived">
+              <ul class="rooms">
                 @for (r of archivedRooms(); track r.id) {
                   <li>
                     <a
@@ -389,9 +389,6 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
     .title {
       min-width: 0;
     }
-    .head-actions {
-      flex-shrink: 0;
-    }
     h1 {
       margin: 0;
       font-size: 2rem;
@@ -489,8 +486,7 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
     .rooms li + li {
       border-top: var(--wa-border-width-s) solid var(--wa-color-surface-border);
     }
-    .rooms li:hover,
-    .rooms li:focus-within {
+    .rooms li:hover {
       background: var(--wa-color-neutral-fill-quiet);
     }
     .room-link {
@@ -525,12 +521,6 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
     .status.live {
       color: var(--wa-color-brand-on-quiet);
       font-weight: 600;
-    }
-    .chevron {
-      color: var(--wa-color-text-quiet);
-    }
-    .hint {
-      padding: 0 var(--wa-space-2xs);
     }
     .empty {
       display: flex;
@@ -575,10 +565,6 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
       font-weight: 600;
       color: var(--wa-color-text-normal);
     }
-    .archived {
-      border: none;
-      background: none;
-    }
     .grow wa-input {
       flex: 1;
       min-width: 12rem;
@@ -604,9 +590,6 @@ const byName = (a: TeamRoomDto, b: TeamRoomDto) =>
       .room-link .chevron {
         grid-row: 1 / span 2;
         grid-column: 2;
-      }
-      .live-now li {
-        flex-wrap: wrap;
       }
     }
   `,

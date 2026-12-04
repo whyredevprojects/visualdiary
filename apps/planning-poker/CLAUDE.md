@@ -65,8 +65,10 @@ running during a deploy).
 - **WebSocket gate** (`party/gate.ts`): runs before `routePartykitRequest`. Quick rooms
   (`planning-poker-{CODE}`) pass without asking the accounts service; team rooms
   (`t-{sessionId}`) need a same-origin upgrade, a session (`sessionFor(env.ACCOUNTS, request)`;
-  503 when the service fails), team membership and an open session; any other name is 404.
-  The Worker sets `x-pp-user-id` (client copies stripped) and the DO keeps it in connection state (`ppUserId`). The gate also replaces
+  503 when the service fails), team membership and an open session; room lobbies
+  (`room-lobby/r-{roomId}`) need the same plus an existing, unarchived room in the user's team;
+  any other name is 404.
+  The Worker sets `x-pp-user-id` and, for lobbies, `x-pp-user-name` (client copies stripped) and the DO keeps it in connection state (`ppUserId`). The gate also replaces
   `_pk` (partyserver's connection id) on team rooms with its own random id
 - **Socket closing**: the DO's RPC methods `disconnect(userId | null, code, reason)` and
   `participantCount()` are called by the Worker (`party/api/rooms.ts`, retried) after the D1
@@ -74,6 +76,15 @@ running during a deploy).
   `getConnections()` (an id-keyed map where a reused `_pk` hides a socket). The DO's `onConnect`
   re-checks team-room access in D1 (`roomAccess`) after registering the socket, closing the race
   between the gate's check and a close/removal whose RPC already ran
+- **Team rooms and the lobby**: every team session belongs to a room (`team_rooms`; each team
+  gets a "General" room); at most one live session per room (partial unique index
+  `team_sessions_one_live`, so Start is a conditional insert). Each room has a hibernating
+  `RoomLobby` DO (`party/lobby.ts`) that broadcasts one full `LobbyState` (live session,
+  presence, last ended). It holds no state of its own: the Worker calls `refresh()` (no payload)
+  after each D1 write and the lobby re-reads D1 (`lobbyAccess`). When the last person leaves a
+  room with a live session, an alarm ends it after 30 minutes (`endSessionIfLive`). The room
+  page (`/team/:teamId/room/:roomId`) swaps lobby ↔ session on that state, with a 30 s REST poll
+  as fallback. Spec and rationale: `docs/planning-poker/rooms-ux.md` (repo root)
 - **Concurrent writes**: role-sensitive deletes are conditional in one statement
   (`removeMember` only deletes plain members, `deleteTeam` needs the caller to still be owner
   and, for the last member leaving, the only member; invite accept inserts only while the
@@ -98,8 +109,11 @@ running during a deploy).
 | `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                |
 | `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts` |
 | `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                              |
+| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end) |
+| `src/app/services/lobby.service.ts`    | Client for a room lobby socket (partysocket); provided by the room page                    |
+| `src/app/teams/team-room-page.ts`      | Room page: lobby, joining transition, session view, history; old session links redirect    |
 | `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)    |
-| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, sessions)                         |
+| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions)                  |
 | `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars              |
 | `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                           |
 | `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                          |
@@ -127,8 +141,16 @@ actions are 403 for members; writes are same-origin only. Types are in
 - `POST /teams/:id/invite` (owner, regenerate) → 201 `InviteDto`; `DELETE /teams/:id/invite`
 - `POST /teams/:id/leave`; `DELETE /teams/:id/members/:userId` (owner);
   `POST /teams/:id/members/:userId/make-owner` (owner)
-- `POST /teams/:id/sessions {name}` → 201; `GET /teams/:id/sessions/:sid`;
-  `POST /teams/:id/sessions/:sid/close`, `…/reopen` (any member)
+- `GET /teams/:id` also returns `rooms` and `archivedRooms` (`TeamRoomDto`, with live session
+  and lobby `present` count)
+- `POST /teams/:id/rooms {name}` → 201 (any member; 409 `name_taken` | `room_limit`);
+  `GET /teams/:id/rooms/:roomId` (room + first history page); `PATCH …/rooms/:roomId`
+  `{name}` (any member) / `{archived}` (owner); `DELETE …/rooms/:roomId` (owner)
+- `GET …/rooms/:roomId/sessions?before=` (paged history); `POST …/rooms/:roomId/sessions
+  {name?}` → 201 started, or 200 with the already-live session
+- `GET /teams/:id/sessions/:sid` (with `room`); `POST /teams/:id/sessions/:sid/close`,
+  `…/reopen` (any member; reopen 409 `room_busy` | `room_archived`). The old
+  `POST /teams/:id/sessions` answers 410 `gone`
 - `POST /invites/preview {token}`, `POST /invites/accept {token}` (joining is never a GET)
 
 ## Accounts in the client
@@ -142,9 +164,9 @@ actions are 403 for members; writes are same-origin only. Types are in
 - On each session check, `noteSignedInUser(id)` says whether another account was signed in
   here before; if so `auth/local-data.ts` clears `pp-name`, `pp-observer`, `pp-peer-id` and
   the `pp-check-seen-*` entries. Add any new per-person local data there.
-- Team rooms: `RoomService.connectTo("t-{id}", accountName)`. Close codes 4410/4403/4401 set
+- Team sessions: `RoomService.connectTo("t-{id}", accountName)`. Close codes 4410/4403/4401 set
   `ended` and stop the provider's reconnects; other closes count in `failedAttempts`, which
-  the team room page uses to ask the API whether the session was closed or access lost.
+  the session view reports (`trouble`) so the room page can ask the API what happened.
 
 ## State Management
 
@@ -174,7 +196,9 @@ the server to hide them.
   `src/main.ts`, room-only ones in `src/app/room/web-awesome.ts` (loaded by the room routes),
   account/team ones in `src/app/shared/web-awesome-teams.ts` (loaded by those routes), so
   the initial bundle stays under the 550 kB budget. The initial bundle is close to it (about
-  539 kB): keep new code in lazy routes, and keep `AuthService` out of `main` (the route
+  539 kB): keep new code in lazy routes, and keep `AuthService` out of `main`. Angular core lives in
+  `main`, so a lazy route that uses a core API nothing else uses grows `main` too
+  (`afterNextRender` + `viewChild`/`ElementRef` cost ~10 kB; the room page avoids them) (the route
   guards are dynamic imports for that reason). Most of the initial Web
   Awesome code is `<wa-icon>` (its built-in system icon set and animation styles), which `wa-button` and
   `wa-input` import too, so it can't be moved out of the initial bundle

@@ -5,7 +5,11 @@ import { createRoomServiceStub, type RoomServiceStub } from "../../testing/room-
 import { SESSION_ID } from "../../testing/team-api-stub";
 import { AuthService } from "../auth/auth.service";
 import { RoomService } from "../services/room.service";
-import { type SessionTrouble, TeamSessionViewComponent } from "./team-session-view";
+import {
+  focusSessionHeading,
+  type SessionTrouble,
+  TeamSessionViewComponent,
+} from "./team-session-view";
 
 let room: RoomServiceStub;
 
@@ -63,10 +67,10 @@ describe("TeamSessionViewComponent", () => {
     expect(room.disconnect).toHaveBeenCalled();
   });
 
-  it("TSV-05: focusHeading focuses the table's heading", () => {
-    const { fixture, c } = render();
+  it("TSV-05: focusSessionHeading focuses the table's heading", () => {
+    const { fixture } = render();
     document.body.appendChild(fixture.nativeElement);
-    c.focusHeading();
+    focusSessionHeading(fixture.nativeElement);
     expect(document.activeElement?.tagName).toBe("H1");
     fixture.nativeElement.remove();
   });

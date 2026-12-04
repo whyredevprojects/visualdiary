@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
-  ElementRef,
   effect,
   inject,
   input,
@@ -40,7 +39,6 @@ export const RECHECK_AFTER_FAILURES = 2;
 export class TeamSessionViewComponent implements OnDestroy {
   readonly room = inject(RoomService);
   private readonly auth = inject(AuthService);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** The session channel to connect to (`t-{sessionId}`). */
   readonly channel = input.required<string>();
@@ -68,15 +66,20 @@ export class TeamSessionViewComponent implements OnDestroy {
     });
   }
 
-  /** Moves focus to the session's heading (after the joining transition). */
-  focusHeading(): void {
-    const heading = this.host.nativeElement.querySelector<HTMLElement>("h1");
-    if (!heading) return;
-    heading.tabIndex = -1;
-    heading.focus();
-  }
-
   ngOnDestroy(): void {
     this.room.disconnect();
   }
+}
+
+/**
+ * Moves focus to the session view's heading (after the joining transition). A DOM query, not
+ * `viewChild` + `ElementRef`: those pull Angular core code into the initial bundle.
+ */
+export function focusSessionHeading(
+  host: ParentNode | null = document.querySelector("app-team-session-view"),
+): void {
+  const heading = host?.querySelector<HTMLElement>("h1");
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus();
 }

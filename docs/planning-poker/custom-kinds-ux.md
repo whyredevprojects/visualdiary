@@ -420,13 +420,13 @@ Accessibility: problem lists are `role="alert"` and are announced when they chan
 | Changed by      | Its creator, any time                                                 | Another pull request                                                       |
 | Switched off by | A team's owner or admin, `DISABLED_KINDS`                             | A team's owner or admin for their team, `DISABLED_KINDS` for everyone      |
 
-**Promoting.** Copy JSON in My voting types gives the file. Save it as `plugins/<manifest id>/kind.json`, with its stages, and open a pull request; the rules in `docs/plugins-merge-safety.md` apply unchanged. There is no link between the two copies: after the merge a team's owner or admin turns the saved copy off, or both show in the picker (one Custom, one built-in).
+**Promoting.** Copy JSON in My voting types gives the file. Save it as `plugins/<manifest id>/kind.json`, with its stages, and the repository owner commits it. There is no link between the two copies: after the merge a team's owner or admin turns the saved copy off, or both show in the picker (one Custom, one built-in).
 
 **Changes to `kind-skill/SKILL.md`** (keep `party/kind-skill.spec.ts` green: examples stay valid manifests, and the Limits table still lists every `KIND_LIMITS` entry):
 
 1. **"Your job", step 3.** The answer becomes: the complete JSON in one `json` block first, then how to use it, in this order:
    - "**In your own teams, now.** In Planning Poker open the account menu, then My voting types, then New voting type. Paste the JSON, check the preview, Save, and choose the teams to turn it on in. You need to be the owner or an admin of a team. You can change it any time."
-   - "**For every team.** Open a pull request that adds it as `apps/planning-poker/plugins/<id>/kind.json`."
+   - "**For every team.** Send the JSON to the app's owner, who adds it to the repository as `apps/planning-poker/plugins/<id>/kind.json`."
      Lead with the first route. Give the second in full only when the person asks for the type to be in the repository or available to everyone.
 2. **"Check, try, merge"** keeps its content under a heading for the repository route, after a new short section for the app route (the editor shows the same problems as the check, and the preview replaces running the app locally).
 3. **"The file"** gains the two homes: in the app the `id` only has to be unique among your own voting types; in the repository it is the folder's name. In both, `points`, `confidence` and ids starting with `custom-` are taken.
@@ -434,7 +434,7 @@ Accessibility: problem lists are `role="alert"` and are announced when they chan
 5. **Stages:** "An idea with stages needs one JSON per stage. In the app, save the later stages first and turn on only the first one."
 6. **After the Limits table**, one sentence: "In the app a person can save 20 voting types and a team can have 12 of them on."
 
-`plugins/README.md` gets a short "Try it in your own team first" section pointing at My voting types, and the `custom-` prefix joins rule 3. `docs/plugins-merge-safety.md` E5 notes that saved types pass the same check in the Worker.
+`plugins/README.md` gets a short "Try it in your own team first" section pointing at My voting types, and the `custom-` prefix joins rule 3.
 
 ## 10. API
 
@@ -603,7 +603,7 @@ Built in this order, each step a commit (admins first):
 4. **Room picker:** `team` and `kindList` on `RoomViewComponent`, loading on the team room page, quick rooms' `quick-kinds.ts`, badges, `kindRev` and the New Round upgrade, the Removed state.
 5. **My voting types and the team page:** the routes, list, editor with the live check, `KindPreviewComponent` with its stand-in room, the Teams dialog, the account menu link, `SKILL.md` copied into the build, and the team page's Voting types (section 5).
 6. **Smoke test:** a creator saves a type and turns it on for a team; a member votes with it in a team room and can't edit it (`e2e/smoke.spec.ts`).
-7. **Words:** `kind-skill/SKILL.md` and `plugins/README.md` per section 9; `docs/plugins-merge-safety.md` E5; `apps/planning-poker/CLAUDE.md`.
+7. **Words:** `kind-skill/SKILL.md` and `plugins/README.md` per section 9; `apps/planning-poker/CLAUDE.md`.
 
 ## 13. Open questions for the owner
 

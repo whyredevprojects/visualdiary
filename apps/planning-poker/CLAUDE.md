@@ -132,43 +132,43 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 
 ## Key Files
 
-| File                                   | Purpose                                                                                       |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)                   |
-| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, channel-name patterns, close codes, limits (client + Worker)           |
-| `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)         |
-| `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                      |
-| `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                    |
-| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms       |
-| `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`          |
-| `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)     |
-| `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                   |
-| `src/app/teams/`                       | Teams panel (landing), team page, join page, session view (`team-session-view.ts`)            |
-| `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)       |
-| `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                       |
-| `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                   |
-| `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts`    |
-| `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                                 |
-| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end)     |
-| `src/app/services/lobby.service.ts`    | Client for a room lobby socket (partysocket); provided by the room page                       |
-| `src/app/teams/team-room-page.ts`      | Room page: lobby, joining transition, session view, history; old session links redirect       |
-| `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)       |
-| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions, voting types)       |
-| `src/app/shared/kind.ts`               | The kind contract: manifest check, `resolveKind`, `parseKind`, `checkKindSet`, `KIND_LIMITS`  |
-| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, history entries                     |
-| `src/app/shared/custom-kind.ts`        | Check path for saved voting types (client editor + Worker): `checkCustomKind`, `brokenBySave` |
-| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `plugins.generated.ts`  |
-| `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `plugins.generated.ts`; refuses `custom-` names |
-| `plugins/`                             | Plugin voting types: only `<id>/kind.json` and `README.md` (author-mergeable PRs)             |
-| `kind-skill/SKILL.md`                  | The `voting-kind` skill: the kind contract in prose (`party/kind-skill.spec.ts` pins it)      |
-| `src/app/voting-types/`                | My voting types: list, editor (live check, preview), Teams dialog (`/voting-types…`)          |
-| `src/app/teams/team-kinds.ts`          | Team page's Voting types: on/off switches, View dialog with preview                           |
-| `src/app/room/quick-kinds.ts`          | Quick rooms: a signed-in person's saved types (dynamically imported by `room.ts`)             |
-| `party/api/kinds.ts`, `kind-store.ts`  | `/api/kinds` routes and a team's voting types; their D1 statements                            |
-| `e2e/`                                 | Playwright smoke test (`playwright.config.ts` starts `e2e:server`)                            |
-| `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars                 |
-| `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                              |
-| `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                             |
+| File                                   | Purpose                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `src/app/app.routes.ts`                | Routes, all lazy; `/team/…` and `/join/…` use `signedInGuard` (itself lazy)                       |
+| `src/app/shared/team-api.ts`           | `/api` contract: DTOs, channel-name patterns, close codes, limits (client + Worker)               |
+| `src/app/shared/lobby-protocol.ts`     | Room lobby socket protocol: `LobbyState` and `parseLobbyState` (client + `RoomLobby`)             |
+| `src/app/landing/landing.ts`           | Home screen: quick room; "Your teams" (signed in) or "Sign in for teams"                          |
+| `src/app/room/room.ts`                 | Quick room: name prompt for direct link visitors, then `RoomViewComponent`                        |
+| `src/app/room/room-view.ts`            | The room UI (header, voting, confidence check, history, confetti), shared by both rooms           |
+| `src/app/services/room.service.ts`     | Core state: Yjs doc, y-partyserver provider, signals; `connectTo(roomName)`, `ended`              |
+| `src/app/auth/`                        | `AuthService`, account menu, guards (`signedInGuard`, `/sign-in` + `/auth/confirm` stubs)         |
+| `src/app/services/team-api.service.ts` | Typed `fetch` client for `/api` (`ApiError`; 401 marks the user signed out)                       |
+| `src/app/teams/`                       | Teams panel (landing), team page, join page, session view (`team-session-view.ts`)                |
+| `src/app/shared/web-awesome-teams.ts`  | Web Awesome elements only the account/team pages use (lazy, like `room/web-awesome.ts`)           |
+| `party/worker.ts`                      | Worker entry: `/api/*` → Hono app, `/parties/*` → gate → Durable Object                           |
+| `party/gate.ts`                        | WebSocket gate for rooms (auth, membership, open session, room-name format)                       |
+| `party/api/`                           | `app.ts` (Hono), `teams.ts` (routes), `store.ts` (D1 SQL), `rooms.ts` (DO RPC), `users.ts`        |
+| `party/server.ts`                      | `PlanningPoker` Durable Object (`YServer` from y-partyserver)                                     |
+| `party/lobby.ts`                       | `RoomLobby` Durable Object: a team room's lobby (presence, live session, 30-min auto-end)         |
+| `src/app/services/lobby.service.ts`    | Client for a room lobby socket (partysocket); provided by the room page                           |
+| `src/app/teams/team-room-page.ts`      | Room page: lobby, joining transition, session view, history; old session links redirect           |
+| `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)           |
+| `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions, voting types)           |
+| `src/app/shared/kind.ts`               | The kind contract: manifest check, `resolveKind`, `parseKind`, `checkKindSet`, `KIND_LIMITS`      |
+| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, history entries                         |
+| `src/app/shared/custom-kind.ts`        | Check path for saved voting types (client editor + Worker): `checkCustomKind`, `brokenBySave`     |
+| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `plugins.generated.ts`      |
+| `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `plugins.generated.ts`; refuses `custom-` names     |
+| `plugins/`                             | Plugin voting types: only `<id>/kind.json` and `README.md`, checked by `scripts/check-plugins.ts` |
+| `kind-skill/SKILL.md`                  | The `voting-kind` skill: the kind contract in prose (`party/kind-skill.spec.ts` pins it)          |
+| `src/app/voting-types/`                | My voting types: list, editor (live check, preview), Teams dialog (`/voting-types…`)              |
+| `src/app/teams/team-kinds.ts`          | Team page's Voting types: on/off switches, View dialog with preview                               |
+| `src/app/room/quick-kinds.ts`          | Quick rooms: a signed-in person's saved types (dynamically imported by `room.ts`)                 |
+| `party/api/kinds.ts`, `kind-store.ts`  | `/api/kinds` routes and a team's voting types; their D1 statements                                |
+| `e2e/`                                 | Playwright smoke test (`playwright.config.ts` starts `e2e:server`)                                |
+| `wrangler.jsonc`                       | Static assets + Worker (`/api/*`, `/parties/*`), D1, `ACCOUNTS` binding, vars                     |
+| `proxy.conf.json`                      | `ng serve` proxy: `/api` and `/parties` → `wrangler dev` (:8787)                                  |
+| `src/environments/`                    | Party host: the page's own host (`location.host`) in dev and prod                                 |
 
 ## Room Code Format
 

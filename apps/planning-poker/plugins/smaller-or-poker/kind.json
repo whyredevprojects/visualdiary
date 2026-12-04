@@ -3,17 +3,11 @@
   "id": "smaller-or-poker",
   "title": "Smaller / Planning Combo",
   "prompt": "Is it smaller than a 5?",
-  "options": [
-    { "value": "unsure", "label": "Not sure" },
-    { "value": "lt5", "label": "<5" }
-  ],
+  "options": [{ "value": "unsure", "label": "Not sure" }, { "value": "lt5", "label": "<5" }],
   "ballot": "radios",
   "visibility": "hidden",
   "results": { "layout": "per-person", "stat": "none" },
   "closeWhen": "all-answered",
   "record": false,
-  "next": [
-    { "when": { "all": "lt5" }, "kind": "smaller-than-5" },
-    { "kind": "planning-poker-100" }
-  ]
+  "next": [{ "when": { "all": "lt5" }, "kind": "smaller-than-5" }, { "kind": "planning-poker-100" }]
 }

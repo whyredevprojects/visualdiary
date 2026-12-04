@@ -7,8 +7,7 @@
 // `--check <folder>` checks that folder instead of plugins/ (the script's own tests use it).
 //
 // Node runs this file as it is, from any directory and without an install: CI runs `--check`
-// on every pull request (.github/workflows/ci.yml, job `plugins`). Keep it free of
-// dependencies. A plugin pull request can't change this script or what it imports.
+// (.github/workflows/ci.yml, job `check`). Keep it free of dependencies.
 import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

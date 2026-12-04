@@ -22,7 +22,7 @@ don't need the repository to write a kind.
    - **In your own teams, now.** In Planning Poker open the account menu, then My voting types,
      then New voting type. Paste the JSON, check the preview, Save, and choose the teams to turn
      it on in. You need to be the owner or an admin of a team. You can change it any time.
-   - **For every team.** Open a pull request that adds it as
+   - **For every team.** Send the JSON to the app's owner, who adds it to the repository as
      `apps/planning-poker/plugins/<id>/kind.json`.
 
    Lead with the first route. Give the second in full (the path, and how to check and try it:
@@ -41,18 +41,14 @@ round.
 
 ### In the repository
 
-Check, try, merge:
+For the app's owner, adding a kind to the repository:
 
 - **Check**, from the repository root (Node 22.18 or newer, nothing to install):
   `node apps/planning-poker/scripts/check-plugins.ts`. It prints `Plugin kinds: N OK (…)` or one
-  line per problem. The same check runs on every pull request.
+  line per problem. The same check runs in CI.
 - **Try**: `pnpm install` once, then `pnpm --filter planning-poker dev`. Open
   http://localhost:4200, open a quick room and pick the voting type. Once merged and deployed, a
   voting type is on offer in every room straight away (a team can turn it off for its rooms).
-- **Merge**: a pull request that changes nothing but `kind.json` files under
-  `apps/planning-poker/plugins/` (and that folder's `README.md`) can be merged by its author once
-  the checks pass. If it touches any other file it waits for the owner's review, so put nothing
-  else in it.
 
 ## The file
 

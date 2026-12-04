@@ -7,12 +7,12 @@ ballot, the results and the history itself.
 
 ## Try it in your own team first
 
-You don't need a pull request to use a voting type in your own teams. In Planning Poker, open
+You don't need the repository to use a voting type in your own teams. In Planning Poker, open
 the account menu, then **My voting types**, then **New voting type**. Paste the JSON: the editor
 runs the same check as below and shows a preview. Save it and turn it on for the teams where
 you're the owner or an admin; their rooms offer it straight away, and your later edits reach
-them from the next round. Open a pull request here when the voting type should be available to
-every team (**Copy JSON** in My voting types gives the file).
+them from the next round. When a voting type should be available to every team, send its JSON
+(**Copy JSON** in My voting types) to the repository owner, who adds it here.
 
 ## What goes in a `kind.json`
 
@@ -23,17 +23,15 @@ and what a voting type can't do. It is written so you can hand it to an AI assis
 
 ## The rules
 
-A pull request that follows these rules can be merged by its author once the checks pass.
-Anything else waits for the repository owner's review.
+The check script enforces these:
 
-1. Change files in this folder only: `apps/planning-poker/plugins/`.
-2. The folder holds this `README.md` and one folder per voting type. Each of those holds exactly
+1. The folder holds this `README.md` and one folder per voting type. Each of those holds exactly
    one file, `kind.json`. No other files, no subfolders, no symlinks.
-3. The folder's name is the voting type's `id`: 2 to 32 characters, lowercase letters, digits
+2. The folder's name is the voting type's `id`: 2 to 32 characters, lowercase letters, digits
    and dashes, starting with a letter (`triage`, `smaller-than-5`). `points` and `confidence` are
    the built-in voting types; their ids are taken. Names starting with `custom-` are taken too:
    the app gives that prefix to voting types people save in My voting types.
-4. `kind.json` must pass the check below.
+3. `kind.json` must pass the check below.
 
 Two things to keep stable once a voting type is in use, because rooms and their history refer to
 them:
@@ -57,7 +55,7 @@ It prints `Plugin kinds: 5 OK (…)`, or one line per problem, for example:
 ✗ plugins/triage/kind.json: the kind has an unknown key "colour"
 ```
 
-The same check runs on every pull request (the `plugins` check).
+The same check runs in CI.
 
 ## Try it
 
@@ -79,8 +77,8 @@ pnpm --filter planning-poker run e2e   # in a real browser (needs Playwright's C
 
 ## Where a voting type shows up
 
-Voting types from this folder are built-in voting types, shown just like Point voting. Once a
-pull request is merged and deployed, the voting type is on offer in every room at once: every
+Voting types from this folder are built-in voting types, shown just like Point voting. Once it is
+merged and deployed, the voting type is on offer in every room at once: every
 quick room, and every team room whose team hasn't turned it off. A team's owner and admins can
 turn each one off for their team. The owner can switch one off everywhere, in the app's own code
 (`DISABLED_KINDS` in `src/app/shared/kind-room.ts`); that can't be done from this folder.

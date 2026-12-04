@@ -40,10 +40,12 @@ describe("ActionBarComponent", () => {
   });
 
   // PIN: an empty-string vote counts as voted (`!= null`)
-  it("AB-04: an empty vote counts", () => {
+  it("AB-04: a vote that isn't a card isn't counted", () => {
     stub.uniquePlayers.set([ann]);
     stub.votes.set({ p1: "" });
-    expect(create().allVoted()).toBe(true);
+    expect(create().allVoted()).toBe(false);
+    stub.votes.set({ p1: "4" });
+    expect(create().allVoted()).toBe(false);
   });
 
   it.each([
@@ -93,7 +95,7 @@ describe("ActionBarComponent", () => {
       create().revealAndCopy();
       await Promise.resolve();
       await Promise.resolve();
-      expect(log).toHaveBeenCalledWith("Failed to copy final points", err);
+      expect(log).toHaveBeenCalledWith("Failed to copy the result", err);
     });
   });
 });

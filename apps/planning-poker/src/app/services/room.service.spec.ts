@@ -3,10 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { FakeProvider, fakeProviderFactory } from "../../testing/fake-provider";
 import { CHECK, CHECK_SETTINGS } from "../../testing/kinds";
+import { POINTS } from "../kinds/core";
+import { optionLabels } from "../shared/kind";
 import type { HistoryEntry } from "../shared/room-protocol";
 import { RoomService, Y_PROVIDER_FACTORY } from "./room.service";
 
 const T0 = 1_700_000_000_000;
+/** What a point-voting round with no votes records, besides its story, time, votes and players. */
+const EMPTY_ROUND = {
+  kindId: "points",
+  kindTitle: "Point voting",
+  outcome: "",
+  line: "No numeric votes",
+  labels: optionLabels(POINTS, {}),
+};
 type Uuid = `${string}-${string}-${string}-${string}-${string}`;
 
 let svc: RoomService;
@@ -139,7 +149,7 @@ describe("connect / disconnect / observer", () => {
       s.set("timerVisible", true);
       d.getMap("votes").set("me", "5");
       d.getArray<HistoryEntry>("history").push([
-        { story: "S", timestamp: T0, votes: {}, players: {} },
+        { story: "S", timestamp: T0, votes: {}, players: {}, ...EMPTY_ROUND },
       ]);
     });
     p.custom(JSON.stringify({ type: "time", now: T0 + 500 }));
@@ -300,6 +310,7 @@ describe("voting and history", () => {
     timestamp,
     votes: {},
     players: {},
+    ...EMPTY_ROUND,
   });
   const history = () => p.doc.getArray<HistoryEntry>("history").toArray();
   const seedHistory = (entries: HistoryEntry[]) =>
@@ -329,6 +340,11 @@ describe("voting and history", () => {
       timestamp: T0,
       votes: { me: "5", p9: "8" },
       players: { me: "Ann", p9: "Cy", p2: "Bob" },
+      kindId: "points",
+      kindTitle: "Point voting",
+      outcome: "6.5",
+      line: "Avg: 6.5",
+      labels: optionLabels(POINTS, {}),
     });
     expect(svc.phase()).toBe("revealed");
     expect(svc.timerState()).toBe("idle");
@@ -568,7 +584,7 @@ describe("server messages", () => {
 describe("derived signals", () => {
   beforeEach(() => join());
 
-  it("SVC-DER-04: players follow the pointPlayers rules", () => {
+  it("SVC-DER-04: players follow the roomPlayers rules", () => {
     p.remote((d) => {
       d.getMap("votes").set("p9", "5");
       d.getMap("names").set("p9", "Cy");

@@ -11,7 +11,7 @@ import {
 import {
   KIND_KEY,
   kindDeadline,
-  roomKind,
+  playedKind,
   roundEntry,
   SETTINGS_KEY,
   STAGE_KEY,
@@ -54,7 +54,7 @@ const SERVER_ORIGIN = "planning-poker-server";
 // connected (non-observers, by peerId, from server-side awareness) has answered as the kind
 // says, when a client asks, or, for a kind with a `timer`, when the countdown a client started
 // runs out (a DO alarm). It records them and moves the room on to the next kind. Every other
-// round is revealed by a client, as point voting always was.
+// round, including the default kind's, is revealed by a client.
 export class PlanningPoker extends YServer<Env> {
   // NOTE: this class relies on `hibernate` being false (the partyserver default): the Yjs doc,
   // server-side awareness, the evaluation state below and getConnections() all live in memory
@@ -363,10 +363,12 @@ export class PlanningPoker extends YServer<Env> {
     return typeof value === "string" ? value : "";
   }
 
-  /** The kind being played: the picked one, or the one its `next` rules led to. */
+  /**
+   * The kind being played: the picked one, or the one its `next` rules led to. Null while the room
+   * plays the default kind, which has nothing for the server to do (contract.spec.ts).
+   */
   private playedKind(): ResolvedKind | null {
-    const picked = roomKind(this.session.get(KIND_KEY));
-    return picked && (roomKind(this.session.get(STAGE_KEY)) ?? picked);
+    return playedKind(this.session.get(KIND_KEY), this.session.get(STAGE_KEY));
   }
 
   private clearTimer(): void {

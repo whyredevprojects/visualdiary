@@ -1,6 +1,5 @@
 // Pure derivations behind RoomService's computed signals (kept free of Angular/Yjs so they
 // can be tested as plain functions).
-import { POINTS } from "../kinds/core";
 import { parseVote, type ResolvedKind, type Settings } from "../shared/kind";
 import type { HistoryEntry } from "../shared/room-protocol";
 
@@ -14,7 +13,7 @@ export interface Player {
 
 /**
  * The votes that count in a round (peerId → vote): one of the round's options, and not an
- * observer's. Point voting predates kinds, so there anything stored as a vote counts as cast.
+ * observer's.
  */
 export function roundBallots(
   kind: ResolvedKind,
@@ -25,14 +24,13 @@ export function roundBallots(
   const observers = new Set(players.filter((p) => p.observer).map((p) => p.peerId));
   return Object.fromEntries(
     Object.entries(votes).filter(
-      ([peerId, vote]) =>
-        !observers.has(peerId) && (kind === POINTS || parseVote(kind, settings, vote) !== null),
+      ([peerId, vote]) => !observers.has(peerId) && parseVote(kind, settings, vote) !== null,
     ),
   );
 }
 
-/** Point voting: deduped by name, keeping departed voters until the round is cleared. */
-export function pointPlayers(
+/** The room's players: deduped by name, keeping departed voters until the round is cleared. */
+export function roomPlayers(
   online: Player[],
   votes: Record<string, string>,
   names: Record<string, string>,
@@ -56,7 +54,7 @@ export function pointPlayers(
 
 /**
  * Fills in missing voter names in history entries. `currentPlayers` are the online players
- * (already deduped by name, as `pointPlayers` does).
+ * (already deduped by name, as `roomPlayers` does).
  */
 export function resolveHistory(
   history: HistoryEntry[],

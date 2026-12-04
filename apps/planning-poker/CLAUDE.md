@@ -106,7 +106,7 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   the team and makes someone else owner; the old owner then becomes an admin
 - **Voting types ("kinds")**: a kind is one JSON manifest (`shared/kind.ts`, schema 1:
   `checkManifest`, `resolveKind`, `parseKind`, `checkKindSet`). Three sources: core
-  (`kinds/core.ts`: Point voting), the repository's
+  (`kinds/core.ts`: Point voting, the default kind `DEFAULT_KIND`), the repository's
   `plugins/<id>/kind.json` (collected into `kinds/plugins.generated.ts` by
   `scripts/check-plugins.ts`, loaded by `kinds/registry.ts` as a small lazy chunk when a room
   opens, never in `main`), and voting types people save in the app
@@ -114,7 +114,8 @@ that deploy because nobody used the app yet). Don't take it as precedent.
   editor and by the Worker on every save and read). `kinds/builtin.ts` lists the built-in ones.
   A room copies the resolved kind into its Yjs doc when it picks it, so a running round never
   changes. A merged plugin kind is live in every room at once; the kill switch is
-  `DISABLED_KINDS` in `shared/kind-room.ts`.
+  `DISABLED_KINDS` in `shared/kind-room.ts`. There is one voting path: point voting plays its
+  manifest through the same runtime as every other kind, with no special cases.
   Spec: `docs/planning-poker/custom-kinds-ux.md` (repo root); plugin rules: `plugins/README.md`
   and `kind-skill/SKILL.md` (also copied into the build as `/kind-skill/SKILL.md`)
 - **What a room offers**: each team stores overrides in `team_kind_settings`: built-in types
@@ -155,9 +156,9 @@ that deploy because nobody used the app yet). Don't take it as precedent.
 | `party/worker-tests/`                  | API + gate tests in workerd, local D1, fake accounts service (`env.ACCOUNTS.devSignIn`)           |
 | `migrations/`                          | Planning Poker's own D1 schema (teams, members, invites, rooms, sessions, voting types)           |
 | `src/app/shared/kind.ts`               | The kind contract: manifest check, `resolveKind`, `parseKind`, `checkKindSet`, `KIND_LIMITS`      |
-| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, history entries                         |
+| `src/app/shared/kind-room.ts`          | A kind in a room: Yjs keys, `DISABLED_KINDS`, `roomKind`, `playedKind`, history entries           |
 | `src/app/shared/custom-kind.ts`        | Check path for saved voting types (client editor + Worker): `checkCustomKind`, `brokenBySave`     |
-| `src/app/kinds/`                       | `core.ts` (Point voting), `registry.ts` (plugin kinds), `builtin.ts`, `plugins.generated.ts`      |
+| `src/app/kinds/`                       | `core.ts` (`DEFAULT_KIND`: Point voting), `registry.ts`, `builtin.ts`, `plugins.generated.ts`     |
 | `scripts/check-plugins.ts`             | Checks `plugins/` (CI runs `--check`), writes `plugins.generated.ts`; refuses `custom-` names     |
 | `plugins/`                             | Plugin voting types: only `<id>/kind.json` and `README.md`, checked by `scripts/check-plugins.ts` |
 | `kind-skill/SKILL.md`                  | The `voting-kind` skill: the kind contract in prose (`party/kind-skill.spec.ts` pins it)          |
@@ -244,13 +245,15 @@ All room state lives in `RoomService` via Yjs maps:
   (`timerState`, `timerEndTime`, `timerRemainingOnPause`, `timerDuration`, `timerVisible`; a
   kind's `timer` reuses the first three, see below) and the kind keys of
   `shared/kind-room.ts`: `kind`
-  (the picked kind, resolved; missing = point voting), `stage` (the `next` stage being played,
+  (the picked kind, resolved; missing = the room never picked one and plays the default kind,
+  point voting; picking point voting stores it like any kind), `stage` (the `next` stage being played,
   server-written), `settings` (the round's settings),
   `kindRev` (the picked saved type's `rev`; New Round takes a newer version, never an older one)
   Rooms written by older clients may also hold `labs`, `mode`, `check` and `itemUrl` (removed
   features); nothing reads them
 - `votes` map: `peerId → vote value`
-- `history` array: past rounds
+- `history` array: past rounds, each written by `roundEntry` with `kindId`, `kindTitle`,
+  `outcome`, `line` and `labels` (entries from before every round recorded these aren't migrated)
 
 Yjs awareness tracks connected players with name + peerId.
 

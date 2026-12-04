@@ -238,7 +238,22 @@ describe("team rooms", () => {
     render({ team: true, kindList: { off: ["points"], kinds: [] } });
     await loaded();
     expect(stub.selectKind).not.toHaveBeenCalled();
-    expect(buttons().map(text)[0]).toBe("Point voting Removed");
+    // Shown after the types on, like any picked type the team no longer offers
+    expect(buttons().map(text)).toEqual([
+      ...plugins.map((kind) => kind.title),
+      "Point voting Removed",
+    ]);
+    const removed = button("Point voting Removed");
+    expect(removed.getAttribute("aria-checked")).toBe("true");
+    expect(removed.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("PICK-26b: a room that picked point voting itself stays on it, marked Removed", async () => {
+    stub.usingDefaultKind.set(false);
+    render({ team: true, kindList: { off: ["points"], kinds: [] } });
+    await loaded();
+    expect(stub.selectKind).not.toHaveBeenCalled();
+    expect(buttons().map(text)).toContain("Point voting Removed");
   });
 
   it("PICK-27: with nothing playable on, point voting stays offered", async () => {

@@ -9,7 +9,7 @@ import {
   signal,
 } from "@angular/core";
 import confetti from "canvas-confetti";
-import { POINTS } from "../kinds/core";
+import { DEFAULT_KIND } from "../kinds/core";
 import { loadPluginKinds } from "../kinds/registry";
 import { RoomService } from "../services/room.service";
 import type { ResolvedKind } from "../shared/kind";
@@ -21,7 +21,6 @@ import { OptionResultsComponent } from "./option-results/option-results";
 import { ParticipantsListComponent } from "./participants-list/participants-list";
 import { SessionHeaderComponent } from "./session-header/session-header";
 import { TimerComponent } from "./timer/timer";
-import { VotingDeviationChartComponent } from "./voting-deviation-chart/voting-deviation-chart";
 import { VotingHistoryComponent } from "./voting-history/voting-history";
 
 /**
@@ -38,7 +37,6 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
     ParticipantsListComponent,
     ActionBarComponent,
     VotingHistoryComponent,
-    VotingDeviationChartComponent,
     TimerComponent,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -48,22 +46,7 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
 
       <div class="kind-picker">
         <div class="kinds" role="radiogroup" aria-label="Voting type">
-          @if (pointsShown()) {
-            <wa-button
-              size="s"
-              [attr.variant]="playing(points) ? 'brand' : 'neutral'"
-              [attr.appearance]="playing(points) ? 'filled' : 'outlined'"
-              role="radio"
-              [attr.aria-checked]="playing(points)"
-              (click)="room.selectKind(points)"
-            >
-              {{ points.title }}
-              @if (pointsRemoved()) {
-                <wa-badge variant="neutral" pill>Removed</wa-badge>
-              }
-            </wa-button>
-          }
-          @for (kind of pluginKinds(); track kind.id) {
+          @for (kind of builtinKinds(); track kind.id) {
             <wa-button
               size="s"
               [attr.variant]="playing(kind) ? 'brand' : 'neutral'"
@@ -179,7 +162,6 @@ import { VotingHistoryComponent } from "./voting-history/voting-history";
       <app-participants-list />
       <app-action-bar />
       <app-voting-history />
-      <app-voting-deviation-chart />
     </div>
 
   `,
@@ -220,7 +202,7 @@ export class RoomViewComponent {
   readonly sessionLabel = input<string | null>(null);
   /**
    * A team room: the picker offers exactly the voting types the team has on (`kindList`). A
-   * quick room offers every built-in one (point voting and the plugin kinds) and the saved types
+   * quick room offers every built-in one (the default kind and the plugin kinds) and the saved types
    * in `kindList`.
    */
   readonly team = input(false);
@@ -230,16 +212,21 @@ export class RoomViewComponent {
    */
   readonly kindList = input<TeamKindsDto | null>(null);
 
-  readonly points = POINTS;
   private readonly loadedPlugins = signal<readonly ResolvedKind[] | null>(null);
   private readonly off = computed(() => new Set(this.kindList()?.off ?? []));
   /**
-   * The plugin kinds this room can pick: those not turned off (a quick room turns none off).
-   * Team rooms offer none until the team's list loads too.
+   * The built-in kinds this room can pick (the default kind, then the plugin kinds), less those
+   * turned off (a quick room turns none off). Team rooms offer only the default kind until the
+   * team's list loads, and fall back to it when nothing the team has on can be played (every
+   * type off, or the saved ones need fixing).
    */
-  readonly pluginKinds = computed(() => {
-    if (this.team() && !this.kindList()) return [];
-    return (this.loadedPlugins() ?? []).filter((kind) => !this.off().has(kind.id));
+  readonly builtinKinds = computed((): readonly ResolvedKind[] => {
+    if (this.team() && !this.kindList()) return [DEFAULT_KIND];
+    const plugins = this.loadedPlugins();
+    const on = [DEFAULT_KIND, ...(plugins ?? [])].filter((kind) => !this.off().has(kind.id));
+    const nothingOn =
+      this.team() && plugins !== null && on.length === 0 && !this.kindList()?.kinds.length;
+    return nothingOn ? [DEFAULT_KIND] : on;
   });
   /**
    * The saved types offered, by title. A button whose title another one in the picker shares
@@ -247,11 +234,7 @@ export class RoomViewComponent {
    */
   readonly savedKinds = computed(() => {
     const saved = this.kindList()?.kinds ?? [];
-    const titles = [
-      POINTS.title,
-      ...this.pluginKinds().map((k) => k.title),
-      ...saved.map((k) => k.kind.title),
-    ];
+    const titles = [...this.builtinKinds().map((k) => k.title), ...saved.map((k) => k.kind.title)];
     return saved.map((entry) => {
       const by = entry.createdByName ?? "a former member";
       const shared = titles.filter((t) => t === entry.kind.title).length > 1;
@@ -264,37 +247,13 @@ export class RoomViewComponent {
     });
   });
   /**
-   * Team rooms: nothing the team has on can be played (every type off, or the saved ones need
-   * fixing), so point voting stays offered as the fallback.
-   */
-  private readonly nothingOn = computed(
-    () =>
-      this.team() &&
-      this.kindList() !== null &&
-      this.loadedPlugins() !== null &&
-      this.off().has(POINTS.id) &&
-      this.pluginKinds().length === 0 &&
-      this.savedKinds().length === 0,
-  );
-  /** Team rooms: whether the team has point voting on. */
-  private readonly pointsOn = computed(
-    () => !this.team() || !this.off().has(POINTS.id) || this.nothingOn(),
-  );
-  /** The room plays point voting though the team turned it off: shown, marked Removed. */
-  readonly pointsRemoved = computed(
-    () => !this.pointsOn() && this.room.pickedKind().id === POINTS.id,
-  );
-  readonly pointsShown = computed(() => this.pointsOn() || this.pointsRemoved());
-  /**
-   * Team rooms: the picked kind once the team's list no longer offers it (turned off, deleted,
-   * or needing fixing). The room keeps playing its copy until it picks another type.
+   * Team rooms: the picked kind (the default kind included) once the team's list no longer offers
+   * it (turned off, deleted, or needing fixing). The room keeps playing its copy until it picks another type.
    */
   readonly removedKind = computed(() => {
     const picked = this.room.pickedKind();
-    if (!this.team() || !this.kindList() || this.loadedPlugins() === null || picked === POINTS) {
-      return null;
-    }
-    const offered = [...this.pluginKinds(), ...this.savedKinds().map((k) => k.kind)];
+    if (!this.team() || !this.kindList() || this.loadedPlugins() === null) return null;
+    const offered = [...this.builtinKinds(), ...this.savedKinds().map((k) => k.kind)];
     return offered.some((k) => k.id === picked.id) ? null : picked;
   });
 
@@ -307,14 +266,15 @@ export class RoomViewComponent {
 
   constructor() {
     effect(() => this.room.setKindList(this.kindList()?.kinds ?? []));
-    // A team that turned point voting off: a room still on it, before anyone voted, moves to the
-    // first type the team has on. Every client picks the same one, so their writes agree.
+    // A team that turned the default kind off: a room that never picked a kind, before anyone
+    // voted, moves to the first type the team has on. Every client picks the same one, so their
+    // writes agree. (A room that picked a kind keeps it, marked Removed, until it picks another.)
     effect(() => {
-      if (!this.pointsRemoved()) return;
+      if (!this.room.usingDefaultKind() || this.removedKind() === null) return;
       if (this.room.phase() !== "voting" || Object.keys(this.room.votes()).length > 0) return;
-      const [plugin] = this.pluginKinds();
+      const [builtin] = this.builtinKinds();
       const [saved] = this.savedKinds();
-      if (plugin) this.room.selectKind(plugin);
+      if (builtin) this.room.selectKind(builtin);
       else if (saved) this.room.selectKind(saved.kind, saved.rev);
     });
     loadPluginKinds().then(

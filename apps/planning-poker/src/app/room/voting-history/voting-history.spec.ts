@@ -14,24 +14,6 @@ beforeEach(() => {
   c = TestBed.runInInjectionContext(() => new VotingHistoryComponent());
 });
 
-describe("averages", () => {
-  it.each([
-    [{ a: "3", b: "5" }, "4"],
-    [{ a: "1", b: "2" }, "1.5"],
-    [{ a: "1", b: "2", c: "2" }, "1.7"],
-    [{ a: "0" }, "0"],
-    [{ a: "?" }, null],
-    [{}, null],
-  ])("VH-07: averageValue(%o)", (votes, value) => {
-    expect(c.averageValue(votes)).toBe(value);
-  });
-
-  it("VH-07: calcAverage", () => {
-    expect(c.calcAverage({ a: "3", b: "5" })).toBe("Avg: 4");
-    expect(c.calcAverage({ a: "?" })).toBe("No numeric votes");
-  });
-});
-
 describe("edit flow", () => {
   it("VH-08: saving trims and clears editing", () => {
     c.startEdit(T0, "Old");

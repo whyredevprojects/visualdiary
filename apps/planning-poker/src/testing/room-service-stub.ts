@@ -36,6 +36,8 @@ export function createRoomServiceStub() {
     uniquePlayers,
     kind,
     pickedKind: kind,
+    /** RoomService derives it from the doc; tests set it (true: the room never picked a kind). */
+    usingDefaultKind: signal(true),
     settings,
     kindRev: signal(0),
     options: computed(() => optionsOf(kind(), settings())),

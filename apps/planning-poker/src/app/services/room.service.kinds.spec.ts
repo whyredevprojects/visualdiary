@@ -1,11 +1,12 @@
 // RoomService and voting kinds (shared/kind.ts): what a room stores, and what a client derives
-// from it. The points-only behaviour is pinned by room.service.spec.ts.
+// from it. Point voting is the default kind and plays by the same rules.
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { FakeProvider, fakeProviderFactory } from "../../testing/fake-provider";
 import { GATE, MOOD, POLL, POLL_SETTINGS, SIZE } from "../../testing/kinds";
-import { POINTS } from "../kinds/core";
+import { DEFAULT_KIND, POINTS } from "../kinds/core";
+import { optionLabels } from "../shared/kind";
 import type { HistoryEntry } from "../shared/room-protocol";
 import { RoomService, Y_PROVIDER_FACTORY } from "./room.service";
 
@@ -45,9 +46,11 @@ afterEach(() => {
 });
 
 describe("the room's kind", () => {
-  it("SVC-KIND-01: a room that stores none plays point voting", () => {
+  it("SVC-KIND-01: a room that stores none plays the default kind, point voting", () => {
+    expect(DEFAULT_KIND).toBe(POINTS);
     expect(svc.kind()).toBe(POINTS);
     expect(svc.pickedKind()).toBe(POINTS);
+    expect(svc.usingDefaultKind()).toBe(true);
     expect(svc.options().map((o) => o.value)).toEqual([
       "0",
       "1",
@@ -67,10 +70,16 @@ describe("the room's kind", () => {
   it.each([
     ["garbage", { schema: 1, id: "x" }],
     ["text", "size"],
-    ["a kind calling itself point voting", { ...SIZE, id: "points" }],
-  ])("SVC-KIND-02: %s in the doc reads as point voting", (_, stored) => {
+  ])("SVC-KIND-02: %s in the doc reads as the default kind", (_, stored) => {
     p.remote((d) => session(d).set("kind", stored));
     expect(svc.kind()).toBe(POINTS);
+    expect(svc.usingDefaultKind()).toBe(true);
+  });
+
+  it("SVC-KIND-02b: a stored kind with point voting's id is played as stored", () => {
+    p.remote((d) => session(d).set("kind", { ...SIZE, id: "points" }));
+    expect(svc.kind()).toEqual({ ...SIZE, id: "points" });
+    expect(svc.usingDefaultKind()).toBe(false);
   });
 
   it("SVC-KIND-03: plays the kind another client picked", () => {
@@ -115,13 +124,14 @@ describe("the room's kind", () => {
     expect(svc.votes()).toEqual({ me: "up" });
   });
 
-  it("SVC-KIND-06: back to point voting removes the kind from the doc", () => {
+  it("SVC-KIND-06: picking point voting stores it like any kind", () => {
     svc.selectKind(MOOD);
     svc.vote("up");
     svc.selectKind(POINTS);
-    expect(session().has("kind")).toBe(false);
-    expect(svc.kind()).toBe(POINTS);
+    expect(session().get("kind")).toEqual(POINTS);
+    expect(svc.kind()).toEqual(POINTS);
     expect(svc.votes()).toEqual({});
+    expect(svc.usingDefaultKind()).toBe(false);
   });
 
   it("SVC-KIND-08: plays the stage the server moved the room on to", () => {
@@ -208,15 +218,42 @@ describe("ballots and results", () => {
     expect(svc.ballots()).toEqual({});
   });
 
-  it("SVC-KIND-16: point voting counts whatever is stored, as it always has", () => {
-    p.remote((d) => votes(d).set("p9", "4"));
-    expect(svc.ballots()).toEqual({ p9: "4" });
-    // ...but only cards of the deck make the average
+  it("SVC-KIND-16: point voting counts only its cards", () => {
+    p.remote((d) => {
+      votes(d).set("p9", "4");
+      votes(d).set("p8", "");
+    });
+    expect(svc.ballots()).toEqual({});
     expect(svc.summary().line).toBe("No numeric votes");
   });
 });
 
 describe("revealVotes", () => {
+  it("SVC-KIND-17b: revealing point voting records a kind entry, invalid votes left out", () => {
+    svc.updateStoryName("S");
+    svc.vote("5");
+    p.remote((d) => {
+      votes(d).set("p9", "8");
+      votes(d).set("p8", "4");
+      d.getMap("names").set("p9", "Cy");
+    });
+    svc.revealVotes();
+    expect(history()).toEqual([
+      {
+        story: "S",
+        timestamp: T0,
+        votes: { me: "5", p9: "8" },
+        players: { me: "Ann", p9: "Cy" },
+        kindId: "points",
+        kindTitle: "Point voting",
+        outcome: "6.5",
+        line: "Avg: 6.5",
+        labels: optionLabels(POINTS, {}),
+      },
+    ]);
+    expect(svc.phase()).toBe("revealed");
+  });
+
   it("SVC-KIND-17: records the round as its kind sums it up", () => {
     svc.selectKind(MOOD);
     svc.updateStoryName("Sprint 12");

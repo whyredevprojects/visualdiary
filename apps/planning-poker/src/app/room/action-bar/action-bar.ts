@@ -20,7 +20,7 @@ import { RoomService } from "../../services/room.service";
             @if (averageValue() !== null) {
               <wa-copy-button
                 [attr.value]="averageValue()"
-                copy-label="Copy final points"
+                copy-label="Copy result"
                 success-label="Copied!"
               ></wa-copy-button>
             }
@@ -123,8 +123,8 @@ export class ActionBarComponent {
   });
 
   /**
-   * Final points for the round (formatted average); null if there are no numeric votes, or the
-   * kind doesn't average.
+   * The round's average, for kinds whose result is a mean (`results.stat: "mean"`); null if there
+   * are no numeric votes, or the kind doesn't average.
    */
   readonly averageValue = computed(() =>
     this.room.kind().results.stat === "mean" ? this.room.summary().outcome || null : null,
@@ -133,7 +133,7 @@ export class ActionBarComponent {
   /** The round's result in one line, as the kind sums it up. */
   readonly averageText = computed(() => this.room.summary().line);
 
-  /** Reveals votes and copies the final points (average) to the clipboard. */
+  /** Reveals votes and, for a kind whose result is a mean, copies the average to the clipboard. */
   revealAndCopy(): void {
     this.room.revealVotes();
     // Read after the reveal, which may have counted the kind's default for some
@@ -141,6 +141,6 @@ export class ActionBarComponent {
     if (value === null) return;
     navigator.clipboard
       .writeText(value)
-      .catch((err: unknown) => console.error("Failed to copy final points", err));
+      .catch((err: unknown) => console.error("Failed to copy the result", err));
   }
 }

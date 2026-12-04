@@ -1,6 +1,7 @@
 // Rounds the server closes: kinds with `closeWhen` (src/app/shared/kind.ts). The kinds here
 // are the tests' own, not the plugin kinds, so a plugin change can't break these.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POINTS } from "../src/app/kinds/core";
 import type { ResolvedKind, Settings } from "../src/app/shared/kind";
 import {
   CHECK,
@@ -174,10 +175,20 @@ describe("a round that closes when everyone has answered", () => {
 });
 
 describe("what the server leaves alone", () => {
-  it("SRV-KIND-12: a room without a kind (point voting)", async () => {
+  it("SRV-KIND-12: a room without a kind (the default kind, point voting)", async () => {
     await vote("p1", "5");
     await vote("p2", "5");
     expect(h.session.toJSON()).toEqual({ phase: "voting", storyName: "Story A" });
+    expect(h.history()).toEqual([]);
+  });
+
+  it("SRV-KIND-12b: a room that picked point voting itself is left alone too", async () => {
+    await play(POINTS);
+    await vote("p1", "5");
+    await vote("p2", "5");
+    await h.request(ann.conn, { type: "close", kind: "points" });
+    expect(h.session.get("phase")).toBe("voting");
+    expect(h.session.has("stage")).toBe(false);
     expect(h.history()).toEqual([]);
   });
 

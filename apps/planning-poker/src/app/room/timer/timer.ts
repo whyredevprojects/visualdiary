@@ -160,7 +160,7 @@ export class TimerComponent implements OnInit {
   readonly isObserver = input(false);
   /**
    * Fixed countdown mode (a kind's `timer`): counts down to this local-clock timestamp, with
-   * no controls. When unset, the timer shows the room's shared point-voting timer.
+   * no controls. When unset, the timer shows the room's free timer.
    */
   readonly endTime = input<number | null>(null);
   /** With `endTime`: freeze the display at the time remaining at this moment. */

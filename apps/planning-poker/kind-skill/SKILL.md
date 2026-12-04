@@ -103,7 +103,7 @@ A listed kind has at least 2 options.
 | Key |  | Value |
 | --- | --- | --- |
 | `layout` | required | `"per-person"`: each answer next to its voter. `"per-option"`: that, plus a row per option with its count and its voters. |
-| `stat` | required | The result line. `"mean"`: the average of the chosen options' `weight`, as `Avg: 5.3`; options without a weight are skipped, and at least one listed option must have one. `"mode"`: the most chosen option, as `🟢 Fits (3 of 5)` or `Tie: A, B (2 each)`. `"none"`: only `5 votes`. |
+| `stat` | required | The result line. `"mean"`: the average of the chosen options' `weight`, as `Avg: 5.3`; options without a weight are skipped, and at least one listed option must have one. With `"mean"`, whoever presses Reveal gets the average copied to their clipboard, and the result has a copy button. `"mode"`: the most chosen option, as `🟢 Fits (3 of 5)` or `Tie: A, B (2 each)`. `"none"`: only `5 votes`. |
 | `celebrate` | optional | `"unanimous"`: confetti when at least two people answered and all agree. In a kind with weights, answers without a weight are ignored for this. Default: no confetti. |
 
 ### A setting

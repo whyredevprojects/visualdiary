@@ -6,9 +6,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { POINTS } from "../../kinds/core";
 import { type HistoryEntry, RoomService } from "../../services/room.service";
-import { summarize } from "../../shared/kind";
 import { parseTicketUrl } from "./ticket-url";
 
 @Component({
@@ -65,32 +63,19 @@ import { parseTicketUrl } from "./ticket-url";
                   ></wa-icon>
                 </div>
               }
-              <div class="meta" [class.kind]="!!entry.kindId">
+              <div class="meta">
                 <span class="timestamp">{{ entry.timestamp | date: 'M/d/yyyy h:mm a' }}</span>
-                @if (entry.kindId) {
-                  <span class="average">
-                    {{ entry.line }}
-                    @if (entry.outcome; as value) {
-                      <wa-copy-button
-                        [attr.value]="value"
-                        copy-label="Copy result"
-                        success-label="Copied!"
-                      ></wa-copy-button>
-                    }
-                  </span>
-                  <span class="timestamp">{{ entry.kindTitle }}</span>
-                } @else {
-                  <span class="average">
-                    {{ calcAverage(entry.votes) }}
-                    @if (averageValue(entry.votes); as value) {
-                      <wa-copy-button
-                        [attr.value]="value"
-                        copy-label="Copy points"
-                        success-label="Copied!"
-                      ></wa-copy-button>
-                    }
-                  </span>
-                }
+                <span class="average">
+                  {{ entry.line }}
+                  @if (entry.outcome; as value) {
+                    <wa-copy-button
+                      [attr.value]="value"
+                      copy-label="Copy result"
+                      success-label="Copied!"
+                    ></wa-copy-button>
+                  }
+                </span>
+                <span class="timestamp">{{ entry.kindTitle }}</span>
               </div>
             </div>
             <wa-divider style="margin: var(--wa-space-s) 0"></wa-divider>
@@ -187,13 +172,9 @@ import { parseTicketUrl } from "./ticket-url";
       min-width: 160px;
     }
 
+    /* A kind's result line can be long: it wraps instead of widening the card */
     .meta {
       text-align: right;
-      flex-shrink: 0;
-    }
-
-    /* A kind's result line can be long: it wraps instead of widening the card */
-    .meta.kind {
       flex-shrink: 1;
       min-width: 7.5rem;
     }
@@ -272,9 +253,9 @@ export class VotingHistoryComponent {
 
   readonly ticket = parseTicketUrl;
 
-  /** A vote as the round showed it; point-voting rounds stored the text itself. */
+  /** A vote as the round showed it. */
   voteText(entry: HistoryEntry, vote: string): string {
-    return entry.labels?.[vote] ?? vote;
+    return entry.labels[vote] ?? vote;
   }
 
   /** An anonymous round: how many chose each option. */
@@ -285,15 +266,5 @@ export class VotingHistoryComponent {
       counts.set(text, (counts.get(text) ?? 0) + 1);
     }
     return Array.from(counts, ([text, count]) => ({ text, count }));
-  }
-
-  // Point-voting rounds store only the votes: they are summed up as point voting does today.
-
-  averageValue(votes: Record<string, string>): string | null {
-    return summarize(POINTS, {}, Object.values(votes)).outcome || null;
-  }
-
-  calcAverage(votes: Record<string, string>): string {
-    return summarize(POINTS, {}, Object.values(votes)).line;
   }
 }

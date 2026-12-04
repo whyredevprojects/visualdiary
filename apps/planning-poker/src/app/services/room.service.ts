@@ -3,7 +3,7 @@ import YProvider from "y-partyserver/provider";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { environment } from "../../environments/environment";
-import { POINTS } from "../kinds/core";
+import { DEFAULT_KIND } from "../kinds/core";
 import {
   isAnonymous,
   missingSettings,
@@ -18,6 +18,7 @@ import {
   KIND_KEY,
   KIND_REV_KEY,
   kindDeadline,
+  playedKind,
   roomKind,
   roundEntry,
   SETTINGS_KEY,
@@ -28,7 +29,7 @@ import {
 } from "../shared/kind-room";
 import { type ClientMessage, type HistoryEntry, parseServerMessage } from "../shared/room-protocol";
 import { anonymousRoomName, CLOSE_CODES, PARTY, type TeamKindDto } from "../shared/team-api";
-import { type Player, pointPlayers, resolveHistory, roundBallots } from "./room-logic";
+import { type Player, resolveHistory, roomPlayers, roundBallots } from "./room-logic";
 
 export type { Player } from "./room-logic";
 
@@ -93,7 +94,7 @@ export class RoomService {
   readonly timerVisible = signal(false);
 
   // --- The voting kind (see shared/kind.ts). Stored resolved in the doc, so every client plays
-  // the same rules; whatever isn't a kind this client can play reads as point voting. ---
+  // the same rules; whatever isn't a kind this client can play reads as the default kind. ---
   private readonly kindRaw = signal<unknown>(undefined);
   private readonly stageRaw = signal<unknown>(undefined);
   private readonly settingsRaw = signal<unknown>(undefined);
@@ -104,16 +105,12 @@ export class RoomService {
   readonly kindRev = signal(0);
   /** The saved types this client's picker offers, newest versions (see `setKindList`). */
   private kindList: readonly TeamKindDto[] = [];
-  /** The kind the room picked. Missing in the doc (older rooms) = point voting. */
-  readonly pickedKind = computed(() => {
-    const kind = roomKind(this.kindRaw());
-    return !kind || kind.id === POINTS.id ? POINTS : kind;
-  });
+  /** The kind the room picked. Nothing playable in the doc = the default kind. */
+  readonly pickedKind = computed(() => roomKind(this.kindRaw()) ?? DEFAULT_KIND);
   /** The kind being played: the picked one, or the one its `next` rules led to. */
-  readonly kind = computed(() => {
-    const picked = this.pickedKind();
-    return picked === POINTS ? picked : (roomKind(this.stageRaw()) ?? picked);
-  });
+  readonly kind = computed(() => playedKind(this.kindRaw(), this.stageRaw()) ?? DEFAULT_KIND);
+  /** The room never picked a (playable) kind, so it plays the default kind. */
+  readonly usingDefaultKind = computed(() => roomKind(this.kindRaw()) === null);
   readonly settings = computed(() => parseSettings(this.kind(), this.settingsRaw()));
   readonly options = computed(() => optionsOf(this.kind(), this.settings()));
   /** Vote value → the option's text. */
@@ -146,7 +143,7 @@ export class RoomService {
 
   /** Deduped by name, keeping departed voters until the round is cleared. */
   readonly uniquePlayers = computed(() =>
-    pointPlayers(this.players(), this.votes(), this.peerNames()),
+    roomPlayers(this.players(), this.votes(), this.peerNames()),
   );
   readonly onlineCount = computed(() => this.uniquePlayers().filter((p) => !p.offline).length);
 
@@ -415,33 +412,23 @@ export class RoomService {
       if (!p.offline) playerNames[p.peerId] = p.name;
     });
 
-    const currentVotes: Record<string, string> = {};
-    votesMap.forEach((val, key) => {
-      currentVotes[key] = val as string;
-    });
     const story = (sessionMap.get("storyName") as string) || "";
 
     this.doc.transact(() => {
-      if (kind === POINTS) {
+      const ballots = { ...this.ballots() };
+      const { defaultValue } = kind;
+      if (defaultValue !== undefined) {
+        // Everyone present who hasn't chosen gets the kind's default, as a vote like any other
+        for (const p of this.uniquePlayers()) {
+          if (p.offline || p.observer || ballots[p.peerId] !== undefined) continue;
+          ballots[p.peerId] = defaultValue;
+          votesMap.set(p.peerId, defaultValue);
+        }
+      }
+      if (kind.record !== false) {
         historyArray.insert(0, [
-          { story, timestamp: Date.now(), votes: currentVotes, players: playerNames },
+          roundEntry(kind, this.settings(), ballots, playerNames, story, Date.now()),
         ]);
-      } else {
-        const ballots = { ...this.ballots() };
-        const { defaultValue } = kind;
-        if (defaultValue !== undefined) {
-          // Everyone present who hasn't chosen gets the kind's default, as a vote like any other
-          for (const p of this.uniquePlayers()) {
-            if (p.offline || p.observer || ballots[p.peerId] !== undefined) continue;
-            ballots[p.peerId] = defaultValue;
-            votesMap.set(p.peerId, defaultValue);
-          }
-        }
-        if (kind.record !== false) {
-          historyArray.insert(0, [
-            roundEntry(kind, this.settings(), ballots, playerNames, story, Date.now()),
-          ]);
-        }
       }
       sessionMap.set("phase", "revealed");
       this.resetTimer();
@@ -537,15 +524,14 @@ export class RoomService {
     doc.transact(() => {
       const sessionMap = doc.getMap("session");
       const votesMap = doc.getMap("votes");
-      if (kind === POINTS) sessionMap.delete(KIND_KEY);
-      else sessionMap.set(KIND_KEY, kind);
+      sessionMap.set(KIND_KEY, kind);
       if (rev > 0) sessionMap.set(KIND_REV_KEY, rev);
       else sessionMap.delete(KIND_REV_KEY);
       sessionMap.delete(STAGE_KEY);
       sessionMap.delete(SETTINGS_KEY);
       for (const k of Array.from(votesMap.keys())) votesMap.delete(k);
       sessionMap.set("phase", "voting");
-      // In this transaction, or the server sees the new kind with a stale point-timer deadline
+      // In this transaction, or the server sees the new kind with a stale timer deadline
       this.resetTimer();
     });
   }

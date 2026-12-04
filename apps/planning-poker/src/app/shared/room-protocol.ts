@@ -21,16 +21,17 @@ export interface HistoryEntry {
   timestamp: number;
   votes: Record<string, string>;
   players: Record<string, string>;
-  // A round of any kind but point voting records what it meant when it closed, so the entry
-  // reads the same after the kind changes or goes away (see `roundEntry`).
-  /** The kind's id. Missing = point voting. */
-  kindId?: string;
-  kindTitle?: string;
+  // Every round records what it meant when it closed, so the entry reads the same after the kind
+  // changes or goes away (see `roundEntry`). Entries written before this (no kindId) aren't
+  // migrated.
+  /** The kind's id. */
+  kindId: string;
+  kindTitle: string;
   /** The round's `Summary`. */
-  outcome?: string;
-  line?: string;
+  outcome: string;
+  line: string;
   /** Vote value → the option's text. */
-  labels?: Record<string, string>;
+  labels: Record<string, string>;
   /** Nobody is named: `votes` has made-up keys and `players` is empty. */
   anonymous?: boolean;
   /** The round's first `url` setting. */

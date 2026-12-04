@@ -13,7 +13,7 @@ import { type HistoryEntry, isFiniteNumber } from "./room-protocol";
 
 // Yjs `session` keys. Clients write them, except that the server writes `stage` (and the
 // settings it carries over) when it closes a round of a kind with `next` rules.
-/** The kind the room picked, resolved. Missing (older rooms) = point voting. */
+/** The kind the room picked, resolved. Missing = the room plays the default kind. */
 export const KIND_KEY = "kind";
 /** The kind being played instead, once a `next` rule moved the room on. Cleared by New Round. */
 export const STAGE_KEY = "stage";
@@ -26,7 +26,7 @@ export const SETTINGS_KEY = "settings";
 export const KIND_REV_KEY = "kindRev";
 // Rooms written by older clients may also hold `labs` (a toggle that's gone); nothing reads it.
 
-// The room's countdown (`session` keys). Point voting's optional timer and a kind's `timer` share
+// The room's countdown (`session` keys). The room's free timer and a kind's `timer` share
 // them: `timerState` is `idle` | `running` | `paused`, `timerEndTime` is when a running one ends
 // and `timerRemainingOnPause` the seconds a paused one has left. A kind's countdown is started by
 // a client (on the server's clock, as the client estimates it) and never paused; the server
@@ -45,7 +45,7 @@ export function kindDeadline(kind: ResolvedKind, state: unknown, end: unknown): 
 
 /**
  * The kill switch: ids of plugin kinds that are off everywhere. Rooms playing one fall back to
- * point voting, and nobody can pick it. A merged plugin kind is live in every room at once, so
+ * the default kind, and nobody can pick it. A merged plugin kind is live in every room at once, so
  * this is how to take one back quickly.
  */
 export const DISABLED_KINDS: readonly string[] = [];
@@ -57,6 +57,15 @@ const disabled = (kind: ResolvedKind): boolean =>
 export function roomKind(raw: unknown): ResolvedKind | null {
   const kind = parseKind(raw);
   return kind && !disabled(kind) ? kind : null;
+}
+
+/**
+ * The kind a room plays per its stored keys: the `stage` its `next` rules led to, else the picked
+ * kind; null when no playable kind is stored (the room plays the default kind).
+ */
+export function playedKind(kindRaw: unknown, stageRaw: unknown): ResolvedKind | null {
+  const picked = roomKind(kindRaw);
+  return picked && (roomKind(stageRaw) ?? picked);
 }
 
 /** The history entry of a closed round. `ballots` (peerId → vote) are the votes that count. */

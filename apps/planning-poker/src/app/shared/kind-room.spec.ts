@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseKind, type ResolvedKind } from "./kind";
-import { DISABLED_KINDS, roomKind, roundEntry } from "./kind-room";
+import { DISABLED_KINDS, playedKind, roomKind, roundEntry } from "./kind-room";
 
 const T0 = 1_700_000_000_000;
 
@@ -53,6 +53,28 @@ describe("roomKind", () => {
     expect(roomKind(MOOD)).toBeNull();
     expect(roomKind(GATE)).toBeNull();
     expect(roomKind({ ...MOOD, id: "other" })).not.toBeNull();
+  });
+});
+
+describe("playedKind", () => {
+  const switchedOff = DISABLED_KINDS as string[];
+  afterEach(() => {
+    switchedOff.length = 0;
+  });
+  const OTHER = { ...MOOD, id: "other", title: "Other" };
+
+  it("KROOM-03: the stage, else the picked kind, else null (the room plays the default)", () => {
+    expect(playedKind(undefined, undefined)).toBeNull();
+    expect(playedKind(MOOD, undefined)).toEqual(MOOD);
+    expect(playedKind(MOOD, OTHER)).toEqual(OTHER);
+    expect(playedKind(MOOD, "garbage")).toEqual(MOOD);
+    // A stage without a picked kind is leftovers
+    expect(playedKind(undefined, OTHER)).toBeNull();
+  });
+
+  it("KROOM-04: a switched-off picked kind is no kind", () => {
+    switchedOff.push("mood");
+    expect(playedKind(MOOD, OTHER)).toBeNull();
   });
 });
 

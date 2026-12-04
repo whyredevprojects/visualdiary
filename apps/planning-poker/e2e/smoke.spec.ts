@@ -81,6 +81,8 @@ test("point voting: a round from vote to new round", async ({ page }) => {
   await page.getByRole("button", { name: "Reveal Votes" }).click();
   await expect(page.locator("app-action-bar")).toContainText("Avg: 5");
   await expect(page.locator("app-voting-history")).toContainText("Avg: 5");
+  // Recorded like every kind's round
+  await expect(page.locator("app-voting-history")).toContainText("Point voting");
   await expectRoomIntact(page);
 
   await page.getByRole("button", { name: "New Round" }).click();
